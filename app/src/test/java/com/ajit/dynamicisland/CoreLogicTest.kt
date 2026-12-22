@@ -27,16 +27,24 @@ class CoreLogicTest {
         assertNull(Otp.extract(null))
     }
 
-    // ---- Tool layout ----
+    // ---- Tool layout (poni34: one page, no quick-settings duplicates) ----
     @Test fun layoutParsesDefaultAndDedupes() {
         assertEquals(ToolLayout.parse(ToolCatalog.DEFAULT), ToolLayout.parse(null))
-        assertEquals(listOf("torch", "note"), ToolLayout.parse(" torch, note ,torch,, "))
+        assertEquals(listOf("note", "inbox"), ToolLayout.parse(" note, inbox ,note,, "))
     }
 
-    @Test fun layoutPagesAndMove() {
-        val ids = (1..10).map { "t$it" }
-        assertEquals(listOf(6, 4), ToolLayout.pages(ids, 6).map { it.size })
-        assertEquals(listOf(8, 2), ToolLayout.pages(ids, 20).map { it.size }) // clamped to 8
+    @Test fun layoutStripsQuickSettingsDuplicatesAndPluginTools() {
+        // A poni33 layout upgrades cleanly: QS duplicates and plugin tools drop,
+        // island tools and app shortcuts survive in order.
+        assertEquals(
+            listOf("note", "app:com.whatsapp", "otp"),
+            ToolLayout.parse("mod:weather/now,torch,wifi,dnd,volume,timer:5,note,app:com.whatsapp,bt,nfc,ringer,otp,mod:calendar/next"),
+        )
+    }
+
+    @Test fun layoutCapsAtOnePageAndMoves() {
+        val ids = (1..12).map { "app:com.example.$it" }
+        assertEquals(ToolLayout.MAX, ToolLayout.sanitize(ids).size)
         assertEquals(listOf("b", "a", "c"), ToolLayout.move(listOf("a", "b", "c"), 0, 1))
         assertEquals(listOf("a", "b"), ToolLayout.move(listOf("a", "b"), 0, 5)) // out of range: unchanged
     }
@@ -44,6 +52,9 @@ class CoreLogicTest {
     @Test fun catalogKnowsDefaults() {
         ToolLayout.parse(null).forEach { assertTrue("unknown default tool $it", ToolCatalog.isKnown(it)) }
         assertTrue(ToolCatalog.isKnown("app:com.whatsapp"))
+        // Quick-settings duplicates are not panel tools any more.
+        listOf("wifi", "bt", "dnd", "volume", "ringer", "nfc", "torch", "timer:5", "play", "qs")
+            .forEach { assertTrue("$it should be gone", !ToolCatalog.isKnown(it)) }
     }
 
     // ---- Peek de-duplication ----

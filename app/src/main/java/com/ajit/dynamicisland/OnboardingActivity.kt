@@ -96,7 +96,7 @@ class OnboardingActivity : AppCompatActivity() {
     private fun welcome(): Hig.Page {
         val p = hig.page(null, topPad = 24)
         p.column.addView(IslandPreview(this, demo = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hig.dp(220)))
-        p.column.addView(hig.text("Dynamic Island", Hig.Style.LARGE_TITLE).apply { gravity = Gravity.CENTER; setPadding(0, hig.dp(24), 0, hig.dp(8)); isAccessibilityHeading = true }, hig.mp())
+        p.column.addView(hig.text("Capsule", Hig.Style.LARGE_TITLE).apply { gravity = Gravity.CENTER; setPadding(0, hig.dp(24), 0, hig.dp(8)); isAccessibilityHeading = true }, hig.mp())
         p.column.addView(hig.text("Music, calls, timers, messages and quick tools, live around your camera. At rest it hides inside the camera hole.",
             Hig.Style.CALLOUT, hig.secondary).apply { gravity = Gravity.CENTER; setPadding(hig.dp(12), 0, hig.dp(12), 0) }, hig.mp())
         val s = hig.section(p.column, footer = "Nothing leaves your phone: no internet permission, no ads, no analytics.")
@@ -126,7 +126,7 @@ class OnboardingActivity : AppCompatActivity() {
     private fun keepRunning(): Hig.Page {
         val brand = Brand.detect()
         val p = hig.page("Keep it running", "${brand.label} can stop apps in the background to save battery. These switches keep the island alive.")
-        val s = hig.section(p.column, footer = "Tip: in Recents, long-press Dynamic Island and lock it.")
+        val s = hig.section(p.column, footer = "Tip: in Recents, long-press Capsule and lock it.")
         Setup.keepAliveSteps(brand).forEach { st -> s.add(hig.nav(st.title, R.drawable.ic_battery, Hig.Tile.GREEN, subtitle = st.subtitle) { st.run(this) }) }
         s.add(hig.nav("Guide for your phone", R.drawable.ic_info, Hig.Tile.GRAY, subtitle = "dontkillmyapp.com") {
             Setup.tryStart(this, Intent(Intent.ACTION_VIEW, Uri.parse(Setup.guideUrl(brand))))

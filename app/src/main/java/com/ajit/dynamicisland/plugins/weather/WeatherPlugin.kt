@@ -12,7 +12,6 @@ import com.ajit.dynamicisland.core.plugins.PluginHost
 import com.ajit.dynamicisland.core.plugins.PluginPermission
 import com.ajit.dynamicisland.core.plugins.PluginSetting
 import com.ajit.dynamicisland.core.plugins.PluginTileData
-import com.ajit.dynamicisland.core.plugins.PluginToolDef
 
 /**
  * Weather plugin (internal): Open-Meteo weather + air quality in the island — a tile, an
@@ -37,10 +36,7 @@ class WeatherPlugin : IslandPlugin {
             "Optional: only to set your place to where you are, checked while the Weather screen is open. " +
                 "You can also just choose a city. Never tracked in the background.", optional = true),
     )
-    override val tools = listOf(
-        PluginToolDef("now", "Weather", R.drawable.ic_partly),
-        PluginToolDef("forecast", "Forecast & AQI", R.drawable.ic_leaf, WeatherActivity::class.java),
-    )
+    // poni34: no panel tools — weather is a card on the one-page panel itself.
 
     private var host: PluginHost? = null
     private val ctx: Context get() = host!!.context
@@ -85,15 +81,6 @@ class WeatherPlugin : IslandPlugin {
         val h = host ?: return
         if (key == "keep" || key == "fahrenheit") Weather.publish(h.context)
         postTile(Weather.snapshot(h.context))
-    }
-
-    override fun onToolTapped(toolId: String) {
-        if (toolId != "now" || host == null) return
-        if (!WPrefs.hasPlace(ctx)) { postSetup(); return }
-        val s = Weather.snapshot(ctx)
-        if (s != null) postNow(s, peek = true)
-        if (s == null || Weather.ageMs(ctx) > 15 * 60_000L)
-            Weather.refresh(ctx) { ok -> if (ok) Weather.snapshot(ctx)?.let { postNow(it, peek = true) } }
     }
 
     private fun aqiText(s: Snapshot) = s.aqi?.let { "AQI ${it.aqi} ${it.category.label}" }

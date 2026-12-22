@@ -89,7 +89,7 @@ object Weather {
     fun get(url: String): String {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 20_000
-            setRequestProperty("User-Agent", "DynamicIsland-Weather")
+            setRequestProperty("User-Agent", "Capsule-Weather")
         }
         try {
             if (c.responseCode !in 200..299) throw IllegalStateException("the weather service answered ${c.responseCode}")

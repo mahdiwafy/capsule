@@ -88,7 +88,7 @@ class WeatherActivity : AppCompatActivity() {
         if (!ModuleRegistry.isEnabled("weather")) {
             // Settings below would otherwise look live while nothing publishes
             // to the island and the 30-minute job stays cancelled.
-            val s = hig.section(content, footer = "Weather is built into Dynamic Island; turning it on adds its tile, tools and alerts.")
+            val s = hig.section(content, footer = "Weather is built into Capsule; turning it on adds its tile, tools and alerts.")
             s.add(hig.row("Weather plugin is off", "The island won't show weather or alerts",
                 hig.tile(R.drawable.ic_info, Hig.Tile.ORANGE)))
             s.add(hig.action("Turn on Weather") { ModuleRegistry.setApproved("weather", true); UpdateJob.schedule(this); render() })

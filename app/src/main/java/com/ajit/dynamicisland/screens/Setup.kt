@@ -51,7 +51,7 @@ object Setup {
     }
 
     fun openAccessibility(a: Activity) = disclose(a) {
-        Toast.makeText(a, "Find \"Dynamic Island\" under Downloaded apps and switch it on", Toast.LENGTH_LONG).show()
+        Toast.makeText(a, "Find \"Capsule\" under Downloaded apps and switch it on", Toast.LENGTH_LONG).show()
         tryStart(a, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
@@ -62,7 +62,7 @@ object Setup {
     class KeepAliveStep(val title: String, val subtitle: String, val run: (Activity) -> Unit)
 
     fun keepAliveSteps(brand: Brand): List<KeepAliveStep> = if (brand == Brand.XIAOMI) listOf(
-        KeepAliveStep("Autostart", "Allow Dynamic Island to start by itself") { a ->
+        KeepAliveStep("Autostart", "Allow Capsule to start by itself") { a ->
             tryStart(a, Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")), appDetails(a))
         },
         KeepAliveStep("Battery saver", "Set to No restrictions") { a ->
@@ -87,11 +87,11 @@ object Setup {
         val prefs = Prefs(a)
         if (prefs.sp.getBoolean("disclosure_ok", false)) { then(); return }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
-            .setTitle("How Dynamic Island uses this access")
+            .setTitle("How Capsule uses this access")
             .setMessage(
                 "• Notification access: reads notifications and media sessions on this phone only, to show them in the island and let you reply or control playback.\n\n" +
                     "• Accessibility service: used only to draw the island above the status bar and lock screen, and to know which app is open so it can hide that app's own activity. It does not read text on your screen.\n\n" +
-                    "• Nothing leaves your phone: the app has no internet permission, no ads and no analytics."
+                    "• Nothing leaves your phone, except the weather plugin asking Open-Meteo for a forecast for your chosen place (about 1 km accuracy) when weather is on. No ads, no analytics."
             )
             .setPositiveButton("Agree and continue") { _, _ -> prefs.set("disclosure_ok", true); then() }
             .setNegativeButton("Not now", null)

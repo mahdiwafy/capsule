@@ -87,7 +87,7 @@ class InboxActivity : AppCompatActivity() {
             text = "Clear all"
             setOnClickListener {
                 MaterialAlertDialogBuilder(this@InboxActivity).setTitle("Clear the whole inbox?")
-                    .setMessage("This deletes every saved notification from Dynamic Island. Your apps' own notifications are not affected.")
+                    .setMessage("This deletes every saved notification from Capsule. Your apps' own notifications are not affected.")
                     .setPositiveButton("Clear") { _, _ -> InboxStore.clearAll(this@InboxActivity) }
                     .setNegativeButton("Cancel", null).show()
             }

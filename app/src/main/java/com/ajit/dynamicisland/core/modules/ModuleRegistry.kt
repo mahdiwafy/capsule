@@ -150,24 +150,21 @@ object ModuleRegistry {
 
     // ------------------------------------------------------------------ tools layout
 
-    /** Drop tool ids from the old external-module era (mod:<package>/...) that no longer exist. */
+    /**
+     * poni34 migration: the panel is one page of information + non-quick-settings
+     * tools. ToolLayout.parse already drops unknown ids (quick-settings duplicates,
+     * old plugin tools, the retired digest) and caps the grid; write the cleaned
+     * layout back so the editor and panel agree.
+     */
     private fun cleanStaleTools() {
-        val valid = InternalPlugins.all.flatMap { p -> p.tools.map { "$TOOL_PREFIX${p.id}/${it.id}" } }.toSet()
         val layout = prefs.tools
-        val cleaned = layout.filter { it != "digest" && (!it.startsWith(TOOL_PREFIX) || it in valid) } // digest: Smart Inbox tool, no AI plugin in this build
-        if (cleaned != layout) prefs.tools = cleaned
+        prefs.tools = layout
     }
 
-    /** First run with internal plugins: put their tools in the island tools panel. */
+    /** Plugin tools no longer seed the panel (weather/agenda are cards on it). */
     private fun seedToolsOnce() {
         val sp = pluginPrefs()
-        if (sp.getBoolean("tools_seeded", false)) return
-        sp.edit().putBoolean("tools_seeded", true).apply()
-        val ids = InternalPlugins.all.filter { isEnabled(it.id) }
-            .flatMap { p -> p.tools.map { "$TOOL_PREFIX${p.id}/${it.id}" } }
-        val layout = prefs.tools
-        val add = ids.filter { it !in layout }
-        if (add.isNotEmpty()) prefs.tools = add + layout
+        if (!sp.getBoolean("tools_seeded", false)) sp.edit().putBoolean("tools_seeded", true).apply()
     }
 
     fun isToolShown(fullId: String) = fullId in prefs.tools

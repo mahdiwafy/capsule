@@ -48,7 +48,7 @@ fun View.clipRound(radius: Float) {
  *
  * Parameterised like SwiftUI/UIKit springs: [response] is roughly how long the
  * spring takes to reach its target (seconds), [dampingRatio] 1.0 = critically
- * damped (no overshoot), ~0.8 = the slight organic overshoot Dynamic Island has.
+ * damped (no overshoot), ~0.8 = the slight organic overshoot Capsule has.
  * With mass = 1: stiffness k = (2π/response)², damping c = 2·ζ·√k.
  *
  * Interruptible: [animateTo] only changes the target (and spring constants);

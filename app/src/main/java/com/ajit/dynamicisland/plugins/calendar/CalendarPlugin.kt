@@ -3,8 +3,10 @@ package com.ajit.dynamicisland.plugins.calendar
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.provider.CalendarContract
 import android.text.format.DateFormat
 import com.ajit.dynamicisland.R
 import com.ajit.dynamicisland.core.ActionStyle
@@ -16,7 +18,6 @@ import com.ajit.dynamicisland.core.plugins.PluginHost
 import com.ajit.dynamicisland.core.plugins.PluginPermission
 import com.ajit.dynamicisland.core.plugins.PluginSetting
 import com.ajit.dynamicisland.core.plugins.PluginTileData
-import com.ajit.dynamicisland.core.plugins.PluginToolDef
 import java.util.Date
 
 /**
@@ -34,11 +35,20 @@ class CalendarPlugin : IslandPlugin {
         PluginPermission(Manifest.permission.READ_CALENDAR, "Calendar",
             "Reads the calendars already on this phone (including your Google Calendar) to show your next meeting. Nothing leaves the phone."),
     )
-    override val tools = listOf(PluginToolDef("next", "Next meeting", R.drawable.ic_event))
+    // poni34: no panel tools — the next agenda item is a card on the one-page panel itself.
 
     private val handler by lazy { Handler(Looper.getMainLooper()) } // lazy: unit tests instantiate the registry
-    private val tick = object : Runnable {
-        override fun run() { refresh(); handler.postDelayed(this, 30_000) }
+    private val tick = Runnable { refresh() }
+    // poni34 battery: no 30 s polling. Calendar edits arrive via ContentObserver;
+    // time-based changes (lead window, pop-up, start, end) are scheduled exactly
+    // at the next transition, capped at 30 min as a clock-change safety net.
+    private val observer by lazy {
+        object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                // Sync can burst many changes: coalesce into one refresh.
+                handler.removeCallbacks(tick); handler.postDelayed(tick, 1_000)
+            }
+        }
     }
     private val peeked = HashSet<Long>()
     private var shownId: Long = -1
@@ -61,11 +71,16 @@ class CalendarPlugin : IslandPlugin {
 
     override fun onStart(ctx: Context, host: PluginHost) {
         this.host = host
+        try {
+            ctx.contentResolver.registerContentObserver(CalendarContract.Events.CONTENT_URI, true, observer)
+        } catch (_: Exception) {
+        }
         handler.removeCallbacks(tick); handler.post(tick)
     }
 
     override fun onStop(ctx: Context) {
         handler.removeCallbacks(tick)
+        try { ctx.contentResolver.unregisterContentObserver(observer) } catch (_: Exception) {}
         host = null; shownId = -1; lastTile = null
     }
 
@@ -75,52 +90,50 @@ class CalendarPlugin : IslandPlugin {
     private fun onlyCalendars(): Set<Long> =
         host?.prefs?.stringSet("calendars")?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()
 
-    override fun onToolTapped(toolId: String) {
-        val h = host ?: return
-        val ctx = h.context
-        if (!Calendars.hasPermission(ctx)) {
-            h.postCard(PluginCard("info", "Calendar access needed", "Open Plugins → Calendar to allow it",
-                iconRes = R.drawable.ic_event, accent = 0xFFFF9F0A.toInt(), style = PluginCardStyle.ALERT,
-                expiresAt = System.currentTimeMillis() + 4000, peek = true))
-            return
-        }
-        val next = Calendars.upcoming(ctx, windowMs = 7 * 24 * 3600_000L, onlyCalendars = onlyCalendars()).firstOrNull()
-        if (next == null) {
-            h.postCard(PluginCard("info", "No upcoming meetings", "Nothing in the next 7 days",
-                iconRes = R.drawable.ic_event, accent = 0xFF34C759.toInt(), style = PluginCardStyle.ALERT,
-                expiresAt = System.currentTimeMillis() + 3500, peek = true))
-        } else {
-            h.postCard(cardFor(next, peek = true).copy(expiresAt = System.currentTimeMillis() + 12_000, version = next.hashCode() + 7))
-        }
-    }
-
     /** Show the next meeting once it is within the lead time; keep it during the meeting. */
     fun refresh() {
         val h = host ?: return
         val ctx = h.context
-        postTile()
         val now = System.currentTimeMillis()
         val lead = h.prefs.int("lead", 15) * 60_000L
-        val m = Calendars.upcoming(ctx, now, 24 * 3600_000L, onlyCalendars())
-            .firstOrNull { it.begin - lead <= now && it.end > now }
-        if (m == null) {
-            if (shownId != -1L) { h.removeCard("meeting"); shownId = -1 }
-            return
+        val perm = Calendars.hasPermission(ctx)
+        // One query (7 days) feeds both the tile and the card; before poni34
+        // this ran two upcoming() queries every 30 s.
+        val upcoming = if (perm) Calendars.upcoming(ctx, now, 7 * 24 * 3600_000L, onlyCalendars()) else emptyList()
+        postTile(ctx, perm, upcoming.firstOrNull { it.begin < now + 24 * 3600_000L })
+        val m = upcoming.firstOrNull { it.begin - lead <= now && it.end > now }
+        if (m != null) {
+            shownId = m.eventId
+            val soon = now >= m.begin - 5 * 60_000L && now < m.begin
+            val peek = soon && peeked.add(m.eventId) && h.prefs.bool("popup", true)
+            val phase = when { now >= m.begin -> 3; soon -> 2; else -> 1 }
+            h.postCard(cardFor(m, peek).copy(version = phase))
+        } else if (shownId != -1L) {
+            h.removeCard("meeting"); shownId = -1
         }
-        shownId = m.eventId
-        val soon = now >= m.begin - 5 * 60_000L && now < m.begin
-        val peek = soon && peeked.add(m.eventId) && h.prefs.bool("popup", true)
-        val phase = when { now >= m.begin -> 3; soon -> 2; else -> 1 }
-        h.postCard(cardFor(m, peek).copy(version = phase))
+        scheduleNext(now, lead, upcoming.firstOrNull(), m)
     }
 
-    /** Island-tab tile: the next meeting in the coming day (updated every 30 s with the card). */
-    private fun postTile() {
+    /** Wake at the next moment anything visible can change; 30 min cap. */
+    private fun scheduleNext(now: Long, lead: Long, next: Meeting?, shown: Meeting?) {
+        handler.removeCallbacks(tick)
+        var wake = now + 30 * 60_000L
+        if (shown != null && now >= shown.begin) {
+            // Running meeting: progress bar only needs a minute tick.
+            wake = minOf(wake, now + 60_000L, shown.end + 1_000)
+        }
+        if (next != null) {
+            for (t in listOf(next.begin - 24 * 3600_000L, next.begin - lead, next.begin - 5 * 60_000L, next.begin, next.end)) {
+                if (t > now) wake = minOf(wake, t + 1_000)
+            }
+        }
+        handler.postDelayed(tick, (wake - now).coerceIn(1_000L, 30 * 60_000L))
+    }
+
+    /** Island-tab tile: the next meeting in the coming day. */
+    private fun postTile(ctx: Context, perm: Boolean, next: Meeting?) {
         val h = host ?: return
-        val ctx = h.context
         val tf = DateFormat.getTimeFormat(ctx)
-        val perm = Calendars.hasPermission(ctx)
-        val next = if (perm) Calendars.upcoming(ctx, windowMs = 24 * 3600_000L, onlyCalendars = onlyCalendars()).firstOrNull() else null
         val key = next?.let { "${it.eventId}:${it.begin}" } ?: if (perm) "none" else "noperm"
         if (key == lastTile) return
         lastTile = key

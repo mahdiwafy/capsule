@@ -49,5 +49,5 @@ object IdleInfo {
     }
 
     /** TalkBack text for the whole pill. */
-    fun spoken(left: Cell?, right: Cell?) = listOfNotNull(left?.spoken, right?.spoken).joinToString(", ").ifBlank { "Dynamic Island" }
+    fun spoken(left: Cell?, right: Cell?) = listOfNotNull(left?.spoken, right?.spoken).joinToString(", ").ifBlank { "Capsule" }
 }

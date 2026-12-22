@@ -37,6 +37,7 @@ class IslandNotificationListener : NotificationListenerService() {
     private var lastRestoreKeys: Set<String>? = null
     private var ticksSinceConnect = 0
     private var emptyTicks = 0
+    private var connectedAt = 0L
 
     /**
      * Rebuild ongoing/persistent/live state (hotspot, GoFood, timer, navigation,
@@ -67,7 +68,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     // Restore during the first ~5 minutes after connect (boot
                     // shade repopulation) and whenever the set of active keys
                     // changes afterwards (a state notification appearing late).
-                    if (ticksSinceConnect <= 60 || live != lastRestoreKeys) {
+                    if (System.currentTimeMillis() - connectedAt < 5 * 60_000L || live != lastRestoreKeys) {
                         restoreActive(active)
                         lastRestoreKeys = live
                         try { media?.refresh() } catch (_: Exception) {}
@@ -82,13 +83,27 @@ class IslandNotificationListener : NotificationListenerService() {
                     }
                 }
             } catch (_: Exception) {}
-            handler.postDelayed(this, 5_000)
+            handler.postDelayed(this, nextReconcileMs())
         }
+    }
+
+    /**
+     * poni34 battery: reconcile is a safety net (removal callbacks + posted
+     * events do the real work), so it does not need a fixed 5 s cadence.
+     * 5 s only while the shade repopulates after connect/boot (poni23);
+     * then 15 s while an ongoing notification lives in the island (a missed
+     * removal would linger), else 60 s. Uptime-based: never wakes the CPU.
+     */
+    private fun nextReconcileMs(): Long {
+        if (System.currentTimeMillis() - connectedAt < 5 * 60_000L) return 5_000
+        val ongoing = IslandRepository.activities.value.values.any { it.id.startsWith("n:") && it.expiresAt == 0L }
+        return if (ongoing) 15_000 else 60_000
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
+        connectedAt = System.currentTimeMillis()
         ticksSinceConnect = 0
         emptyTicks = 0
         lastRestoreKeys = null

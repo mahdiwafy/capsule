@@ -382,42 +382,76 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
 
     // ------------------------------------------------------------------ tools panel
 
-    /** A tool cell as the overlay resolved it (built-in, app shortcut, or plugin tool). */
+    /** A tool cell as the overlay resolved it (built-in or app shortcut). */
     class ToolCell(val id: String, val label: String, val icon: Drawable?, val tint: Boolean, val active: Boolean)
 
-    fun buildTools(topPad: Int, cells: List<ToolCell>, page: Int, pages: Int, input: InputState?): View {
+    /** One information card on the one-page panel (weather, next agenda). */
+    class InfoCard(val iconRes: Int, val title: String, val subtitle: String, val accent: Int, val onClick: () -> Unit)
+
+    /**
+     * poni34 one-page panel: weather + next agenda are always visible at the top,
+     * the (few, non-quick-settings) tools sit in one grid below. No horizontal
+     * paging, nothing to swipe sideways. Portrait: 4 tool columns; landscape
+     * poni: 8, so the whole panel stays short enough for the wide card.
+     */
+    fun buildTools(topPad: Int, info: List<InfoCard>, cells: List<ToolCell>, landscape: Boolean, input: InputState?): View {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), topPad, dp(18), dp(18))
+            setPadding(dp(16), topPad, dp(16), dp(16))
         }
-        col.addView(label("Island tools", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         if (input != null) {
+            col.addView(label("Capsule tools", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             col.addView(inputRow(input, Colors.YELLOW), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
             return col
         }
+        if (info.isNotEmpty()) {
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            info.forEachIndexed { i, card ->
+                row.addView(infoCard(card), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) marginStart = dp(8)
+                })
+            }
+            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
         if (cells.isEmpty()) {
-            col.addView(label("No tools yet — add some in the app under Island tools", pal.fg2, 13f, maxLines = 2).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+            col.addView(label("No tools yet — add some in the app under Capsule tools", pal.fg2, 13f, maxLines = 2).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
             return col
         }
-        val cols = if (cells.size > 6) 4 else 3
+        val cols = if (landscape) 8 else 4
         cells.chunked(cols).forEach { chunk ->
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             chunk.forEach { c -> row.addView(toolButton(c) { host.tool(c.id) }.apply { setOnLongClickListener { host.toolLongPress(c.id); true } },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
             repeat(cols - chunk.size) { row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f)) }
-            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        }
-        if (pages > 1) {
-            val dots = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            repeat(pages) { i ->
-                dots.addView(View(ctx).apply { background = circle(if (i == page) pal.fg else pal.fg3); alpha = if (i == page) 1f else 0.5f },
-                    LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginStart = dp(4); marginEnd = dp(4) })
-            }
-            col.addView(dots, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         }
         return col
+    }
+
+    private fun infoCard(card: InfoCard): View {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(pal.surface, dp(18).toFloat())
+            foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minimumHeight = dp(72)
+            isClickable = true
+            contentDescription = "${card.title}. ${card.subtitle}"
+            setOnClickListener { card.onClick() }
+        }
+        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(ImageView(ctx).apply {
+            setImageResource(card.iconRes); setColorFilter(card.accent)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(20), dp(20)))
+        head.addView(label(card.title, pal.fg, 15f, bold = true, maxLines = 2),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        box.addView(head)
+        if (card.subtitle.isNotBlank()) box.addView(label(card.subtitle, pal.fg2, 12f, maxLines = 2),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        return box
     }
 
     /** Mini inbox in the expanded island: latest conversations, then "Clear all" / "See all". */
@@ -510,10 +544,10 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             setImageDrawable(c.icon)
             if (c.tint) setColorFilter(if (c.active) Color.BLACK else pal.fg)
             background = circle(if (c.active) Colors.YELLOW else pal.surface)
-            val pad = if (c.tint) dp(14) else dp(10)
+            val pad = if (c.tint) dp(13) else dp(9)
             setPadding(pad, pad, pad, pad)
         }
-        box.addView(iv, LinearLayout.LayoutParams(dp(52), dp(52)))
+        box.addView(iv, LinearLayout.LayoutParams(dp(48), dp(48)))
         box.addView(label(c.label, pal.fg2, 11f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         return box
     }

@@ -26,7 +26,7 @@ class ModulesTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
         ModuleRegistry.modules.value.forEach { m ->
             val v = card(m); if (m.pkg == focusPkg) focusView = v
         }
-        hig.note(dynamic, "Plugins are part of Dynamic Island — nothing extra to install. " +
+        hig.note(dynamic, "Plugins are part of Capsule — nothing extra to install. " +
             "Calendar reads the calendars already on this phone; Weather uses Open-Meteo with no account or key.")
         focusView?.let { v -> page.scroll.post { page.scroll.smoothScrollTo(0, v.top) } }
         focusPkg = null

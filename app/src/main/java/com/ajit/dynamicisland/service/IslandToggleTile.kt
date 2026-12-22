@@ -32,7 +32,7 @@ class IslandToggleTile : TileService() {
             prefs.islandOn -> "On"
             else -> "Off"
         }
-        t.contentDescription = "Dynamic Island, ${t.subtitle}"
+        t.contentDescription = "Capsule, ${t.subtitle}"
         t.updateTile()
     }
 

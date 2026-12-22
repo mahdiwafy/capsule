@@ -55,6 +55,10 @@ class Prefs(context: Context) {
     fun setHapticIntensity(level: Int) = sp.edit()
         .putInt(HAPTIC_INTENSITY, level.coerceIn(0, 3))
         .putBoolean(HAPTICS, level > 0).apply()
+    /** Shake the phone to show Android's volume panel (poni34, ex-MacroDroid). */
+    val shakeVolume get() = b(SHAKE_VOLUME, true)
+    /** 1 hard shake only, 2 normal, 3 light shake. */
+    val shakeSensitivity get() = sp.getInt(SHAKE_SENSITIVITY, 2).coerceIn(1, 3)
     val privacyLock get() = b(PRIVACY_LOCK, true)
     val hideLandscape get() = b(HIDE_LANDSCAPE, true)
     val hideFullscreen get() = b(HIDE_FULLSCREEN, false)
@@ -89,11 +93,10 @@ class Prefs(context: Context) {
         .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(OFFSET_X).remove(OFFSET_Y).apply()
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5)
 
-    // Island tools
+    // Island tools (one page, poni34; layout sanitized by ToolLayout)
     var tools: List<String>
         get() = com.ajit.dynamicisland.core.tools.ToolLayout.parse(sp.getString(TOOLS, null))
         set(v) = sp.edit().putString(TOOLS, com.ajit.dynamicisland.core.tools.ToolLayout.join(v)).apply()
-    val toolsPerPage get() = sp.getInt(TOOLS_PER_PAGE, 6)
 
     /** The master switch: false hides the island (the Inbox keeps working). */
     val islandOn get() = b(ISLAND_ON, true)
@@ -155,6 +158,8 @@ class Prefs(context: Context) {
         const val HAPTICS = "haptics"
         const val HAPTIC_INTENSITY = "haptic_intensity"
         const val PRIVACY_LOCK = "privacy_lock"
+        const val SHAKE_VOLUME = "shake_volume"
+        const val SHAKE_SENSITIVITY = "shake_sensitivity"
         const val HIDE_LANDSCAPE = "hide_landscape"
         const val HIDE_FULLSCREEN = "hide_fullscreen"
         const val HIDE_FG_APP = "hide_fg_app"
@@ -175,7 +180,6 @@ class Prefs(context: Context) {
         const val PEEK_SECONDS = "peek_seconds"
         const val NOTE = "note"
         const val TOOLS = "tools"
-        const val TOOLS_PER_PAGE = "tools_per_page"
         const val INBOX_ENABLED = "inbox_enabled"
         const val ISLAND_ON = "island_on"
         const val INBOX_DAYS = "inbox_days"

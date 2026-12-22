@@ -44,7 +44,7 @@ class PluginActivity : AppCompatActivity() {
         val perm = askedPermission
         if (!granted && perm != null && !shouldShowRequestPermissionRationale(perm)) {
             MaterialAlertDialogBuilder(this).setTitle("Permission is off")
-                .setMessage("Android won't ask again. You can allow it in system Settings for Dynamic Island.")
+                .setMessage("Android won't ask again. You can allow it in system Settings for Capsule.")
                 .setPositiveButton("Open Settings") { _, _ ->
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:$packageName")))
@@ -125,11 +125,11 @@ class PluginActivity : AppCompatActivity() {
         // plugin is off its tools section used to vanish, so the panel layout
         // could not be prepared (or cleaned up) until it was turned back on.
         if (p.tools.isNotEmpty()) {
-            val s = hig.section(column, "Island tools",
+            val s = hig.section(column, "Capsule tools",
                 footer = if (enabled) null else "Shown in the panel once ${p.name} is on.")
             p.tools.forEach { t ->
                 val fullId = ModuleRegistry.toolFullId(p.id, t.id)
-                s.add(hig.toggle(t.label, ModuleRegistry.isToolShown(fullId), "Show in the island tools panel") { on ->
+                s.add(hig.toggle(t.label, ModuleRegistry.isToolShown(fullId), "Show in the Capsule tools panel") { on ->
                     ModuleRegistry.setToolShown(fullId, on)
                 })
             }

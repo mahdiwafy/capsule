@@ -17,7 +17,6 @@ import com.ajit.dynamicisland.core.Prefs
 import com.ajit.dynamicisland.core.modules.ModuleRegistry
 import com.ajit.dynamicisland.core.tools.ToolCatalog
 import com.ajit.dynamicisland.core.tools.ToolLayout
-import com.ajit.dynamicisland.core.tools.ToolNeed
 import com.ajit.dynamicisland.service.IslandAccessibilityService
 import com.ajit.dynamicisland.service.IslandNotificationListener
 import com.ajit.dynamicisland.ui.Themes
@@ -152,6 +151,20 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
                 contentDescription = "Haptic intensity $label" + if (prefs.hapticIntensity == level) ", selected" else ""
             })
         }
+        val sh = hig.section(column, "Shake for volume",
+            "Shake the phone to show Android's volume panel — no need for the volume buttons. " +
+                "Only while the screen is on and unlocked, so a pocket can't trigger it.")
+        sw(sh, "Shake to show volume", Prefs.SHAKE_VOLUME, true)
+        listOf(1 to "Hard shake", 2 to "Normal", 3 to "Light shake").forEach { (level, label) ->
+            sh.add(hig.row("Sensitivity · $label", if (level == 2) "Default" else null,
+                trailing = if (prefs.shakeSensitivity == level) check() else null,
+                onClick = {
+                    prefs.setInt(Prefs.SHAKE_SENSITIVITY, level)
+                    build(PAGE_BEHAVIOUR)
+                }).apply {
+                contentDescription = "Shake sensitivity $label" + if (prefs.shakeSensitivity == level) ", selected" else ""
+            })
+        }
         val h = hig.section(column, "Hide", "Accessibility: if Android's \"Time to take action\" is set longer, previews stay open at least that long.")
         sw(h, "Hide message text on the lock screen", Prefs.PRIVACY_LOCK, true)
         sw(h, "Hide an app's activity while it's open", Prefs.HIDE_FG_APP, true)
@@ -175,58 +188,49 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     }
 
     // ---- Island tools ----
+    // poni34: one page only. Weather + next agenda are always on the panel;
+    // below them a single grid of tools that quick settings doesn't already
+    // provide (max ToolLayout.MAX, so it always fits one screen).
     private fun tools() {
         val ids = prefs.tools
-        val perPage = prefs.toolsPerPage
-        ToolLayout.pages(ids, perPage).forEachIndexed { p, pageIds ->
-            val s = hig.section(column, "Page ${p + 1}", if (p == 0) "Long-press the empty island to open your tools; swipe sideways for more pages." else null)
-            if (pageIds.isEmpty()) s.add(hig.row("No tools", titleColor = hig.secondary))
-            pageIds.forEach { id ->
-                val i = ids.indexOf(id)
-                val (label, icon, tint) = toolLabelIcon(id)
-                val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-                fun btn(res: Int, desc: String, enabled: Boolean, f: () -> Unit) = btns.addView(ImageButton(a).apply {
-                    setImageResource(res); contentDescription = "$desc $label"; isEnabled = enabled; alpha = if (enabled) 1f else 0.3f
-                    setColorFilter(hig.blue); setBackgroundColor(0); setOnClickListener { f() }
-                }, LinearLayout.LayoutParams(hig.dp(44), hig.dp(48)))
-                btn(R.drawable.ic_up, "Move up", i > 0) { prefs.tools = ToolLayout.move(ids, i, i - 1); build(PAGE_TOOLS) }
-                btn(R.drawable.ic_down, "Move down", i < ids.size - 1) { prefs.tools = ToolLayout.move(ids, i, i + 1); build(PAGE_TOOLS) }
-                btn(R.drawable.ic_close, "Remove", true) { prefs.tools = ids - id; build(PAGE_TOOLS) }
-                val lead = if (tint) hig.tile(iconRes(id), Hig.Tile.INDIGO) else hig.iconView(icon, 30)
-                s.add(hig.row(label, leading = lead, trailing = btns))
-            }
+        val s = hig.section(column, "One page",
+            "Long-press the empty island: weather and your next agenda are always there, " +
+                "with these tools underneath — no sideways pages. Tools that duplicate the " +
+                "control panel (Wi-Fi, Bluetooth, volume, Do Not Disturb, flashlight, timers…) " +
+                "were removed. At most ${ToolLayout.MAX} tools fit the page.")
+        if (ids.isEmpty()) s.add(hig.row("No tools", titleColor = hig.secondary))
+        ids.forEachIndexed { i, id ->
+            val (label, icon, tint) = toolLabelIcon(id)
+            val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            fun btn(res: Int, desc: String, enabled: Boolean, f: () -> Unit) = btns.addView(ImageButton(a).apply {
+                setImageResource(res); contentDescription = "$desc $label"; isEnabled = enabled; alpha = if (enabled) 1f else 0.3f
+                setColorFilter(hig.blue); setBackgroundColor(0); setOnClickListener { f() }
+            }, LinearLayout.LayoutParams(hig.dp(44), hig.dp(48)))
+            btn(R.drawable.ic_up, "Move up", i > 0) { prefs.tools = ToolLayout.move(ids, i, i - 1); build(PAGE_TOOLS) }
+            btn(R.drawable.ic_down, "Move down", i < ids.size - 1) { prefs.tools = ToolLayout.move(ids, i, i + 1); build(PAGE_TOOLS) }
+            btn(R.drawable.ic_close, "Remove", true) { prefs.tools = ids - id; build(PAGE_TOOLS) }
+            val lead = if (tint) hig.tile(iconRes(id), Hig.Tile.INDIGO) else hig.iconView(icon, 30)
+            s.add(hig.row(label, leading = lead, trailing = btns))
         }
         val add = hig.section(column)
         add.add(hig.action("Add tools…") { addToolDialog() })
         add.add(hig.action("Add an app…") { addAppDialog() })
         add.add(hig.action("Reset to default", destructive = true) { prefs.sp.edit().remove(Prefs.TOOLS).apply(); build(PAGE_TOOLS) })
-        val per = hig.section(column)
-        slider(per, "Tools per page", Prefs.TOOLS_PER_PAGE, 3f, 8f, 6f)
     }
 
     private fun iconRes(id: String) = ToolCatalog.def(id)?.icon ?: R.drawable.ic_apps
 
-    private fun toolLabelIcon(id: String): Triple<String, android.graphics.drawable.Drawable?, Boolean> {
-        if (id.startsWith(ModuleRegistry.TOOL_PREFIX)) {
-            val t = ModuleRegistry.tool(id)
-            if (t != null) return Triple(t.label, t.icon, false)
-            val known = ModuleRegistry.toolLabel(id)
-            return Triple(known?.let { "${it.first} (${it.second} is off)" } ?: "Plugin tool (unavailable)", null, false)
-        }
-        return if (ToolCatalog.isApp(id)) {
+    private fun toolLabelIcon(id: String): Triple<String, android.graphics.drawable.Drawable?, Boolean> =
+        if (ToolCatalog.isApp(id)) {
             val pkg = ToolCatalog.appPackage(id)
             Triple(NotificationParser.appLabel(a, pkg), NotificationParser.appIcon(a, pkg), false)
         } else Triple(ToolCatalog.def(id)?.label ?: id, null, true)
-    }
 
     private fun addToolDialog() {
+        if (prefs.tools.size >= ToolLayout.MAX) { toast("The page is full (${ToolLayout.MAX} tools) — remove one first"); return }
         val current = prefs.tools.toSet()
-        ModuleRegistry.start(a)
-        val builtIn = ToolCatalog.builtIn.filter { it.id !in current }
-            .map { it.id to "${it.label}  ·  ${it.category}" + if (it.need == ToolNeed.DND_ACCESS) " (asks for DND access)" else "" }
-        val fromPlugins = ModuleRegistry.tools.value.filter { it.fullId !in current }
-            .map { t -> t.fullId to "${t.label}  ·  ${ModuleRegistry.pluginName(t.pkg)}" }
-        val available = builtIn + fromPlugins
+        val available = ToolCatalog.builtIn.filter { it.id !in current }
+            .map { it.id to "${it.label}  ·  ${it.category}" }
         if (available.isEmpty()) { toast("All tools are already added"); return }
         val checked = BooleanArray(available.size)
         MaterialAlertDialogBuilder(a).setTitle("Add tools")
@@ -236,6 +240,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     }
 
     private fun addAppDialog() {
+        if (prefs.tools.size >= ToolLayout.MAX) { toast("The page is full (${ToolLayout.MAX} tools) — remove one first"); return }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = a.packageManager.queryIntentActivities(intent, 0)
             .map { it.activityInfo.packageName to it.loadLabel(a.packageManager).toString() }
@@ -370,8 +375,8 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             "Swipe up or sideways" to "Shrink back to the pill", "Tap the side bubble" to "Switch between two activities")
             .forEach { (g, d) -> s.add(hig.row(g, d)) }
         val e = hig.section(column, "On the empty island")
-        listOf("Long-press" to "Your tools (swipe sideways for more pages)", "Swipe down" to "Inbox",
-            "Long-press a plugin tool" to "Shortcuts and options for that plugin", "Tap" to "Bring back shrunk activities")
+        listOf("Long-press" to "Weather, agenda and your tools (one page)", "Swipe down" to "Inbox",
+            "Tap" to "Bring back shrunk activities")
             .forEach { (g, d) -> e.add(hig.row(g, d)) }
     }
 
@@ -406,7 +411,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         const val PAGE_TOOLS = "tools"; const val PAGE_INBOX = "inbox"; const val PAGE_SMART = "smart"; const val PAGE_POPUPS = "popups"
         const val PAGE_GESTURES = "gestures"; const val PAGE_DIAGNOSTICS = "diagnostics"
         val TITLES = mapOf(PAGE_LOOK to "Look and fit", PAGE_SHOWS to "What shows", PAGE_BEHAVIOUR to "Behaviour", PAGE_APPS to "Apps",
-            PAGE_TOOLS to "Island tools", PAGE_INBOX to "Inbox", PAGE_SMART to "Smart Inbox", PAGE_POPUPS to "Duplicate pop-ups",
+            PAGE_TOOLS to "Capsule tools", PAGE_INBOX to "Inbox", PAGE_SMART to "Smart Inbox", PAGE_POPUPS to "Duplicate pop-ups",
             PAGE_GESTURES to "Gestures", PAGE_DIAGNOSTICS to "Diagnostics")
     }
 }

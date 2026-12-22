@@ -12,6 +12,7 @@ import android.view.inputmethod.InputMethodManager
 import com.ajit.dynamicisland.core.IslandRepository
 import com.ajit.dynamicisland.core.IslandTools
 import com.ajit.dynamicisland.core.Prefs
+import com.ajit.dynamicisland.core.ShakeVolumeMonitor
 import com.ajit.dynamicisland.core.SystemEventMonitor
 import com.ajit.dynamicisland.ui.IslandOverlay
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ class IslandAccessibilityService : AccessibilityService() {
     private lateinit var prefs: Prefs
     private var overlay: IslandOverlay? = null
     private var monitor: SystemEventMonitor? = null
+    private var shake: ShakeVolumeMonitor? = null
     private var scope: CoroutineScope? = null
     private val ignoredPackages = mutableSetOf("com.android.systemui")
 
@@ -48,6 +50,7 @@ class IslandAccessibilityService : AccessibilityService() {
         when (key) {
             Prefs.ISLAND_ON -> applyOnOff()
             Prefs.NOTE -> {}
+            Prefs.SHAKE_VOLUME, Prefs.SHAKE_SENSITIVITY -> shake?.refresh()
             else -> overlay?.onSettingsChanged()
         }
     }
@@ -73,6 +76,7 @@ class IslandAccessibilityService : AccessibilityService() {
         if (prefs.islandOn) overlay = IslandOverlay(this, prefs) { performGlobalAction(it) }.also { it.attach() }
         IslandToggleTile.refresh(this)
         monitor = SystemEventMonitor(this, prefs).also { it.start() }
+        shake = ShakeVolumeMonitor(this, prefs).also { it.start() }
         IslandTools.restore(this)
         com.ajit.dynamicisland.core.modules.ModuleRegistry.start(this)
 
@@ -157,6 +161,7 @@ class IslandAccessibilityService : AccessibilityService() {
         scope?.cancel(); scope = null
         com.ajit.dynamicisland.core.modules.ModuleRegistry.stop()
         monitor?.stop(); monitor = null
+        shake?.stop(); shake = null
         overlay?.detach(); overlay = null
     }
 

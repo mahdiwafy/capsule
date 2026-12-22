@@ -40,6 +40,6 @@ class IdleInfoTest {
 
     @Test fun spokenForTalkBack() {
         assertEquals("7:05, Battery 84 percent", IdleInfo.spoken(IdleInfo.cell(Item.TIME, now), IdleInfo.cell(Item.BATTERY, now)))
-        assertEquals("Dynamic Island", IdleInfo.spoken(null, null))
+        assertEquals("Capsule", IdleInfo.spoken(null, null))
     }
 }

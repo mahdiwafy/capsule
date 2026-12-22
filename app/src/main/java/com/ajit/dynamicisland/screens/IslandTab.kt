@@ -18,7 +18,6 @@ import com.ajit.dynamicisland.core.inbox.InboxEntry
 import com.ajit.dynamicisland.core.inbox.InboxFilter
 import com.ajit.dynamicisland.core.inbox.InboxStore
 import com.ajit.dynamicisland.core.modules.ModuleRegistry
-import com.ajit.dynamicisland.core.tools.ToolLayout
 import com.ajit.dynamicisland.service.IslandAccessibilityService
 import com.ajit.dynamicisland.ui.hig.Hig
 
@@ -128,9 +127,8 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
 
     private fun tools() {
         val ids = prefs.tools
-        val pages = ToolLayout.pages(ids, prefs.toolsPerPage).size
-        val s = hig.section(dynamic, "Island tools", "Long-press the empty island to open them.")
-        s.add(hig.nav("Your tools", R.drawable.ic_apps, Hig.Tile.INDIGO, value = "${ids.size} on $pages ${if (pages == 1) "page" else "pages"}") {
+        val s = hig.section(dynamic, "Capsule tools", "Long-press the empty island: weather, agenda and tools on one page.")
+        s.add(hig.nav("Your tools", R.drawable.ic_apps, Hig.Tile.INDIGO, value = "${ids.size} tools") {
             PageActivity.open(a, PageActivity.TOOLS)
         })
         s.add(hig.nav("Pinned note", R.drawable.ic_note, Hig.Tile.YELLOW, value = prefs.note.ifBlank { "None" }) { pinNote() })
@@ -147,7 +145,7 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
     }
 
     private fun tryIt() {
-        val s = hig.section(dynamic, "Try it", when { !IslandAccessibilityService.running -> "Turn on the island first to see these."; !prefs.islandOn -> "Dynamic Island is off. Turn it on above to see these."; else -> "Watch the top of the screen." })
+        val s = hig.section(dynamic, "Try it", when { !IslandAccessibilityService.running -> "Turn on the island first to see these."; !prefs.islandOn -> "Capsule is off. Turn it on above to see these."; else -> "Watch the top of the screen." })
         fun p(t: String, f: () -> Unit) = hig.pill(t) { f() }
         s.add(hig.flow(listOf(
             p("Message") { Demo.message(a) }, p("Incoming call") { Demo.incomingCall(a) }, p("Download") { Demo.download(a) },
@@ -169,7 +167,7 @@ interface Tab {
  * plugins and tools keep their settings. Also in Settings and as a Quick Settings tile.
  */
 internal fun onOffToggle(a: android.app.Activity, hig: Hig, prefs: Prefs, after: () -> Unit) =
-    hig.toggle("Dynamic Island", prefs.islandOn,
+    hig.toggle("Capsule", prefs.islandOn,
         if (prefs.islandOn) "Long-press the empty island for tools; swipe down for the Inbox"
         else "Off. Your Inbox keeps collecting notifications. Also in Quick Settings.",
         R.drawable.ic_tab_island, Hig.Tile.BLACK) { on -> prefs.set(Prefs.ISLAND_ON, on); after() }

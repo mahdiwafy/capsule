@@ -1,13 +1,8 @@
 package com.ajit.dynamicisland.ui
 
-import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
-import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.media.AudioManager
-import android.provider.Settings
-import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.ajit.dynamicisland.core.Colors
 import com.ajit.dynamicisland.core.Haptics
@@ -17,7 +12,6 @@ import com.ajit.dynamicisland.core.inbox.InboxEntry
 import com.ajit.dynamicisland.core.inbox.InboxStore
 import com.ajit.dynamicisland.core.tools.ToolCatalog
 import com.ajit.dynamicisland.core.modules.ModuleRegistry
-import com.ajit.dynamicisland.core.tools.ToolLayout
 import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -65,6 +59,14 @@ import com.ajit.dynamicisland.core.IslandRepository
 import com.ajit.dynamicisland.core.IslandTools
 import com.ajit.dynamicisland.core.Kind
 import com.ajit.dynamicisland.core.Prefs
+import com.ajit.dynamicisland.plugins.calendar.Calendars
+import com.ajit.dynamicisland.plugins.weather.WPrefs
+import com.ajit.dynamicisland.plugins.weather.Weather
+import com.ajit.dynamicisland.plugins.weather.WeatherActivity
+import android.net.Uri
+import android.text.format.DateFormat
+import java.util.Calendar
+import java.util.Date
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -104,7 +106,7 @@ internal class SoftShadowView(ctx: Context) : View(ctx) {
 class IslandOverlay(
     base: Context,
     private val prefs: Prefs,
-    /** Runs an AccessibilityService global action (screenshot, lock, recents…). */
+    /** Runs an AccessibilityService global action (kept for the service wiring). */
     private val globalAction: (Int) -> Boolean,
 ) : ContentBinder.Host {
 
@@ -152,7 +154,7 @@ class IslandOverlay(
     private val pill = FrameLayout(ctx).apply {
         background = pillBg
         clipToOutline = true
-        contentDescription = "Dynamic Island"
+        contentDescription = "Capsule"
     }
     /** Wrapper so the explicit soft shadow can extend past the pill bounds. */
     private val pillWrap = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
@@ -189,7 +191,7 @@ class IslandOverlay(
     // separate from the top-edge poni that is only for app notifications.
     private val sideBg = GradientDrawable().apply { setColor(Color.BLACK) }
     private val sidePill = FrameLayout(ctx).apply {
-        background = sideBg; clipToOutline = true; contentDescription = "Dynamic Island"
+        background = sideBg; clipToOutline = true; contentDescription = "Capsule"
     }
     private val sideWrap = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
     private val sideShadow = SoftShadowView(ctx)
@@ -390,7 +392,10 @@ class IslandOverlay(
     private var preferredId: String? = null
     private var shownPrimaryId: String? = null
     private var shownSideId: String? = null
-    private var toolsPage = 0
+    /** Weather + agenda cards for the one-page panel, loaded off the main thread. */
+    @Volatile private var panelInfo: List<ContentBinder.InfoCard> = emptyList()
+    @Volatile private var panelInfoAt = 0L
+    @Volatile private var panelInfoLoading = false
     @Volatile private var inboxCache: List<InboxEntry> = emptyList()
     @Volatile private var inboxUnread = 0
     private val suppressedPeekIds = mutableSetOf<String>()
@@ -458,7 +463,10 @@ class IslandOverlay(
     private val tickRunnable = object : Runnable {
         override fun run() {
             tickers.forEach { it() }
-            handler.postDelayed(this, 500)
+            // poni34 battery: everything ticked here is second-resolution
+            // (chrono text, media progress, info pill). Align to the next
+            // wall-clock second instead of polling twice a second.
+            handler.postDelayed(this, 1_020L - (System.currentTimeMillis() % 1_000L))
         }
     }
 
@@ -961,7 +969,7 @@ class IslandOverlay(
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(dp(1f), 0x33FFFFFF)
         val w = (geo.compactH * 0.88f).roundToInt() + dp(4)
-        // A real Dynamic Island pill, rotated: fully rounded on every corner and
+        // A real Capsule pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
         sideBg.cornerRadius = w / 2f
@@ -1218,7 +1226,7 @@ class IslandOverlay(
             if (target == Mode.EXPANDED && isPanel(expandedId)) System.nanoTime() else 0).joinToString("|")
         if (sig == lastSig && target != Mode.HIDDEN) return
         lastSig = sig
-        val key = "$target:${a?.id}:$expandedId:${inputFor}:${if (expandedId == TOOLS_ID) toolsPage else 0}"
+        val key = "$target:${a?.id}:$expandedId:$inputFor"
         val swap = key != lastKey
         lastKey = key
         val prevMode = mode
@@ -1247,7 +1255,7 @@ class IslandOverlay(
             Mode.COMPACT, Mode.IDLE -> compactRow
             Mode.HIDDEN -> null
         }
-        // Same-mode swap (queue switch, peek takeover, tools page, plugin card
+        // Same-mode swap (queue switch, peek takeover, plugin card
         // replacing another): the host is rebound in place, so snapshot what is
         // showing NOW, before the when() below replaces it, and crossfade that.
         val incomingHost = if (target == Mode.EXPANDED) expandedHost else compactRow
@@ -1313,7 +1321,7 @@ class IslandOverlay(
         retracting = false
         root.visibility = View.VISIBLE
         setTouchable(true)
-        pill.contentDescription = a?.let { "${it.title}. ${it.text ?: ""}" } ?: "Dynamic Island"
+        pill.contentDescription = a?.let { "${it.title}. ${it.text ?: ""}" } ?: "Capsule"
 
         when (target) {
             Mode.IDLE -> if (prefs.idleStyle == com.ajit.dynamicisland.core.IdleInfo.Style.INFO && !prefs.calibrate) {
@@ -1407,10 +1415,10 @@ class IslandOverlay(
                 expandedHost.removeAllViews()
                 val topPad = if (g.landscape) dp(16) else g.compactH + dp(6)
                 val content = if (expandedId == TOOLS_ID) {
-                    val ids = prefs.tools
-                    val pages = ToolLayout.pages(ids, prefs.toolsPerPage)
-                    toolsPage = toolsPage.coerceIn(0, pages.size - 1)
-                    binder.expanded { buildTools(topPad, pages[toolsPage].mapNotNull { toolCell(it) }, toolsPage, pages.size, input) }
+                    // One page (poni34): weather + agenda cards, then the tool grid.
+                    if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
+                    val info = panelInfo.ifEmpty { panelInfoPlaceholders() }
+                    binder.expanded { buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) }, g.landscape, input) }
                 } else if (expandedId == INBOX_ID) {
                     binder.expanded { buildInbox(topPad, inboxCache, inboxUnread, isLocked()) }
                 } else if (expandedId == STACK_ID) {
@@ -1579,8 +1587,11 @@ class IslandOverlay(
 
     private var idleKey = ""
 
-    /** Rebuild the two items only when what they say changes (the ticker runs twice a second). */
+    /** Rebuild the two items only when what they say changes (the ticker runs once a second). */
     private fun bindInfoPill() {
+        if (unreadAt == 0L &&
+            (prefs.idleLeft == com.ajit.dynamicisland.core.IdleInfo.Item.UNREAD ||
+                prefs.idleRight == com.ajit.dynamicisland.core.IdleInfo.Item.UNREAD)) refreshUnread(force = true)
         val now = idleNow()
         val l = com.ajit.dynamicisland.core.IdleInfo.cell(prefs.idleLeft, now)
         val r = com.ajit.dynamicisland.core.IdleInfo.cell(prefs.idleRight, now)
@@ -1607,7 +1618,6 @@ class IslandOverlay(
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> com.ajit.dynamicisland.core.IdleInfo.Net.WIFI
             else -> com.ajit.dynamicisland.core.IdleInfo.Net.MOBILE
         }
-        if (prefs.idleLeft == com.ajit.dynamicisland.core.IdleInfo.Item.UNREAD || prefs.idleRight == com.ajit.dynamicisland.core.IdleInfo.Item.UNREAD) refreshUnread()
         return com.ajit.dynamicisland.core.IdleInfo.Now(
             c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(ctx),
             java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(c.time), c.get(java.util.Calendar.DAY_OF_MONTH),
@@ -1616,7 +1626,11 @@ class IslandOverlay(
     }
 
     private var unreadAt = 0L
-    /** The unread count lives in the encrypted inbox: read it off the main thread, at most every 20 s. */
+    /**
+     * The unread count lives in the encrypted inbox: read it off the main
+     * thread. Event-driven (poni34): InboxStore.version changes call this
+     * via onInboxChanged; the 20 s floor only coalesces bursts.
+     */
     private fun refreshUnread(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - unreadAt < 20_000) return
@@ -2465,11 +2479,6 @@ class IslandOverlay(
                 when (mode) {
                     Mode.EXPANDED -> if (expandedId != TOOLS_ID && input == null && (queueNext != null || queuePrev != null)) {
                         switchQueue(if (velocityX > 0) 1 else -1)
-                    } else if (expandedId == TOOLS_ID && input == null) {
-                        // Swipe between tool pages.
-                        val pages = ToolLayout.pages(prefs.tools, prefs.toolsPerPage).size
-                        if (pages > 1) { toolsPage = (toolsPage + (if (velocityX < 0) 1 else pages - 1)) % pages; haptic(Haptics.Moment.SWAP); rescheduleCollapse(); lastKey = ""; lastSig = ""; refresh() }
-                        else { haptic(Haptics.Moment.COLLAPSE); collapse() }
                     } else if (input == null) { haptic(Haptics.Moment.COLLAPSE); collapse() }
                     Mode.COMPACT -> {
                         // Swipe toward a queue circle swaps the two; with no queue,
@@ -2569,6 +2578,7 @@ class IslandOverlay(
     private fun expand(id: String, userInitiated: Boolean = true) {
         // A ringing call owns the island until it is answered/rejected/ended.
         if (stickyPeekId != null && id != stickyPeekId) return
+        if (id == TOOLS_ID) loadPanelInfo()
         expandedId = id
         val a = IslandRepository.get(id)
         when {
@@ -2789,130 +2799,26 @@ class IslandOverlay(
 
     /** Resolve a saved tool id into what the tools grid shows. */
     private fun toolCell(id: String): ContentBinder.ToolCell? {
-        if (id.startsWith(ModuleRegistry.TOOL_PREFIX)) {
-            val t = ModuleRegistry.tool(id) ?: return null // plugin off
-            return ContentBinder.ToolCell(id, t.label, t.icon?.constantState?.newDrawable()?.mutate() ?: t.icon, tint = true, active = false)
-        }
         if (ToolCatalog.isApp(id)) {
             val pkg = ToolCatalog.appPackage(id)
             val icon = NotificationParser.appIcon(ctx, pkg) ?: return null
             return ContentBinder.ToolCell(id, NotificationParser.appLabel(ctx, pkg), icon, tint = false, active = false)
         }
         val d = ToolCatalog.def(id) ?: return null
-        val active = when (id) {
-            "torch" -> IslandRepository.torchOn.value
-            "dnd" -> ctx.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter.let { it != null && it != NotificationManager.INTERRUPTION_FILTER_ALL }
-            else -> false
-        }
-        val label = if (active && d.activeLabel != null) d.activeLabel else d.label
-        return ContentBinder.ToolCell(id, label, ContextCompat.getDrawable(ctx, d.icon), tint = true, active = active)
-    }
-
-    /** Long-press a plugin tool: a card with that plugin's shortcuts and options (Open · Manage · Remove). */
-    override fun toolLongPress(id: String) {
-        if (!id.startsWith(ModuleRegistry.TOOL_PREFIX)) return
-        val t = ModuleRegistry.tool(id) ?: return
-        haptic(Haptics.Moment.LONG_PRESS_TOOLS)
-        val info = ModuleRegistry.modules.value.firstOrNull { it.pkg == t.pkg } ?: return
-        val shortcuts = ModuleRegistry.tools.value.filter { it.pkg == t.pkg }.joinToString(" · ") { it.label }
-        val menuId = "sys:modmenu"
-        IslandRepository.upsert(IslandActivity(
-            id = menuId, kind = Kind.SYSTEM, packageName = ctx.packageName, title = info.label,
-            text = "Built into Dynamic Island · Shortcuts: $shortcuts", icon = info.icon, accent = com.ajit.dynamicisland.core.Colors.BLUE,
-            compactText = info.label, expiresAt = System.currentTimeMillis() + 15_000, contentHash = id.hashCode(),
-            actions = listOf(
-                IslandAction("Open", style = com.ajit.dynamicisland.core.ActionStyle.POSITIVE, onClick = { IslandRepository.remove(menuId); ModuleRegistry.openModule(ctx, info) }),
-                IslandAction("Manage", onClick = {
-                    IslandRepository.remove(menuId)
-                    launchIntent(Intent(ctx, com.ajit.dynamicisland.MainActivity::class.java)
-                        .putExtra(com.ajit.dynamicisland.MainActivity.EXTRA_TAB, com.ajit.dynamicisland.MainActivity.TAB_MODULES)
-                        .putExtra(com.ajit.dynamicisland.MainActivity.EXTRA_MODULE, info.pkg))
-                }),
-                IslandAction("Remove", style = com.ajit.dynamicisland.core.ActionStyle.NEGATIVE, onClick = { IslandRepository.remove(menuId); ModuleRegistry.setToolShown(id, false) }),
-            ),
-        ))
-        expand(menuId)
+        return ContentBinder.ToolCell(id, d.label, ContextCompat.getDrawable(ctx, d.icon), tint = true, active = false)
     }
 
     override fun tool(id: String) {
-        haptic(when (id) {
-            "torch" -> if (IslandRepository.torchOn.value) Haptics.Moment.TOOL_OFF else Haptics.Moment.TOOL_ON
-            "dnd" -> {
-                val on = ctx.getSystemService(NotificationManager::class.java)
-                    ?.currentInterruptionFilter.let { it != null && it != NotificationManager.INTERRUPTION_FILTER_ALL }
-                if (on) Haptics.Moment.TOOL_OFF else Haptics.Moment.TOOL_ON
-            }
-            "ringer" -> Haptics.Moment.TOOL_ON
-            else -> Haptics.Moment.TAP
-        })
-        fun global(action: Int) { collapse(); handler.postDelayed({ globalAction(action) }, 350) }
+        haptic(Haptics.Moment.TAP)
         when {
-            id == "torch" -> { IslandTools.toggleTorch(ctx); handler.postDelayed({ collapse() }, 250) }
-            id == "timer:custom" -> startInput(TOOLS_ID, "Minutes (e.g. 12)…") { txt ->
-                txt.trim().toDoubleOrNull()?.takeIf { it > 0 }?.let { IslandTools.startTimer(ctx, (it * 60_000).toLong()) }
-            }
-            id.startsWith(ToolCatalog.TIMER_PREFIX) -> {
-                id.removePrefix(ToolCatalog.TIMER_PREFIX).toLongOrNull()?.let { IslandTools.startTimer(ctx, it * 60_000) }
-                collapse()
-            }
-            id == "stopwatch" -> { IslandTools.startStopwatch(ctx); collapse() }
-            id == "screenshot" -> { collapse(); handler.postDelayed({ globalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) }, 450) }
             id == "note" -> startInput(TOOLS_ID, "Pin a note to the island…") { IslandTools.pinNote(ctx, it) }
             id == "inbox" -> openInboxPanel()
             id == "otp" -> copyLatestOtp()
-            id == "digest" -> catchUp()
-            id == "lock" -> global(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
-            id == "power" -> global(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
-            id == "recents" -> global(AccessibilityService.GLOBAL_ACTION_RECENTS)
-            id == "split" -> global(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
-            id == "shade" -> global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-            id == "qs" -> global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
-            id == "play" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-            id == "next" -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
-            id == "prev" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            id == "wifi" -> { collapse(); launchIntent(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) }
-            id == "bt" -> { collapse(); launchIntent(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-            id == "nfc" -> { collapse(); launchIntent(Intent(Settings.Panel.ACTION_NFC)) }
-            id == "volume" -> { collapse(); launchIntent(Intent(Settings.Panel.ACTION_VOLUME)) }
-            id == "ringer" -> cycleRinger()
-            id == "dnd" -> toggleDnd()
-            id.startsWith(ModuleRegistry.TOOL_PREFIX) -> { collapse(); ModuleRegistry.toolTapped(id) }
             ToolCatalog.isApp(id) -> {
                 collapse()
                 ctx.packageManager.getLaunchIntentForPackage(ToolCatalog.appPackage(id))?.let { launchIntent(it) }
             }
         }
-    }
-
-    private fun mediaKey(code: Int) {
-        val am = ctx.getSystemService(AudioManager::class.java) ?: return
-        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
-        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
-        rescheduleCollapse(3000)
-    }
-
-    private fun cycleRinger() {
-        val am = ctx.getSystemService(AudioManager::class.java) ?: return
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        val next = when (am.ringerMode) {
-            AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
-            AudioManager.RINGER_MODE_VIBRATE -> if (nm?.isNotificationPolicyAccessGranted == true) AudioManager.RINGER_MODE_SILENT else AudioManager.RINGER_MODE_NORMAL
-            else -> AudioManager.RINGER_MODE_NORMAL
-        }
-        try { am.ringerMode = next } catch (_: Exception) {}
-        collapse()
-    }
-
-    private fun toggleDnd() {
-        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-        collapse()
-        if (!nm.isNotificationPolicyAccessGranted) {
-            flash("Allow Do Not Disturb access", "Find Dynamic Island in the list and switch it on")
-            launchIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            return
-        }
-        val on = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-        nm.setInterruptionFilter(if (on) NotificationManager.INTERRUPTION_FILTER_ALL else NotificationManager.INTERRUPTION_FILTER_PRIORITY)
     }
 
     private fun copyLatestOtp() {
@@ -2938,6 +2844,119 @@ class IslandOverlay(
                 compactText = title, expiresAt = now + 2600, contentHash = now.toInt(),
             )
         )
+    }
+
+    // ------------------------------------------------------------------ one-page panel info
+
+    private fun panelInfoPlaceholders(): List<ContentBinder.InfoCard> = listOf(
+        ContentBinder.InfoCard(R.drawable.ic_partly, "Weather", "Loading…", Colors.BLUE) { openWeather() },
+        ContentBinder.InfoCard(R.drawable.ic_event, "Agenda", "Loading…", Colors.BLUE) { openCalendarApp() },
+    )
+
+    private fun openWeather() {
+        collapse()
+        launchIntent(Intent(ctx, WeatherActivity::class.java))
+    }
+
+    private fun openPluginPage(id: String) {
+        collapse()
+        launchIntent(Intent(ctx, com.ajit.dynamicisland.PluginActivity::class.java)
+            .putExtra(com.ajit.dynamicisland.PluginActivity.EXTRA_PLUGIN, id))
+    }
+
+    private fun openCalendarApp() {
+        collapse()
+        val uri = Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")
+        launchIntent(Intent(Intent.ACTION_VIEW).setData(uri))
+    }
+
+    /**
+     * Weather (cached Open-Meteo snapshot from the weather plugin) and the next
+     * agenda item (Calendar Provider, the calendar plugin's source) for the
+     * one-page panel. Loaded off the main thread; a stale weather snapshot
+     * triggers the plugin's normal refresh and reloads the card when it lands.
+     */
+    private fun loadPanelInfo() {
+        if (panelInfoLoading) return
+        panelInfoLoading = true
+        Thread {
+            val cards = try { listOf(weatherCard(), agendaCard()) } catch (_: Exception) { panelInfo }
+            handler.post {
+                panelInfoLoading = false
+                panelInfo = cards
+                panelInfoAt = System.currentTimeMillis()
+                if (expandedId == TOOLS_ID && input == null) { lastKey = ""; lastSig = ""; refresh(force = true) }
+            }
+        }.start()
+        if (ModuleRegistry.isEnabled("weather") && WPrefs.hasPlace(ctx) && Weather.ageMs(ctx) > 15 * 60_000L) {
+            Weather.refresh(ctx) { ok -> if (ok && expandedId == TOOLS_ID) { panelInfoAt = 0; loadPanelInfo() } }
+        }
+    }
+
+    private fun weatherCard(): ContentBinder.InfoCard {
+        if (!ModuleRegistry.isEnabled("weather"))
+            return ContentBinder.InfoCard(R.drawable.ic_partly, "Weather off", "Tap to turn the plugin on", Colors.GRAY) { openPluginPage("weather") }
+        if (!WPrefs.hasPlace(ctx))
+            return ContentBinder.InfoCard(R.drawable.ic_partly, "Weather", "Choose a place to see it here", Colors.BLUE) { openWeather() }
+        val s = Weather.snapshot(ctx)
+            ?: return ContentBinder.InfoCard(R.drawable.ic_partly, "Weather", "${WPrefs.placeName(ctx)} · updating…", Colors.BLUE) { openWeather() }
+        val sub = listOfNotNull(
+            WPrefs.placeName(ctx),
+            "H ${Weather.temp(ctx, s.maxC)} L ${Weather.temp(ctx, s.minC)}",
+            s.aqi?.let { "AQI ${it.aqi}" },
+            Weather.rainText(s.rainInMin),
+        ).joinToString(" · ")
+        return ContentBinder.InfoCard(
+            Weather.skyIcon(s.condition.sky, s.isDay),
+            "${Weather.temp(ctx, s.tempC)} · ${s.condition.text}",
+            sub,
+            s.aqi?.category?.color ?: Weather.skyColor(s.condition.sky, s.isDay),
+        ) { openWeather() }
+    }
+
+    private fun agendaCard(): ContentBinder.InfoCard {
+        if (!ModuleRegistry.isEnabled("calendar"))
+            return ContentBinder.InfoCard(R.drawable.ic_event, "Agenda off", "Tap to turn the plugin on", Colors.GRAY) { openPluginPage("calendar") }
+        if (!Calendars.hasPermission(ctx))
+            return ContentBinder.InfoCard(R.drawable.ic_event, "Agenda", "Allow calendar access to see it here", Colors.ORANGE) { openPluginPage("calendar") }
+        val sp = ctx.getSharedPreferences("plugin_calendar", Context.MODE_PRIVATE)
+        val only = sp.getStringSet("calendars", emptySet())?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()
+        val next = Calendars.upcoming(ctx, windowMs = 7 * 24 * 3600_000L, onlyCalendars = only).firstOrNull()
+            ?: return ContentBinder.InfoCard(R.drawable.ic_event, "No agenda", "Nothing in the next 7 days", Colors.GREEN) { openCalendarApp() }
+        val locked = isLocked() || (sp.getBoolean("hide_title_locked", false) &&
+            ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true)
+        val title = if (locked) "Agenda hidden" else next.title
+        val tf = DateFormat.getTimeFormat(ctx)
+        val now = System.currentTimeMillis()
+        val whenText = when {
+            now >= next.begin -> "Now · ends ${tf.format(Date(next.end))}"
+            next.begin - now < 60 * 60_000L -> "in ${((next.begin - now) / 60_000L).coerceAtLeast(1)} min · ${tf.format(Date(next.begin))}"
+            else -> "${dayLabel(next.begin)} ${tf.format(Date(next.begin))}–${tf.format(Date(next.end))}"
+        }
+        val where = if (locked) null else next.provider ?: next.location?.takeIf { it.isNotBlank() }
+        val sub = if (locked) "Unlock to view" else listOfNotNull(whenText, where).joinToString(" · ")
+        return ContentBinder.InfoCard(R.drawable.ic_event, title, sub, Colors.BLUE) {
+            collapse()
+            val join = next.joinUrl
+            // Joinable and about to start (or running): one tap joins. Otherwise open the event.
+            if (!locked && join != null && next.begin - System.currentTimeMillis() < 15 * 60_000L)
+                launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(join)))
+            else launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(next.eventUri)))
+        }
+    }
+
+    private fun dayLabel(t: Long): String {
+        val cal = Calendar.getInstance()
+        val today = cal.get(Calendar.DAY_OF_YEAR) to cal.get(Calendar.YEAR)
+        cal.timeInMillis = t
+        val that = cal.get(Calendar.DAY_OF_YEAR) to cal.get(Calendar.YEAR)
+        return when {
+            that == today -> "Today"
+            that.first == today.first + 1 && that.second == today.second -> "Tomorrow"
+            else -> android.text.format.DateUtils.formatDateTime(ctx, t,
+                android.text.format.DateUtils.FORMAT_SHOW_WEEKDAY or android.text.format.DateUtils.FORMAT_ABBREV_WEEKDAY or
+                    android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
+        }
     }
 
     // ------------------------------------------------------------------ inbox panel
