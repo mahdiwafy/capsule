@@ -22,7 +22,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -57,6 +62,61 @@ import com.ajit.dynamicisland.core.Prefs
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+/**
+ * Explicit soft shadow (poni29). Elevation shadows (poni28) were invisible
+ * on the status bar: the side-pill window is exactly pill-sized so its
+ * shadow was clipped entirely, and the main pill's ambient/spot shadow at
+ * 35% alpha over a light status bar washed out in screenshots. This view
+ * draws the shadow itself — a blurred black rounded rect matching the pill
+ * outline — inside a padded area the windows now reserve on every side, so
+ * it is guaranteed to render, follows the morph, and stays subtle.
+ */
+internal class SoftShadowView(ctx: Context) : View(ctx) {
+    /** Padding reserved around the shape for the blur to live in. */
+    val pad: Int = (18 * resources.displayMetrics.density).roundToInt()
+    private val density = resources.displayMetrics.density
+    private var shapeW = 0
+    private var shapeH = 0
+    private var shapeR = 0f
+    private var topSquare = false
+    private val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK; alpha = 105
+        maskFilter = BlurMaskFilter(11 * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val tight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK; alpha = 75
+        maskFilter = BlurMaskFilter(4 * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val rect = RectF()
+    private val path = Path()
+
+    init {
+        // BlurMaskFilter needs a software layer.
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun shape(w: Int, h: Int, r: Float, topSquare: Boolean = false) {
+        if (w == shapeW && h == shapeH && r == shapeR && topSquare == this.topSquare) return
+        shapeW = w; shapeH = h; shapeR = r; this.topSquare = topSquare
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (shapeW <= 0 || shapeH <= 0) return
+        val dy = 3 * density
+        rect.set(pad.toFloat(), pad + dy, pad + shapeW.toFloat(), pad + dy + shapeH)
+        path.reset()
+        if (topSquare) {
+            path.addRoundRect(rect, floatArrayOf(0f, 0f, 0f, 0f, shapeR, shapeR, shapeR, shapeR), Path.Direction.CW)
+        } else {
+            path.addRoundRect(rect, shapeR, shapeR, Path.Direction.CW)
+        }
+        canvas.drawPath(path, wide)
+        canvas.drawPath(path, tight)
+    }
+}
 
 /**
  * The island itself: a black pill drawn around the punch-hole camera that morphs between
@@ -117,6 +177,11 @@ class IslandOverlay(
         clipToOutline = true
         contentDescription = "Dynamic Island"
     }
+    /** Wrapper so the explicit soft shadow can extend past the pill bounds. */
+    private val pillWrap = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
+    private val pillShadow = SoftShadowView(ctx)
+    private val bubbleShadow = SoftShadowView(ctx)
+    private val leftBubbleShadow = SoftShadowView(ctx)
     private val compactRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val compactLeft = FrameLayout(ctx)
     private val compactGap = View(ctx)
@@ -149,6 +214,9 @@ class IslandOverlay(
     private val sidePill = FrameLayout(ctx).apply {
         background = sideBg; clipToOutline = true; contentDescription = "Dynamic Island"
     }
+    private val sideWrap = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
+    private val sideShadow = SoftShadowView(ctx)
+    private val sideBubbleShadow = SoftShadowView(ctx)
     private val sideCol = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
     }
@@ -422,9 +490,13 @@ class IslandOverlay(
         privacyDot.background = circle(Color.GREEN)
         pill.addView(privacyDot, FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) })
         root.addView(leftBubble, LinearLayout.LayoutParams(0, geo.compactH))
+        leftBubble.addView(leftBubbleShadow, FrameLayout.LayoutParams(geo.compactH + leftBubbleShadow.pad * 2, geo.compactH + leftBubbleShadow.pad * 2, Gravity.START or Gravity.CENTER_VERTICAL))
         leftBubble.addView(leftBubbleCircle, FrameLayout.LayoutParams(geo.compactH, geo.compactH, Gravity.END or Gravity.TOP))
         leftBubble.isVisible = false
-        root.addView(pill, LinearLayout.LayoutParams(geo.idleW, geo.idleH))
+        pillWrap.addView(pillShadow, FrameLayout.LayoutParams(geo.idleW + pillShadow.pad * 2, geo.idleH + pillShadow.pad * 2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        pillWrap.addView(pill, FrameLayout.LayoutParams(geo.idleW, geo.idleH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(pillWrap, LinearLayout.LayoutParams(geo.idleW, geo.idleH))
+        bubble.addView(bubbleShadow, FrameLayout.LayoutParams(geo.compactH + bubbleShadow.pad * 2, geo.compactH + bubbleShadow.pad * 2, Gravity.END or Gravity.CENTER_VERTICAL))
         bubble.addView(bubbleCircle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         bubble.addView(bubbleBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(14), Gravity.TOP or Gravity.END))
         root.addView(bubble, LinearLayout.LayoutParams(geo.compactH, geo.compactH))
@@ -476,25 +548,10 @@ class IslandOverlay(
         // Top slack inside the drawing window (setWindow shifts the window up
         // by the same amount, so the pill stays exactly where it was): the
         // pill is never flush with the window's top edge while it morphs.
-        root.setPadding(0, dp(16), 0, 0)
-        // Soft edge (poni28): a real backdrop blur is not available to an
-        // overlay (no wallpaper/status-bar access, and RenderEffect on our
-        // own layer would blur the island text itself), so the pill casts a
-        // soft elevation shadow instead. The black edge fades into the
-        // status bar instead of cutting the icons beside it off hard.
-        // Shadow shape follows the pill outline, so it morphs with the spring
-        // and never covers more than a faint gradient around the pill.
-        pill.elevation = dp(10).toFloat()
-        pill.outlineAmbientShadowColor = 0x59000000
-        pill.outlineSpotShadowColor = 0x59000000
-        for (circle in listOf(bubbleCircle, leftBubbleCircle)) {
-            circle.elevation = dp(6).toFloat()
-            circle.outlineAmbientShadowColor = 0x59000000
-            circle.outlineSpotShadowColor = 0x59000000
-        }
-        sidePill.elevation = dp(8).toFloat()
-        sidePill.outlineAmbientShadowColor = 0x59000000
-        sidePill.outlineSpotShadowColor = 0x59000000
+        root.setPadding(0, dp(24), 0, 0)
+        // Soft edge (poni29): explicit SoftShadowView layers behind the
+        // pill/circles/side pill (see class doc) — elevation shadows were
+        // invisible/clipped in poni28.
         curW = geo.idleW; curH = geo.idleH; curR = geo.idleH / 2f
         spring.snap(curW.toFloat(), curH.toFloat(), curR)
         applyPill(curW, curH, curR)
@@ -525,11 +582,14 @@ class IslandOverlay(
         sidePill.addView(sideCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sidePill.addView(sideGhost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sidePill.addView(sideBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(14), Gravity.BOTTOM or Gravity.END))
-        sidePill.visibility = View.INVISIBLE
+        sideWrap.addView(sideShadow, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
+        sideWrap.addView(sidePill, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
+        sideWrap.visibility = View.INVISIBLE
         val sideDetector = GestureDetector(ctx, sideGestures)
         sideTouchView.setOnTouchListener { _, e -> sideDetector.onTouchEvent(e); true }
-        try { wm.addView(sidePill, sideParams); sideAttached = true } catch (_: Exception) {}
+        try { wm.addView(sideWrap, sideParams); sideAttached = true } catch (_: Exception) {}
         try { wm.addView(sideTouchView, sideTouchParams); sideTouchAttached = true } catch (_: Exception) {}
+        sideBubble.addView(sideBubbleShadow, FrameLayout.LayoutParams(geo.compactH + sideBubbleShadow.pad * 2, geo.compactH + sideBubbleShadow.pad * 2, Gravity.CENTER))
         sideBubble.addView(sideBubbleCircle, FrameLayout.LayoutParams(geo.compactH, geo.compactH, Gravity.CENTER))
         sideBubble.visibility = View.INVISIBLE
         sideBubbleTouchView.setOnTouchListener { _, e ->
@@ -553,7 +613,7 @@ class IslandOverlay(
         if (sideBubbleAttached) try { wm.removeView(sideBubble) } catch (_: Exception) {}
         sideBubbleAttached = false; sideBubbleTouchAttached = false
         if (sideTouchAttached) try { wm.removeView(sideTouchView) } catch (_: Exception) {}
-        if (sideAttached) try { wm.removeView(sidePill) } catch (_: Exception) {}
+        if (sideAttached) try { wm.removeView(sideWrap) } catch (_: Exception) {}
         sideAttached = false; sideTouchAttached = false
         if (touchAttached) try { wm.removeView(touchView) } catch (_: Exception) {}
         if (attached) try { wm.removeView(root) } catch (_: Exception) {}
@@ -867,14 +927,14 @@ class IslandOverlay(
         if (!show || a == null) {
             sideQueueNext = null; bindSideBubble()
             lastSideShownId = null
-            if (!reducedMotion() && sidePill.visibility == View.VISIBLE && sideCurH > geo.camD + dp(16)) {
+            if (!reducedMotion() && sideWrap.visibility == View.VISIBLE && sideCurH > geo.camD + dp(16)) {
                 // Shrink back into the camera hole with the content fading on
                 // the same spring, instead of vanishing mid-size.
                 sideRetracting = true
                 sideContentSpring.cancel(); sideMorphOverride = null
                 animateSide(sideCurW, geo.camD + dp(8)) {
                     if (sidePrimary == null || !geo.landscape || expandedId == sidePrimary?.id) {
-                        sidePill.visibility = View.INVISIBLE
+                        sideWrap.visibility = View.INVISIBLE
                         sideCurH = 0; sideCurW = 0; setSideWindow(1, 1)
                     }
                     sideRetracting = false; finishSideFade()
@@ -883,7 +943,7 @@ class IslandOverlay(
             } else {
                 sideAnimator?.cancel(); sideSpring.cancel(zeroVelocity = true)
                 sideRetracting = false; finishSideFade()
-                sidePill.visibility = View.INVISIBLE
+                sideWrap.visibility = View.INVISIBLE
                 sideCurH = 0; sideCurW = 0
                 setSideWindow(1, 1)
             }
@@ -892,9 +952,9 @@ class IslandOverlay(
         sideRetracting = false
         // Same-size swap (queue switch): snapshot before rebinding in place.
         if (lastSideShownId != null && lastSideShownId != a.id &&
-            sidePill.visibility == View.VISIBLE && sideCol.width > 0) captureSideGhost()
+            sideWrap.visibility == View.VISIBLE && sideCol.width > 0) captureSideGhost()
         lastSideShownId = a.id
-        sidePill.visibility = View.VISIBLE
+        sideWrap.visibility = View.VISIBLE
         sidePill.contentDescription = "${a.title}. ${a.text ?: ""}" +
             if (sideQueueNext != null) ". Swipe toward the small circle to switch" else ""
         sideBadge.isVisible = false // queue circle replaces the +N badge
@@ -1000,11 +1060,19 @@ class IslandOverlay(
         val x = if (geo.camSideLeft) max(dp(6), geo.camCenterX - w / 2)
             else minOf(geo.screenW - w - dp(6), geo.camCenterX - w / 2).coerceAtLeast(0)
         val y = (geo.camCenterY - h / 2).coerceIn(0, max(0, geo.screenH - h))
-        sideParams.width = w; sideParams.height = h; sideParams.x = x; sideParams.y = y
+        // Drawing window padded on every side so the soft shadow is not
+        // clipped (poni28's window was exactly pill-sized: no shadow at all).
+        val pad = sideShadow.pad
+        sideParams.width = w + pad * 2; sideParams.height = h + pad * 2
+        sideParams.x = x - pad; sideParams.y = y - pad
+        (sidePill.layoutParams as FrameLayout.LayoutParams).apply { width = w; height = h }
+        (sideShadow.layoutParams as FrameLayout.LayoutParams).apply { width = w + pad * 2; height = h + pad * 2 }
+        sideShadow.shape(w, h, w / 2f)
+        sideWrap.requestLayout()
         val k = "$x,$y,$w,$h"
         if (k != sideApplied) {
             sideApplied = k
-            try { wm.updateViewLayout(sidePill, sideParams) } catch (_: Exception) {}
+            try { wm.updateViewLayout(sideWrap, sideParams) } catch (_: Exception) {}
         }
         positionSideBubble(x, y, w, h)
         if (sideTouchAttached) {
@@ -1047,6 +1115,10 @@ class IslandOverlay(
             sideBubbleCircle.addView(binder.bubbleIcon(a, inner), FrameLayout.LayoutParams(inner, inner, Gravity.CENTER))
         }
         (sideBubbleCircle.layoutParams as FrameLayout.LayoutParams).apply { width = size; height = size }
+        (sideBubbleShadow.layoutParams as FrameLayout.LayoutParams).apply {
+            width = size + sideBubbleShadow.pad * 2; height = size + sideBubbleShadow.pad * 2
+        }
+        sideBubbleShadow.shape(size, size, size / 2f)
         val wasVisible = sideBubble.visibility == View.VISIBLE
         sideBubble.tag = a.id
         sideBubble.contentDescription = "Switch to ${a.title}"
@@ -1069,8 +1141,9 @@ class IslandOverlay(
         val k = "$bx,$cy,$size"
         if (k == sideBubbleApplied) return
         sideBubbleApplied = k
-        sideBubbleParams.width = size; sideBubbleParams.height = size
-        sideBubbleParams.x = bx; sideBubbleParams.y = cy
+        val bpad = sideBubbleShadow.pad
+        sideBubbleParams.width = size + bpad * 2; sideBubbleParams.height = size + bpad * 2
+        sideBubbleParams.x = bx - bpad; sideBubbleParams.y = cy - bpad
         try { wm.updateViewLayout(sideBubble, sideBubbleParams) } catch (_: Exception) {}
         if (sideBubbleTouchAttached) {
             sideBubbleTouchParams.width = size; sideBubbleTouchParams.height = size
@@ -1411,6 +1484,15 @@ class IslandOverlay(
         (circleView.layoutParams as FrameLayout.LayoutParams).apply {
             width = size; height = size; this.gravity = gravity or Gravity.CENTER_VERTICAL
         }
+        val shadow = if (host === bubble) bubbleShadow else leftBubbleShadow
+        (shadow.layoutParams as FrameLayout.LayoutParams).apply {
+            width = size + shadow.pad * 2; height = size + shadow.pad * 2
+            this.gravity = gravity or Gravity.CENTER_VERTICAL
+            // Centre the shadow on the circle: it extends pad past the host
+            // edge the circle is flush with (clipChildren is off).
+            if (gravity == Gravity.END) marginEnd = -shadow.pad else marginStart = -shadow.pad
+        }
+        shadow.shape(size, size, size / 2f)
         host.contentDescription = "Switch to ${a.title}"
         val wasVisible = host.isVisible
         host.isVisible = true
@@ -1589,12 +1671,21 @@ class IslandOverlay(
         MorphLogic.topOffsetPx(h, geo.compactH, expandedTopOffset(), dp(48))
 
     private fun applyPill(w: Int, h: Int, r: Float) {
-        val lp = pill.layoutParams ?: LinearLayout.LayoutParams(w, h)
-        lp.width = w; lp.height = h
         val topOffset = currentTopOffset(h)
-        (lp as? LinearLayout.LayoutParams)?.topMargin =
-            (if (geo.landscape) 0 else max(0, (geo.compactH - h) / 2)) + topOffset
-        pill.layoutParams = lp
+        (pillWrap.layoutParams as? LinearLayout.LayoutParams)?.apply {
+            width = w; height = h
+            topMargin = (if (geo.landscape) 0 else max(0, (geo.compactH - h) / 2)) + topOffset
+        }
+        pillWrap.requestLayout()
+        (pill.layoutParams as? FrameLayout.LayoutParams)?.apply { width = w; height = h }
+        pill.requestLayout()
+        val pad = pillShadow.pad
+        (pillShadow.layoutParams as? FrameLayout.LayoutParams)?.apply {
+            width = w + pad * 2; height = h + pad * 2; topMargin = -pad
+        }
+        pillShadow.requestLayout()
+        pillShadow.shape(w, h, MorphLogic.clampRadius(r, w, h),
+            topSquare = geo.landscape && topOffset <= dp(2))
         if (geo.landscape && topOffset <= dp(2)) {
             // Notch shape: top corners square (merged with the screen edge), bottom corners round.
             pillBg.cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
@@ -1896,11 +1987,11 @@ class IslandOverlay(
         // (If the touch window couldn't be added, the drawing window takes touches, so keep it island-sized.)
         params.width = if (touchAttached) half * 2 else w
         params.x = if (touchAttached) c - half else c - w / 2
-        // +dp(16) top slack, compensated by root's top padding (see attach):
-        // window always contains the pill plus morph overshoot above it too.
-        // Bottom slack too, so the soft shadow is never clipped by the window.
-        params.height = h + dp(16) + dp(14) + max(0, expandedTopOffset())
-        params.y = y - dp(16)
+        // +dp(24) top slack, compensated by root's top padding (see attach):
+        // window always contains the pill, its soft shadow (18dp pad) and
+        // morph overshoot above it too. Bottom slack likewise for the shadow.
+        params.height = h + dp(24) + dp(24) + max(0, expandedTopOffset())
+        params.y = y - dp(24)
         applyWindow(root, params, touch = false)
         // Touch window: exactly what the island shows, like the single window before 2.4.2.
         // Landscape poni gets extra grab room: the compact notch is short, and a swipe
