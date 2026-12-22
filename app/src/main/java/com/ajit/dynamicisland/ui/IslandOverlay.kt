@@ -558,12 +558,12 @@ class IslandOverlay(
         // In landscape the poni card keeps a portrait-like width instead of spanning the long edge.
         // Landscape poni: wider and shorter beats tall — the long edge has room sideways,
         // while height is what covers the video/game underneath.
-        val expandedW = if (landscape) when (prefs.popupWidth) { 0 -> dp(410); 2 -> dp(580); else -> dp(500) }
+        val expandedW = if (landscape) when (prefs.popupWidth) { 0 -> dp(470); 2 -> dp(640); else -> dp(560) }
             .coerceAtMost(sw - dp(24))
         else when (prefs.popupWidth) { 0 -> (sw * 0.84f).roundToInt(); 2 -> sw - dp(6); else -> sw - dp(16) }
         binder.expandedScale = when {
             landscape && prefs.popupLargeText -> 1.02f
-            landscape -> 0.78f // landscape poni still felt too tall (poni19): shrink card text/padding further
+            landscape -> 0.84f // poni20: poni19 felt too small overall; scale back up a little (poni18 was 0.86)
             prefs.popupLargeText -> 1.18f
             else -> 1f
         }
@@ -1036,10 +1036,10 @@ class IslandOverlay(
                 privacyDot.isVisible = privacy
                 // Symmetric end padding: the Answer pill on the right sits as
                 // close to its edge as the avatar does on the left.
-                val sidePad = if (g.landscape) dp(12) else (g.compactH * 0.18f).roundToInt()
+                val sidePad = if (g.landscape) dp(14) else (g.compactH * 0.18f).roundToInt()
                 compactLeft.setPadding(sidePad, 0, 0, 0)
                 compactRight.setPadding(0, 0, if (privacy) dp(22) else sidePad, 0)
-                binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.52f else 0.74f).roundToInt())
+                binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
                 val wide = act.kind in setOf(Kind.MESSAGE, Kind.NOTE, Kind.NAVIGATION, Kind.GENERIC) || (act.kind == Kind.CALL && act.incoming)
                 // Incoming call gets a little more room so the Answer pill
                 // label always fits whole; the caller name ellipsizes instead.
@@ -1057,12 +1057,17 @@ class IslandOverlay(
                 // Queue circles beside the poni/pill: swipe or tap one to swap.
                 setBubbles(queueNext, queuePrev)
                 if (g.landscape) {
-                    // Small notch hanging from the top edge. Poni19: notably
-                    // slimmer vertically (0.72x portrait compact height, was
-                    // 0.92x) — width unchanged, invisible 96dp grab zone kept.
-                    val h = (g.compactH * 0.72f).roundToInt()
-                    val cap = if (act.kind == Kind.CALL && act.incoming) dp(380) else dp(340)
-                    val w = (g.compactW + extra).coerceIn(dp(190), minOf(cap, g.screenW - dp(24)))
+                    // Small notch hanging from the top edge. Poni20: poni19
+                    // (0.72x height, ~33dp) felt too small and the avatar sat
+                    // awkwardly in it, so widen notably (+18%, caps 340/380
+                    // -> 420/460dp) and lift height to 0.82x (~38dp, still
+                    // below poni18 0.92x/~42dp that felt too tall). Avatar
+                    // 0.52x -> 0.62x compactH keeps it proportional inside.
+                    // Invisible 96dp grab zone kept.
+                    val h = (g.compactH * 0.82f).roundToInt()
+                    val cap = if (act.kind == Kind.CALL && act.incoming) dp(460) else dp(420)
+                    val w = ((g.compactW + extra) * 1.18f).roundToInt()
+                        .coerceIn(dp(240), minOf(cap, g.screenW - dp(24)))
                     animateTo(w, h, h / 2f)
                 } else {
                     animateTo((g.compactW + extra).coerceAtMost(g.screenW - dp(24)), g.compactH, pillRadius(g.compactH))
@@ -1077,7 +1082,7 @@ class IslandOverlay(
                 setBubbles(if (g.landscape) queueNext else null, if (g.landscape) queuePrev else null)
                 expandedHost.isVisible = true
                 expandedHost.removeAllViews()
-                val topPad = if (g.landscape) dp(4) else g.compactH + dp(2)
+                val topPad = if (g.landscape) dp(6) else g.compactH + dp(2)
                 val content = if (expandedId == TOOLS_ID) {
                     val ids = prefs.tools
                     val pages = ToolLayout.pages(ids, prefs.toolsPerPage)
@@ -1095,10 +1100,10 @@ class IslandOverlay(
                 expandedHost.addView(content)
                 content.measure(
                     View.MeasureSpec.makeMeasureSpec(g.expandedW, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(if (g.landscape) (g.screenH * 0.62f).roundToInt() else g.screenH / 2, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(if (g.landscape) (g.screenH * 0.66f).roundToInt() else g.screenH / 2, View.MeasureSpec.AT_MOST),
                 )
                 applyLook(a)
-                animateTo(g.expandedW, max(content.measuredHeight, (g.compactH * if (g.landscape) 1.35f else 2f).roundToInt()), dp(8) + dp(26) * prefs.roundness)
+                animateTo(g.expandedW, max(content.measuredHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt()), dp(8) + dp(26) * prefs.roundness)
                 if (swap) fadeIn(expandedHost)
             }
             Mode.HIDDEN -> Unit
@@ -1108,7 +1113,7 @@ class IslandOverlay(
 
     /** Queue circles left/right of the pill or poni. Containers are symmetric so the pill stays centred. */
     private fun setBubbles(next: IslandActivity?, prev: IslandActivity?) {
-        val size = if (geo.landscape) minOf((geo.compactH * 0.72f).roundToInt(), dp(30)) else geo.compactH
+        val size = if (geo.landscape) minOf((geo.compactH * 0.82f).roundToInt(), dp(34)) else geo.compactH
         bubbleW = if (next == null && prev == null) 0 else size + dp(6)
         bindBubble(bubble, bubbleCircle, next, size, Gravity.START, bubbleSpring)
         bindBubble(leftBubble, leftBubbleCircle, prev, size, Gravity.END, leftBubbleSpring)
@@ -1387,7 +1392,7 @@ class IslandOverlay(
         // that starts a few dp below it should still dismiss it.
         val touchPadX = if (geo.landscape) dp(28) else 0
         touchParams.width = w + touchPadX * 2
-        // Compact poni: 96dp tall grab zone (visual notch is only ~33dp) so a
+        // Compact poni: 96dp tall grab zone (visual notch is only ~38dp) so a
         // finger landing below the notch still grabs it. Expanded needs no
         // extra: the card itself is the target, and extra height would only
         // steal touches from the app underneath.
