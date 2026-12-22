@@ -152,14 +152,26 @@ object NotificationParser {
 
         // ---- Live scores & Android 16 Live Updates ---------------------------------------------
         val promoted = ex.getBoolean("android.requestPromotedOngoing", false)
-        if (ongoing && (promoted || pkg in LIVE_APPS) && prefs.fLive && (title != null || text != null)) {
+        // Gojek/GoFood (and apps like it) post their order/driver live activity on a
+        // channel literally named "Live Activity Notification" with a custom view,
+        // but WITHOUT FLAG_ONGOING_EVENT, promoted-ongoing extras or progress.
+        // The channel name is the only live signal they give us.
+        val liveChannel = n.channelId?.contains("live", ignoreCase = true) == true
+        if ((ongoing || liveChannel) && (promoted || liveChannel || pkg in LIVE_APPS) &&
+            prefs.fLive && (title != null || text != null)) {
+            val sub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT)
+            val info = ex.getCharSequence(Notification.EXTRA_INFO_TEXT)
             return IslandActivity(
-                id = id, kind = Kind.LIVE, packageName = pkg, title = title ?: label, text = text,
+                id = id, kind = Kind.LIVE, packageName = pkg, title = title ?: label,
+                text = text ?: sub ?: info,
                 icon = icon, image = large, accent = accent,
-                compactText = ex.getCharSequence("android.shortCriticalText") ?: title,
+                compactText = ex.getCharSequence("android.shortCriticalText") ?: sub ?: title,
                 progress = if (pMax > 0) p.toFloat() / pMax else -1f,
                 contentIntent = n.contentIntent, actions = actions.take(2), appLabel = label,
-                contentHash = Objects.hash(title?.toString(), text?.toString()),
+                // No expiry: it lives until the app removes/updates the notification
+                // (listener removal + reconcile handle that).
+                expiresAt = 0L,
+                contentHash = Objects.hash(title?.toString(), text?.toString(), sub?.toString(), info?.toString(), p),
             )
         }
 

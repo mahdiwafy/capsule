@@ -100,7 +100,7 @@ class IslandNotificationListener : NotificationListenerService() {
         // isn't shown twice. It stays in the island and the Inbox; its tap/reply actions keep working.
         val n = sbn.notification
         if (a != null && sbn.packageName in prefs.moveApps() && n != null && sbn.isClearable &&
-            (n.flags and android.app.Notification.FLAG_ONGOING_EVENT) == 0 && a.kind != com.ajit.dynamicisland.core.Kind.CALL
+            (n.flags and android.app.Notification.FLAG_ONGOING_EVENT) == 0 && a.kind != com.ajit.dynamicisland.core.Kind.CALL && a.kind != com.ajit.dynamicisland.core.Kind.LIVE
         ) {
             movedKeys += sbn.key
             try { cancelNotification(sbn.key) } catch (_: Exception) { movedKeys -= sbn.key }
