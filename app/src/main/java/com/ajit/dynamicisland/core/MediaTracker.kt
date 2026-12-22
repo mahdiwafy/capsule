@@ -39,6 +39,11 @@ class MediaTracker(
         }
     }
 
+    /** Re-read active sessions (e.g. after boot, when sessions appear late). */
+    fun refresh() {
+        try { update(msm.getActiveSessions(component)) } catch (_: Exception) {}
+    }
+
     fun stop() {
         try { msm.removeOnActiveSessionsChangedListener(sessionsListener) } catch (_: Exception) {}
         controllers.values.forEach { (c, cb) -> c.unregisterCallback(cb) }

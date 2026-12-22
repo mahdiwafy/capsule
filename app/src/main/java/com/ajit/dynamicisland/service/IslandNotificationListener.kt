@@ -28,12 +28,58 @@ class IslandNotificationListener : NotificationListenerService() {
      * "removed" callback (some skins skip it for ongoing notifications, or after the listener rebinds)
      * left a recording timer running in the island after the recording had stopped.
      */
+    // Keys seen at the last restore pass + how many reconcile ticks since connect.
+    // After a reboot the listener often connects BEFORE the system has repopulated
+    // the shade (hotspot/GoFood notifications appear seconds later), and the old
+    // one-shot restore in onListenerConnected saw an empty list and never retried:
+    // the ongoing/persistent/live state simply never came back. Reconcile now
+    // also re-adds, not only removes.
+    private var lastRestoreKeys: Set<String>? = null
+    private var ticksSinceConnect = 0
+    private var emptyTicks = 0
+
+    /**
+     * Rebuild ongoing/persistent/live state (hotspot, GoFood, timer, navigation,
+     * progress, call) from notifications already in the shade. Quiet: peek=false
+     * for everything except a ringing call, and old messages/generic/payment
+     * notifications are never restored, so nothing re-announces after a reboot.
+     * Dismissed identities stay hidden (overlay filters isDismissed) and peek
+     * dedupe is untouched because restored items do not peek.
+     */
+    private fun restoreActive(active: Array<StatusBarNotification>) {
+        active.forEach { sbn ->
+            val a = try { NotificationParser.parse(this, sbn, prefs) } catch (_: Exception) { null }
+                ?: return@forEach
+            if (a.kind == Kind.MESSAGE || a.kind == Kind.GENERIC || a.kind == Kind.SYSTEM) return@forEach
+            if (a.kind == Kind.CALL)
+                IslandRepository.removeWhere { it.kind == Kind.CALL && it.packageName == a.packageName && it.id != a.id }
+            IslandRepository.upsert(if (a.kind == Kind.CALL && a.incoming) a else a.copy(peek = false))
+        }
+    }
+
     private val reconcile = object : Runnable {
         override fun run() {
             try {
-                val live = activeNotifications?.mapTo(HashSet()) { "n:" + it.key }
-                if (live != null) IslandRepository.removeWhere { a ->
-                    a.id.startsWith("n:") && a.id !in live && a.id.removePrefix("n:") !in movedKeys && a.expiresAt == 0L
+                val active = activeNotifications
+                if (active != null) {
+                    val live = active.mapTo(HashSet()) { "n:" + it.key }
+                    ticksSinceConnect++
+                    // Restore during the first ~5 minutes after connect (boot
+                    // shade repopulation) and whenever the set of active keys
+                    // changes afterwards (a state notification appearing late).
+                    if (ticksSinceConnect <= 60 || live != lastRestoreKeys) {
+                        restoreActive(active)
+                        lastRestoreKeys = live
+                        try { media?.refresh() } catch (_: Exception) {}
+                    }
+                    // An empty list right after boot is usually "system not
+                    // ready yet", not "everything ended": only trust it after
+                    // several consecutive empty ticks, so a transient empty
+                    // shade cannot wipe restored ongoing state.
+                    if (live.isEmpty()) emptyTicks++ else emptyTicks = 0
+                    if (live.isNotEmpty() || emptyTicks >= 3) IslandRepository.removeWhere { a ->
+                        a.id.startsWith("n:") && a.id !in live && a.id.removePrefix("n:") !in movedKeys && a.expiresAt == 0L
+                    }
                 }
             } catch (_: Exception) {}
             handler.postDelayed(this, 5_000)
@@ -43,19 +89,16 @@ class IslandNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
+        ticksSinceConnect = 0
+        emptyTicks = 0
+        lastRestoreKeys = null
         handler.removeCallbacks(reconcile)
-        handler.postDelayed(reconcile, 5_000)
         media = MediaTracker(this, ComponentName(this, IslandNotificationListener::class.java), prefs).also { it.start() }
-        // Pick up things already running (a timer, a download, navigation) but don't re-announce old messages.
-        try {
-            activeNotifications?.forEach { sbn ->
-                NotificationParser.parse(this, sbn, prefs)?.let {
-                    // A ringing call picked up on rebind must still pop; everything else stays quiet.
-                    if (it.kind != Kind.MESSAGE && it.kind != Kind.GENERIC)
-                        IslandRepository.upsert(if (it.kind == Kind.CALL && it.incoming) it else it.copy(peek = false))
-                }
-            }
-        } catch (_: Exception) {}
+        // Pick up things already running (hotspot, GoFood, a timer, navigation)
+        // but don't re-announce old messages. Right after boot this list is
+        // often still empty, so reconcile keeps retrying (see above).
+        try { activeNotifications?.let { restoreActive(it); lastRestoreKeys = it.mapTo(HashSet()) { sbn -> "n:" + sbn.key } } } catch (_: Exception) {}
+        handler.postDelayed(reconcile, 2_000)
     }
 
     override fun onListenerDisconnected() {
