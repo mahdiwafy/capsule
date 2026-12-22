@@ -24,6 +24,10 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
@@ -64,13 +68,16 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Explicit soft shadow (poni29). Elevation shadows (poni28) were invisible
- * on the status bar: the side-pill window is exactly pill-sized so its
- * shadow was clipped entirely, and the main pill's ambient/spot shadow at
- * 35% alpha over a light status bar washed out in screenshots. This view
- * draws the shadow itself — a blurred black rounded rect matching the pill
- * outline — inside a padded area the windows now reserve on every side, so
- * it is guaranteed to render, follows the morph, and stays subtle.
+ * Explicit soft halo (poni29, direction fixed poni30). Elevation shadows
+ * (poni28) were invisible on the status bar, so this view draws the halo
+ * itself — a blurred black rounded rect matching the pill outline — inside
+ * a padded area the windows reserve on every side. Poni29 offset it 3dp
+ * downward like a drop shadow, which read as falling onto the app below;
+ * the point is a soft transition into the status bar, so poni30 centres it
+ * on the pill and masks it with a vertical gradient: full strength at the
+ * top and sides, fading to almost nothing at the bottom edge. Strength
+ * follows the morph (see setStrength): no halo at all around the idle
+ * camera dot, fading in as an activity appears and out as it retracts.
  */
 internal class SoftShadowView(ctx: Context) : View(ctx) {
     /** Padding reserved around the shape for the blur to live in. */
@@ -81,20 +88,35 @@ internal class SoftShadowView(ctx: Context) : View(ctx) {
     private var shapeR = 0f
     private var topSquare = false
     private val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; alpha = 105
-        maskFilter = BlurMaskFilter(11 * density, BlurMaskFilter.Blur.NORMAL)
+        color = Color.BLACK; alpha = 78
+        maskFilter = BlurMaskFilter(10 * density, BlurMaskFilter.Blur.NORMAL)
     }
     private val tight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; alpha = 75
-        maskFilter = BlurMaskFilter(4 * density, BlurMaskFilter.Blur.NORMAL)
+        color = Color.BLACK; alpha = 50
+        maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
     }
+    private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     private val rect = RectF()
     private val path = Path()
+
+    /** 0 = no halo (idle camera dot), 1 = full. Driven by the morph. */
+    var strength = 0f
+        private set
+
+    fun setStrength(v: Float) {
+        val c = v.coerceIn(0f, 1f)
+        if (c == strength) return
+        strength = c
+        alpha = c
+        isVisible = c > 0.01f
+    }
 
     init {
         // BlurMaskFilter needs a software layer.
         setLayerType(LAYER_TYPE_SOFTWARE, null)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        alpha = 0f
+        isVisible = false
     }
 
     fun shape(w: Int, h: Int, r: Float, topSquare: Boolean = false) {
@@ -104,17 +126,31 @@ internal class SoftShadowView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (shapeW <= 0 || shapeH <= 0) return
-        val dy = 3 * density
-        rect.set(pad.toFloat(), pad + dy, pad + shapeW.toFloat(), pad + dy + shapeH)
+        if (shapeW <= 0 || shapeH <= 0 || strength <= 0.01f) return
+        // Centred on the shape — no downward offset (poni29's drop shadow
+        // fell onto the app below instead of softening the status-bar edge).
+        rect.set(pad.toFloat(), pad.toFloat(), pad + shapeW.toFloat(), pad + shapeH.toFloat())
         path.reset()
         if (topSquare) {
             path.addRoundRect(rect, floatArrayOf(0f, 0f, 0f, 0f, shapeR, shapeR, shapeR, shapeR), Path.Direction.CW)
         } else {
             path.addRoundRect(rect, shapeR, shapeR, Path.Direction.CW)
         }
+        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         canvas.drawPath(path, wide)
         canvas.drawPath(path, tight)
+        // Directional mask: top and sides keep the halo, the bottom edge
+        // fades to almost nothing so nothing hangs below the pill.
+        val top = pad * 0.15f
+        val bottom = pad + shapeH + pad * 0.55f
+        mask.shader = LinearGradient(
+            0f, top, 0f, bottom,
+            intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0x8CFFFFFF.toInt(), 0x14FFFFFF),
+            floatArrayOf(0f, 0.42f, 0.78f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), mask)
+        canvas.restoreToCount(layer)
     }
 }
 
@@ -380,6 +416,14 @@ class IslandOverlay(
      *  pill size barely changes and so have no size morph to ride. */
     private var morphOverride: Float? = null
     private var retracting = false
+    /** Outgoing content fades out with nothing incoming (shrink to plain
+     *  idle): the old compact content must not fade back in as "incoming"
+     *  and leak clipped letters ("●nc") inside the small idle pill. */
+    private var fadeOutOnly = false
+    /** Halo strength morph endpoints: 0 around the idle camera dot, 1 with
+     *  an activity showing; interpolated on the morph progress. */
+    private var shadowFrom = 0f
+    private var shadowTo = 0f
     /** Bumped per morph; stale animator/spring end-callbacks must not finish a newer morph. */
     private var morphGen = 0
     /** Morph progress never runs backwards: spring overshoot used to re-fade the
@@ -430,6 +474,7 @@ class IslandOverlay(
     private val sideBubbleSpring = SpringMotion(1, settlePos = 0.004f, settleVel = 0.05f) { v ->
         sideBubble.scaleX = v[0]; sideBubble.scaleY = v[0]
         sideBubble.alpha = ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        sideBubbleShadow.setStrength(sideBubble.alpha)
     }
     private var sideMorphOverride: Float? = null
     private var sideRetracting = false
@@ -910,6 +955,7 @@ class IslandOverlay(
     private fun applyBubble(host: FrameLayout, v: FloatArray) {
         host.scaleX = v[0]; host.scaleY = v[0]
         host.alpha = ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        (if (host === bubble) bubbleShadow else leftBubbleShadow).setStrength(host.alpha)
         val lp = host.layoutParams as? LinearLayout.LayoutParams ?: return
         val w = v[1].roundToInt().coerceAtLeast(0)
         if (lp.width != w) { lp.width = w; host.layoutParams = lp }
@@ -1068,6 +1114,8 @@ class IslandOverlay(
         (sidePill.layoutParams as FrameLayout.LayoutParams).apply { width = w; height = h }
         (sideShadow.layoutParams as FrameLayout.LayoutParams).apply { width = w + pad * 2; height = h + pad * 2 }
         sideShadow.shape(w, h, w / 2f)
+        val sideT = ((h - (geo.camD + dp(8))).toFloat() / dp(60)).coerceIn(0f, 1f)
+        sideShadow.setStrength(sideT * sideT * (3f - 2f * sideT))
         sideWrap.requestLayout()
         val k = "$x,$y,$w,$h"
         if (k != sideApplied) {
@@ -1233,6 +1281,13 @@ class IslandOverlay(
         lastKey = key
         val prevMode = mode
         mode = target
+        // Halo only while an activity (or the info pill) is showing; the
+        // plain idle camera dot and hidden get none.
+        shadowTo = when (target) {
+            Mode.COMPACT, Mode.EXPANDED -> 1f
+            Mode.IDLE -> if (prefs.idleStyle == com.ajit.dynamicisland.core.IdleInfo.Style.INFO && !prefs.calibrate) 1f else 0f
+            Mode.HIDDEN -> 0f
+        }
         IslandDebug.mode = "$target ${a?.kind ?: ""} ${a?.title ?: ""}".trim()
         tickers.clear()
         val g = geo
@@ -1288,7 +1343,7 @@ class IslandOverlay(
                 // back into the camera hole) instead of clipped-then-gone.
                 val tw = if (g.landscape) g.compactW else g.idleW
                 val th = if (g.landscape) dp(4) else g.idleH
-                retracting = true; morphGen++; lastMorphT = 0f
+                retracting = true; morphGen++; lastMorphT = 0f; shadowFrom = pillShadow.strength
                 contentSpring.cancel(); morphOverride = null
                 // A ghost/other host from an interrupted morph must not ride
                 // the retract or resurface on the next opening.
@@ -1342,10 +1397,15 @@ class IslandOverlay(
                 privacyDot.isVisible = privacy
                 setBubbles(null, null)
                 applyLook(null, idle = true)
+                // Plain idle has no incoming content: the outgoing activity
+                // fades out cleanly instead of compactRow fading back in
+                // with stale content clipped inside the small pill ("●nc").
+                if (morphOutHost !== compactRow) { compactLeft.removeAllViews(); compactRight.removeAllViews() }
+                compactRow.isVisible = morphOutHost === compactRow
                 // Grows out of the camera hole only when there's a camera/mic dot to show.
                 if (privacy) animateTo(g.compactH * 2, g.compactH, pillRadius(g.compactH))
                 else animateTo(g.idleW, g.idleH, g.idleH / 2f)
-                if (swap && morphOutHost != null) fadeIn(compactRow, morphOutHost)
+                if (swap && morphOutHost != null) fadeOut(morphOutHost)
             }
             Mode.COMPACT -> {
                 val act = a!!
@@ -1792,11 +1852,17 @@ class IslandOverlay(
         val t = morphOverride
             ?: if (denom < 1f) 1f else (((curW - morphFromW) * dw + (curH - morphFromH) * dh) / denom)
         val tc = max(t.coerceIn(0f, 1f), lastMorphT).also { lastMorphT = it }
-        if (retracting) {
-            v.alpha = 1f - smooth(0.10f, 0.90f, tc)
+        // Halo rides the same morph progress: in as the activity appears,
+        // out as it retracts to the idle dot / hidden.
+        pillShadow.setStrength(shadowFrom + (shadowTo - shadowFrom) * smooth(0f, 0.85f, tc))
+        if (retracting || fadeOutOnly) {
+            // Gone well before the pill is small enough to clip it into
+            // partial letters at the edge.
+            v.alpha = 1f - smooth(0.05f, 0.55f, tc)
             val s = 1f - 0.04f * tc; v.scaleX = s; v.scaleY = s
             v.translationY = -tc * dp(6).toFloat()
-            if (privacyDot.isVisible) privacyDot.alpha = 1f - tc
+            if (privacyDot.isVisible) privacyDot.alpha =
+                if (fadeOutOnly) smooth(0.30f, 0.90f, tc) else 1f - tc
             return
         }
         val expanding = morphToH >= morphFromH
@@ -1834,6 +1900,8 @@ class IslandOverlay(
 
     private fun finishContentFade() {
         contentSpring.cancel(); morphOverride = null; retracting = false
+        val wasFadeOutOnly = fadeOutOnly; fadeOutOnly = false
+        pillShadow.setStrength(shadowTo)
         pendingGhost = false; lastMorphT = 0f
         resetMorphView(fadeView)
         morphOut?.takeIf { it !== fadeView }?.let { resetMorphView(it); it.isVisible = false }
@@ -1841,9 +1909,14 @@ class IslandOverlay(
         // (the incoming one), whatever path the morph took — interrupt,
         // retarget, re-post while expanded, retract. poni27 only hid
         // morphOut, so a snapshotted live compact host stayed on screen.
-        val keep = fadeView ?: when (mode) {
+        // Plain idle keeps NOTHING: compactRow still holds the last
+        // activity's views, and resurrecting it here leaked clipped
+        // content ("●nc") inside the idle pill. Only the info pill
+        // (which rebinds compactRow itself) keeps it.
+        val keep = if (wasFadeOutOnly) null else fadeView ?: when (mode) {
             Mode.EXPANDED -> expandedHost
-            Mode.COMPACT, Mode.IDLE -> compactRow
+            Mode.COMPACT -> compactRow
+            Mode.IDLE -> if (prefs.idleStyle == com.ajit.dynamicisland.core.IdleInfo.Style.INFO && !prefs.calibrate) compactRow else null
             Mode.HIDDEN -> null
         }
         for (host in listOf(compactRow, expandedHost)) {
@@ -2161,6 +2234,8 @@ class IslandOverlay(
     }
 
     private fun fadeIn(v: View, outIn: View? = null) {
+        fadeOutOnly = false
+        shadowFrom = pillShadow.strength
         // A view never crossfades against itself, and a recycled/blank ghost
         // is no outgoing layer at all (both left a blank black pill).
         val out = outIn?.takeIf { it !== v && !(it === ghost && ghostBitmap == null) }
@@ -2201,6 +2276,7 @@ class IslandOverlay(
             v.animate().alpha(1f).setDuration(140)
                 .withEndAction { if (gen == morphGen) finishContentFade() }.start()
             out?.animate()?.alpha(0f)?.setDuration(140)?.start()
+            pillShadow.animate().alpha(shadowTo).setDuration(140).start()
             return
         }
         if (smallMorph || (!spring.running && animator?.isRunning != true)) {
@@ -2237,6 +2313,51 @@ class IslandOverlay(
             flips = list
             applyContentProgress()
         }
+    }
+
+    /** Fade the outgoing host out with nothing incoming (shrink to plain
+     *  idle). Rides the pill spring like fadeIn; applyContentProgress'
+     *  fadeOutOnly branch drives alpha to 0 early, and finishContentFade
+     *  hides the host instead of resurrecting it. */
+    private fun fadeOut(out: View) {
+        val gen = ++morphGen; lastMorphT = 0f
+        fadeOutOnly = true
+        shadowFrom = pillShadow.strength
+        out.animate().cancel()
+        if (fadeView !== out) fadeView?.let { resetMorphView(it); it.isVisible = false }
+        if (morphOut !== out) morphOut?.let { resetMorphView(it); it.isVisible = false }
+        if (out !== ghost && ghost.isVisible) {
+            ghost.isVisible = false; resetMorphView(ghost)
+            ghost.setImageBitmap(null); ghostBitmap?.recycle(); ghostBitmap = null
+        }
+        for (host in listOf(compactRow, expandedHost)) {
+            if (host !== out) { resetMorphView(host); host.isVisible = false }
+        }
+        flips = emptyList(); declineView = null
+        fadeView = out; morphOut = null
+        morphFromW = curW; morphFromH = curH
+        morphToW = springTargetW; morphToH = springTargetH
+        if (morphToW == 0) { morphToW = curW; morphToH = curH }
+        out.isVisible = true
+        out.pivotY = 0f; out.pivotX = (out.layoutParams.width.takeIf { it > 0 } ?: out.width) / 2f
+        if (reducedMotion()) {
+            contentSpring.cancel(); morphOverride = null
+            out.animate().alpha(0f).setDuration(140)
+                .withEndAction { if (gen == morphGen) finishContentFade() }.start()
+            pillShadow.animate().alpha(shadowTo).setDuration(140).start()
+            return
+        }
+        val dw = (morphToW - morphFromW).toFloat(); val dh = (morphToH - morphFromH).toFloat()
+        if (dw * dw + dh * dh < dp(36).toFloat() * dp(36) || (!spring.running && animator?.isRunning != true)) {
+            if (!contentSpring.running) contentSpring.snap(0f)
+            morphOverride = contentSpring.values[0] / 1000f
+            applyContentProgress()
+            contentSpring.animateTo(floatArrayOf(1000f), response = 0.38f, dampingRatio = 0.88f,
+                speed = prefs.animSpeed) { if (gen == morphGen) finishContentFade() }
+            return
+        }
+        contentSpring.cancel(); morphOverride = null
+        applyContentProgress()
     }
 
     private fun startTicking() {
