@@ -87,17 +87,6 @@ internal class SoftShadowView(ctx: Context) : View(ctx) {
     private var shapeH = 0
     private var shapeR = 0f
     private var topSquare = false
-    private val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; alpha = 78
-        maskFilter = BlurMaskFilter(10 * density, BlurMaskFilter.Blur.NORMAL)
-    }
-    private val tight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; alpha = 50
-        maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
-    }
-    private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
-    private val rect = RectF()
-    private val path = Path()
 
     /** 0 = no halo (idle camera dot), 1 = full. Driven by the morph. */
     var strength = 0f
@@ -112,8 +101,10 @@ internal class SoftShadowView(ctx: Context) : View(ctx) {
     }
 
     init {
-        // BlurMaskFilter needs a software layer.
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        // Hardware layer: onDraw only blits a cached bitmap (poni31). The
+        // poni29/30 version drew two BlurMaskFilter passes + a saveLayer +
+        // a fresh gradient on a SOFTWARE layer every morph frame, which
+        // made the whole animation laggy.
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         alpha = 0f
         isVisible = false
@@ -126,31 +117,83 @@ internal class SoftShadowView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (shapeW <= 0 || shapeH <= 0 || strength <= 0.01f) return
-        // Centred on the shape — no downward offset (poni29's drop shadow
-        // fell onto the app below instead of softening the status-bar edge).
-        rect.set(pad.toFloat(), pad.toFloat(), pad + shapeW.toFloat(), pad + shapeH.toFloat())
-        path.reset()
-        if (topSquare) {
-            path.addRoundRect(rect, floatArrayOf(0f, 0f, 0f, 0f, shapeR, shapeR, shapeR, shapeR), Path.Direction.CW)
-        } else {
-            path.addRoundRect(rect, shapeR, shapeR, Path.Direction.CW)
+        if (shapeW <= 0 || shapeH <= 0 || strength <= 0.01f || width <= 0 || height <= 0) return
+        val bmp = cachedShadow(shapeW, shapeH, shapeR, topSquare, pad, density)
+        dst.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawBitmap(bmp, null, dst, bitmapPaint)
+    }
+
+    companion object {
+        private val dst = RectF()
+        private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        // Shared across pill/bubbles/side pill. Keyed by size bucketed to
+        // 64px so a morph re-renders only a handful of times and stretches
+        // the (very soft) bitmap in between — invisible for a blur.
+        private val cache = LinkedHashMap<Long, android.graphics.Bitmap>(16, 0.75f, true)
+
+        private fun bucket(v: Int) = ((v + 63) / 64) * 64
+
+        private fun cachedShadow(w: Int, h: Int, r: Float, topSquare: Boolean,
+                                 pad: Int, density: Float): android.graphics.Bitmap {
+            val bw = bucket(w); val bh = bucket(h)
+            val br = (r / 16f).roundToInt() * 16
+            val key = (bw.toLong() shl 42) or (bh.toLong() shl 21) or
+                (br.toLong() shl 1) or (if (topSquare) 1L else 0L)
+            cache[key]?.let { return it }
+            val bmp = renderShadow(bw, bh, br.toFloat(), topSquare, pad, density)
+            cache[key] = bmp
+            while (cache.size > 24) {
+                val eldest = cache.entries.first()
+                cache.remove(eldest.key)
+                eldest.value.recycle()
+            }
+            return bmp
         }
-        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-        canvas.drawPath(path, wide)
-        canvas.drawPath(path, tight)
-        // Directional mask: top and sides keep the halo, the bottom edge
-        // fades to almost nothing so nothing hangs below the pill.
-        val top = pad * 0.15f
-        val bottom = pad + shapeH + pad * 0.55f
-        mask.shader = LinearGradient(
-            0f, top, 0f, bottom,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0x8CFFFFFF.toInt(), 0x14FFFFFF),
-            floatArrayOf(0f, 0.42f, 0.78f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), mask)
-        canvas.restoreToCount(layer)
+
+        /** Render the halo once, at quarter resolution (it is a blur; the
+         *  upscale is invisible), with the directional gradient baked in:
+         *  full strength at top/sides, fading to almost nothing at the
+         *  bottom edge so nothing hangs below the pill (poni30). */
+        private fun renderShadow(w: Int, h: Int, r: Float, topSquare: Boolean,
+                                 pad: Int, density: Float): android.graphics.Bitmap {
+            val scale = 0.25f
+            val bmpW = ((w + pad * 2) * scale).roundToInt().coerceAtLeast(1)
+            val bmpH = ((h + pad * 2) * scale).roundToInt().coerceAtLeast(1)
+            val bmp = android.graphics.Bitmap.createBitmap(
+                bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.scale(scale, scale)
+            val rect = RectF(pad.toFloat(), pad.toFloat(), pad + w.toFloat(), pad + h.toFloat())
+            val path = Path()
+            if (topSquare) {
+                path.addRoundRect(rect, floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW)
+            } else {
+                path.addRoundRect(rect, r, r, Path.Direction.CW)
+            }
+            val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK; alpha = 78
+                maskFilter = BlurMaskFilter(10 * density, BlurMaskFilter.Blur.NORMAL)
+            }
+            val tight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK; alpha = 50
+                maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
+            }
+            val layer = canvas.saveLayer(0f, 0f, (w + pad * 2).toFloat(), (h + pad * 2).toFloat(), null)
+            canvas.drawPath(path, wide)
+            canvas.drawPath(path, tight)
+            val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+            val top = pad * 0.15f
+            val bottom = pad + h + pad * 0.55f
+            mask.shader = LinearGradient(
+                0f, top, 0f, bottom,
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0x8CFFFFFF.toInt(), 0x14FFFFFF),
+                floatArrayOf(0f, 0.42f, 0.78f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, (w + pad * 2).toFloat(), (h + pad * 2).toFloat(), mask)
+            canvas.restoreToCount(layer)
+            return bmp
+        }
     }
 }
 
@@ -1720,11 +1763,15 @@ class IslandOverlay(
      *  expanded top margin == side margins. Landscape poni top is the screen
      *  edge, so the expanded card floats 16dp below it like a card. */
     private fun expandedTopOffset(): Int {
-        // Card top lands exactly expandedMargin below the screen top:
-        // compact top (geo.top + offset Y in portrait, screen edge in
-        // landscape) plus this offset, grown in over the morph.
-        val compactTop = geo.top + if (geo.landscape) 0 else dp(prefs.offsetY)
-        return geo.expandedMargin - compactTop
+        // Portrait (poni31): the expanded card's top edge stays exactly
+        // where the compact pill's top edge was — no downward shift while
+        // expanding. Poni28 grew in an offset so top margin == side
+        // margins, but with the compact top only a few dp from the screen
+        // edge the 8dp minimum margin visibly pushed the card down
+        // mid-morph. Side margins still come from the poni28 formula.
+        // Landscape poni keeps its float: notch at the edge, card 16dp
+        // below it.
+        return if (geo.landscape) geo.expandedMargin else 0
     }
 
     private fun currentTopOffset(h: Int): Int =
