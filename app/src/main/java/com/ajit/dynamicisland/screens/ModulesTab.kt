@@ -34,10 +34,10 @@ class ModulesTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
 
     private fun card(m: ModuleInfo): View {
         val s = hig.section(dynamic)
-        val missing = m.permissions.filter { !it.second }
+        val missing = m.permissions.filter { !it.granted && !it.optional }
         val status = when {
             !m.approved -> "Off"
-            missing.isNotEmpty() -> "Needs ${missing.joinToString(", ") { it.first.lowercase() }} permission"
+            missing.isNotEmpty() -> "Needs ${missing.joinToString(", ") { it.label.lowercase() }} permission"
             else -> "On"
         }
         s.add(hig.row(m.label, status, hig.iconView(m.icon, 40), chevron = true,

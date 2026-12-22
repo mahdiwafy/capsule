@@ -44,7 +44,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         /** Smart replies are on and the AI Engine is available. */
         val smartReplies: Boolean
         fun suggestReplies(input: InputState)
-        /** Long-press on a tool (module tools show that module's shortcuts and options). */
+        /** Long-press on a tool (plugin tools show that plugin's shortcuts and options). */
         fun toolLongPress(id: String) {}
         /** A row in the "all activities" list was tapped. */
         fun stackPick(id: String) {}
@@ -382,7 +382,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
 
     // ------------------------------------------------------------------ tools panel
 
-    /** A tool cell as the overlay resolved it (built-in, app shortcut, or — later — a module tool). */
+    /** A tool cell as the overlay resolved it (built-in, app shortcut, or plugin tool). */
     class ToolCell(val id: String, val label: String, val icon: Drawable?, val tint: Boolean, val active: Boolean)
 
     fun buildTools(topPad: Int, cells: List<ToolCell>, page: Int, pages: Int, input: InputState?): View {

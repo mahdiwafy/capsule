@@ -77,6 +77,8 @@ class WeatherLogicTest {
         val p = Forecast.parsePlaces("""{"results":[{"name":"Pune","latitude":18.52,"longitude":73.86,"country":"India","admin1":"Maharashtra"}]}""")
         assertEquals("Pune", p.single().name); assertEquals("Maharashtra, India", p.single().detail)
         assertTrue(Forecast.parsePlaces("{}").isEmpty())
+        val q = Forecast.parsePlaces("""{"results":[{"name":"Surabaya","latitude":-7.25,"longitude":112.75,"country":"Indonesia","admin1":"East Java","admin2":"Surabaya"}]}""")
+        assertEquals("Surabaya, East Java, Indonesia", q.single().detail)
     }
 
     @Test fun urlsSendOnlyARoundedPosition() {

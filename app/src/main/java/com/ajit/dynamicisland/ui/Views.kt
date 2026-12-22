@@ -57,7 +57,12 @@ fun View.clipRound(radius: Float) {
  * spring so width/height/radius morph together. No per-frame allocation:
  * state lives in preallocated arrays, frames come from Choreographer.
  */
-class SpringMotion(channels: Int, private val onUpdate: (FloatArray) -> Unit) {
+class SpringMotion(
+    channels: Int,
+    private val settlePos: Float = 0.4f,
+    private val settleVel: Float = 10f,
+    private val onUpdate: (FloatArray) -> Unit,
+) {
     val values = FloatArray(channels)
     private val velocities = FloatArray(channels)
     private val targets = FloatArray(channels)
@@ -86,7 +91,7 @@ class SpringMotion(channels: Int, private val onUpdate: (FloatArray) -> Unit) {
             }
             var settled = true
             for (i in values.indices) {
-                if (abs(values[i] - targets[i]) > SETTLE_POS || abs(velocities[i]) > SETTLE_VEL) {
+                if (abs(values[i] - targets[i]) > settlePos || abs(velocities[i]) > settleVel) {
                     settled = false; break
                 }
             }
@@ -139,8 +144,9 @@ class SpringMotion(channels: Int, private val onUpdate: (FloatArray) -> Unit) {
 
     private companion object {
         const val SUBSTEP = 1f / 240f
-        const val SETTLE_POS = 0.4f   // px (or radius px): below this it looks still
-        const val SETTLE_VEL = 10f    // px/s
+        // Default settle thresholds are px-based (pill size/radius). Scale springs
+        // (queue circles, bounce) pass their own: with px thresholds a 0.55->1
+        // circle "settled" at ~0.6 and snapped the rest of the way (poni27 fix).
     }
 }
 

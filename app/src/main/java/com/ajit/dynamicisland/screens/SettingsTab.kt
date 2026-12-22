@@ -39,7 +39,7 @@ class SettingsTab(private val a: AppCompatActivity, private val hig: Hig) : Tab 
 
         val notif = hig.section(dynamic, "Notifications")
         notif.add(hig.nav("Inbox", R.drawable.ic_inbox, Hig.Tile.BLUE, value = if (prefs.inboxEnabled) "${prefs.inboxDays} days" else "Off") { open(PageActivity.INBOX) })
-        notif.add(hig.nav("Smart Inbox", R.drawable.ic_spark, Hig.Tile.PURPLE, value = if (prefs.smartDigest || prefs.smartReplies) "On" else "Off") { open(PageActivity.SMART) })
+        notif.add(hig.nav("Smart Inbox", R.drawable.ic_spark, Hig.Tile.PURPLE, value = "Not in this build") { open(PageActivity.SMART) })
         notif.add(hig.nav("Duplicate pop-ups", R.drawable.ic_bell_off, Hig.Tile.RED) { open(PageActivity.POPUPS) })
 
         val help = hig.section(dynamic, "Setup and help")

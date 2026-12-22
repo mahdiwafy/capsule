@@ -35,7 +35,7 @@ class WeatherPlugin : IslandPlugin {
     override val permissions = listOf(
         PluginPermission(Manifest.permission.ACCESS_COARSE_LOCATION, "Approximate location",
             "Optional: only to set your place to where you are, checked while the Weather screen is open. " +
-                "You can also just choose a city. Never tracked in the background."),
+                "You can also just choose a city. Never tracked in the background.", optional = true),
     )
     override val tools = listOf(
         PluginToolDef("now", "Weather", R.drawable.ic_partly),
@@ -47,7 +47,7 @@ class WeatherPlugin : IslandPlugin {
 
     override fun settings(ctx: Context): List<PluginSetting> = listOf(
         PluginSetting.Action("place", "Place & forecast",
-            subtitle = if (WPrefs.hasPlace(ctx)) WPrefs.placeName(ctx) else "Choose your location or a city",
+            subtitle = when { !WPrefs.hasPlace(ctx) -> "Choose your location or a city"; WPrefs.useLocation(ctx) -> "Current Location · ${WPrefs.placeName(ctx)}"; else -> WPrefs.placeName(ctx) },
             iconRes = R.drawable.ic_location) { c ->
             c.startActivity(Intent(c, WeatherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },

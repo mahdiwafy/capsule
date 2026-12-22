@@ -8,7 +8,7 @@ enum class ToolNeed { NONE, DND_ACCESS }
 /**
  * A tool that can be placed in the island's tools panel.
  * Ids are stable strings saved in settings: "torch", "timer:5", "app:com.whatsapp" …
- * Phase 2 adds tools contributed by add-on modules ("mod:<module>/<tool>").
+ * Built-in plugins add tools as "mod:<plugin>/<tool>".
  */
 class ToolDef(
     val id: String,
@@ -29,7 +29,6 @@ object ToolCatalog {
         ToolDef("note", "Pin note", R.drawable.ic_note, "Everyday"),
         ToolDef("inbox", "Inbox", R.drawable.ic_inbox, "Everyday"),
         ToolDef("otp", "Copy OTP", R.drawable.ic_key, "Everyday"),
-        ToolDef("digest", "Catch me up", R.drawable.ic_spark, "Everyday"),
         ToolDef("timer:1", "Timer 1m", R.drawable.ic_timer, "Timers"),
         ToolDef("timer:3", "Timer 3m", R.drawable.ic_timer, "Timers"),
         ToolDef("timer:5", "Timer 5m", R.drawable.ic_timer, "Timers"),

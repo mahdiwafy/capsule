@@ -36,8 +36,10 @@ data class ModuleInfo(
     val approved: Boolean,   // enabled by the user
     val connected: Boolean,  // running right now
     val icon: Drawable? = null,
-    val permissions: List<Pair<String, Boolean>> = emptyList(),
+    val permissions: List<PluginPermissionState> = emptyList(),
 )
+
+data class PluginPermissionState(val label: String, val granted: Boolean, val optional: Boolean)
 
 /** A plugin's tile on the Island tab. */
 class ModuleTile(val pkg: String, val title: String, val text: String?, val icon: Drawable?,
@@ -138,6 +140,7 @@ object ModuleRegistry {
     }
 
     fun plugin(id: String): IslandPlugin? = InternalPlugins.byId(id)
+    fun toolFullId(pluginId: String, toolId: String) = "$TOOL_PREFIX$pluginId/$toolId"
 
     /** A schema setting was changed on the plugin page: tell the plugin, refresh tiles/tools. */
     fun settingChanged(id: String, key: String) {
@@ -151,7 +154,7 @@ object ModuleRegistry {
     private fun cleanStaleTools() {
         val valid = InternalPlugins.all.flatMap { p -> p.tools.map { "$TOOL_PREFIX${p.id}/${it.id}" } }.toSet()
         val layout = prefs.tools
-        val cleaned = layout.filter { !it.startsWith(TOOL_PREFIX) || it in valid }
+        val cleaned = layout.filter { it != "digest" && (!it.startsWith(TOOL_PREFIX) || it in valid) } // digest: Smart Inbox tool, no AI plugin in this build
         if (cleaned != layout) prefs.tools = cleaned
     }
 
@@ -175,6 +178,16 @@ object ModuleRegistry {
     }
 
     fun tool(fullId: String): ModuleTool? = _tools.value.firstOrNull { it.fullId == fullId }
+
+    /** A plugin tool's label/icon even while the plugin is off (it is built in, not "not connected"). */
+    fun toolLabel(fullId: String): Pair<String, String>? {
+        val rest = fullId.removePrefix(TOOL_PREFIX)
+        val plugin = InternalPlugins.byId(rest.substringBefore('/')) ?: return null
+        val def = plugin.tools.firstOrNull { it.id == rest.substringAfter('/', "") } ?: return null
+        return def.label to plugin.name
+    }
+
+    fun pluginName(id: String): String = InternalPlugins.byId(id)?.name ?: id
 
     fun toolTapped(fullId: String) {
         val t = tool(fullId) ?: return
@@ -294,8 +307,10 @@ object ModuleRegistry {
                 approved = isEnabled(p.id), connected = running.containsKey(p.id),
                 icon = ContextCompat.getDrawable(app, p.iconRes),
                 permissions = p.permissions.map { perm ->
-                    perm.label to (app.checkSelfPermission(perm.permission) ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    PluginPermissionState(perm.label,
+                        app.checkSelfPermission(perm.permission) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED,
+                        perm.optional)
                 },
             )
         }

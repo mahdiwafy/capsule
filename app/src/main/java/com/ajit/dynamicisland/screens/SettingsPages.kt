@@ -198,7 +198,9 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     private fun toolLabelIcon(id: String): Triple<String, android.graphics.drawable.Drawable?, Boolean> {
         if (id.startsWith(ModuleRegistry.TOOL_PREFIX)) {
             val t = ModuleRegistry.tool(id)
-            return Triple(t?.label ?: "Module tool (not connected)", t?.icon, false)
+            if (t != null) return Triple(t.label, t.icon, false)
+            val known = ModuleRegistry.toolLabel(id)
+            return Triple(known?.let { "${it.first} (${it.second} is off)" } ?: "Plugin tool (unavailable)", null, false)
         }
         return if (ToolCatalog.isApp(id)) {
             val pkg = ToolCatalog.appPackage(id)
@@ -211,9 +213,9 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         ModuleRegistry.start(a)
         val builtIn = ToolCatalog.builtIn.filter { it.id !in current }
             .map { it.id to "${it.label}  ·  ${it.category}" + if (it.need == ToolNeed.DND_ACCESS) " (asks for DND access)" else "" }
-        val fromModules = ModuleRegistry.tools.value.filter { it.fullId !in current }
-            .map { t -> t.fullId to "${t.label}  ·  ${NotificationParser.appLabel(a, t.pkg)}" }
-        val available = builtIn + fromModules
+        val fromPlugins = ModuleRegistry.tools.value.filter { it.fullId !in current }
+            .map { t -> t.fullId to "${t.label}  ·  ${ModuleRegistry.pluginName(t.pkg)}" }
+        val available = builtIn + fromPlugins
         if (available.isEmpty()) { toast("All tools are already added"); return }
         val checked = BooleanArray(available.size)
         MaterialAlertDialogBuilder(a).setTitle("Add tools")
@@ -245,9 +247,11 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     private fun smart() {
         // Smart Inbox needs an on-device AI plugin; external modules are retired in this
         // build (poni26), so the toggles stay but nothing runs until an internal AI plugin lands.
-        val s = hig.section(column, footer = "Not available in this build yet: Smart Inbox needs an on-device AI plugin, and this build only ships internal plugins (Calendar, Weather).")
-        sw(s, "Catch me up", Prefs.SMART_DIGEST, false, "A summary of what's unread, in the Inbox and as an island tool")
-        sw(s, "Suggest replies", Prefs.SMART_REPLIES, false, "✨ next to Reply in the island")
+        // No live-looking toggles for a feature that cannot run: they used to
+        // flip, persist, and do nothing.
+        val s = hig.section(column, footer = "This build ships Calendar and Weather as built-in plugins. Smart Inbox will appear here if an on-device AI plugin is added.")
+        s.add(hig.row("Not in this build", "Smart Inbox needs an on-device AI plugin, which isn't included yet",
+            hig.tile(R.drawable.ic_spark, Hig.Tile.PURPLE)))
     }
 
     // ---- Duplicate pop-ups ----

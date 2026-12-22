@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.ajit.dynamicisland.core.modules.ModuleRegistry
 import com.ajit.dynamicisland.ui.hig.Hig
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.SimpleDateFormat
@@ -36,8 +37,22 @@ class WeatherActivity : AppCompatActivity() {
     private val listener: () -> Unit = { if (!isFinishing) render() }
 
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) useCurrentLocation() else Toast.makeText(this, "Without location, choose a city instead.", Toast.LENGTH_LONG).show()
+        when {
+            ok -> useCurrentLocation()
+            // Denied for good: asking again is a no-op, so point at Settings
+            // (choosing a city still works without any permission).
+            !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) ->
+                MaterialAlertDialogBuilder(this).setTitle("Location is off")
+                    .setMessage("Android won't ask again. Allow approximate location in system Settings, or just choose a city — that needs no permission.")
+                    .setPositiveButton("Open Settings") { _, _ ->
+                        startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:$packageName")))
+                    }.setNegativeButton("Choose City") { _, _ -> search() }.show()
+            else -> Toast.makeText(this, "Without location, choose a city instead.", Toast.LENGTH_LONG).show()
+        }
     }
+    private var lastQuietLocateMs = 0L
+    private var searching = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,8 +70,11 @@ class WeatherActivity : AppCompatActivity() {
         super.onResume()
         Weather.addListener(listener)
         render()
-        // "Current location" is only checked here, while you're looking.
-        if (WPrefs.useLocation(this) && Here.allowed(this)) useCurrentLocation(quiet = true)
+        // "Current location" is only checked here, while you're looking — and
+        // throttled: every resume used to re-locate (and re-render) even when
+        // nothing had moved.
+        if (WPrefs.useLocation(this) && Here.allowed(this) &&
+            System.currentTimeMillis() - lastQuietLocateMs > 5 * 60_000L) useCurrentLocation(quiet = true)
         else if (WPrefs.hasPlace(this) && Weather.ageMs(this) > 10 * 60_000L) Weather.refresh(this)
     }
 
@@ -66,6 +84,15 @@ class WeatherActivity : AppCompatActivity() {
 
     private fun render() {
         content.removeAllViews()
+        ModuleRegistry.start(this)
+        if (!ModuleRegistry.isEnabled("weather")) {
+            // Settings below would otherwise look live while nothing publishes
+            // to the island and the 30-minute job stays cancelled.
+            val s = hig.section(content, footer = "Weather is built into Dynamic Island; turning it on adds its tile, tools and alerts.")
+            s.add(hig.row("Weather plugin is off", "The island won't show weather or alerts",
+                hig.tile(R.drawable.ic_info, Hig.Tile.ORANGE)))
+            s.add(hig.action("Turn on Weather") { ModuleRegistry.setApproved("weather", true); UpdateJob.schedule(this); render() })
+        }
         if (!WPrefs.hasPlace(this)) {
             content.addView(hig.text("Weather & AQI", Hig.Style.LARGE_TITLE).apply { setPadding(hig.dp(4), hig.dp(8), 0, hig.dp(4)); isAccessibilityHeading = true })
             content.addView(hig.text("The weather and India's air quality index in your island, with alerts before rain and when the air turns poor.", Hig.Style.SUBHEAD, hig.secondary).apply { setPadding(hig.dp(4), 0, hig.dp(4), 0) })
@@ -151,7 +178,7 @@ class WeatherActivity : AppCompatActivity() {
             hig.tile(R.drawable.ic_location, Hig.Tile.BLUE), trailing = if (here && has) check() else null, onClick = {
                 if (Here.allowed(this)) useCurrentLocation() else askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             }))
-        sec.add(hig.row("Choose City…", if (!here && has) WPrefs.placeName(this) else null, hig.tile(R.drawable.ic_list, Hig.Tile.GRAY),
+        sec.add(hig.row(if (searching) "Searching…" else "Choose City…", if (!here && has) WPrefs.placeName(this) else null, hig.tile(R.drawable.ic_list, Hig.Tile.GRAY),
             trailing = if (!here && has) check() else null, onClick = { search() }))
     }
 
@@ -188,7 +215,8 @@ class WeatherActivity : AppCompatActivity() {
 
     private fun useCurrentLocation(quiet: Boolean = false) {
         if (locating) return
-        locating = true; render()
+        locating = true
+        if (quiet) lastQuietLocateMs = System.currentTimeMillis() else render()
         Here.locate(this) { l ->
             if (l == null) {
                 locating = false; render()
@@ -200,7 +228,10 @@ class WeatherActivity : AppCompatActivity() {
                 locating = false
                 val moved = !WPrefs.hasPlace(this) || !WPrefs.useLocation(this) ||
                     Math.abs(WPrefs.lat(this) - l.latitude) > 0.02 || Math.abs(WPrefs.lon(this) - l.longitude) > 0.02
-                if (moved || name != null) WPrefs.setPlace(this, name ?: "Current Location", l.latitude, l.longitude, fromLocation = true)
+                // setPlace keeps the cached forecast unless the rounded place
+                // really moved, so a name-only refresh is safe now.
+                if (moved || (name != null && name != WPrefs.placeName(this)))
+                    WPrefs.setPlace(this, name ?: WPrefs.placeName(this), l.latitude, l.longitude, fromLocation = true)
                 UpdateJob.schedule(this)
                 if (moved || Weather.ageMs(this) > 10 * 60_000L) Weather.refresh(this) else render()
             }
@@ -219,13 +250,21 @@ class WeatherActivity : AppCompatActivity() {
         input.setOnEditorActionListener { _, _, _ -> dlg.dismiss(); find(input.text.toString()); true }
         dlg.show()
         input.requestFocus()
+        input.postDelayed({
+            (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }, 120)
     }
 
     private fun find(q: String) {
-        if (q.isBlank()) return
+        if (q.isBlank()) { Toast.makeText(this, "Type a city or town first.", Toast.LENGTH_SHORT).show(); return }
+        if (searching) return
+        searching = true
+        Toast.makeText(this, "Searching for \"$q\"…", Toast.LENGTH_SHORT).show()
         Thread {
             val res = runCatching { Forecast.parsePlaces(Weather.get(Forecast.geocodeUrl(q))) }
             runOnUiThread {
+                searching = false
                 if (isFinishing) return@runOnUiThread
                 val places = res.getOrNull()
                 when {

@@ -101,7 +101,7 @@ class OnboardingActivity : AppCompatActivity() {
             Hig.Style.CALLOUT, hig.secondary).apply { gravity = Gravity.CENTER; setPadding(hig.dp(12), 0, hig.dp(12), 0) }, hig.mp())
         val s = hig.section(p.column, footer = "Nothing leaves your phone: no internet permission, no ads, no analytics.")
         s.add(hig.row("Private", "Everything is processed on this phone", hig.tile(R.drawable.ic_shield, Hig.Tile.GREEN)))
-        s.add(hig.row("Yours", "Themes, size, tools and add-on modules", hig.tile(R.drawable.ic_palette, Hig.Tile.PURPLE)))
+        s.add(hig.row("Yours", "Themes, size, tools and built-in plugins (Calendar, Weather)", hig.tile(R.drawable.ic_palette, Hig.Tile.PURPLE)))
         s.add(hig.row("Open source", "Read every line on GitHub", hig.tile(R.drawable.ic_code, Hig.Tile.GRAY)))
         return p
     }

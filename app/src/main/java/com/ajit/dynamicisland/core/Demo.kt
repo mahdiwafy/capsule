@@ -10,8 +10,12 @@ import com.ajit.dynamicisland.R
 /** Fake activities so you can see every island state without waiting for a real event. */
 object Demo {
     private val handler = Handler(Looper.getMainLooper())
+    /** Bumped by every demo/clear: a still-running download demo must not keep
+     *  re-posting over whatever demo (or real activity) came after it. */
+    @Volatile private var generation = 0
 
     fun message(context: Context) {
+        generation++
         val ctx = context.applicationContext
         val now = System.currentTimeMillis()
         val peekMs = Prefs(ctx).peekSeconds * 1000L
@@ -33,6 +37,7 @@ object Demo {
     }
 
     fun incomingCall(context: Context) {
+        generation++
         val ctx = context.applicationContext
         val phone = ContextCompat.getDrawable(ctx, R.drawable.ic_phone)
         IslandRepository.upsert(
@@ -64,9 +69,11 @@ object Demo {
     fun download(context: Context) {
         val ctx = context.applicationContext
         val icon = ContextCompat.getDrawable(ctx, R.drawable.ic_download)
+        val gen = ++generation
         var p = 0
         val step = object : Runnable {
             override fun run() {
+                if (gen != generation) return
                 if (p > 100) {
                     IslandRepository.remove("demo:dl")
                     val now = System.currentTimeMillis()
@@ -98,6 +105,7 @@ object Demo {
     }
 
     fun charging(context: Context) {
+        generation++
         val ctx = context.applicationContext
         val now = System.currentTimeMillis()
         IslandRepository.upsert(
@@ -110,11 +118,13 @@ object Demo {
     }
 
     fun clear() {
-        IslandRepository.removeWhere { it.id.startsWith("demo:") }
+        generation++
+        IslandRepository.removeWhere { it.id.startsWith("demo:") || it.id == "sys" }
     }
 
     private fun sys(ctx: Context, id: String, kind: Kind, title: String, text: String, compact: String, icon: Int, accent: Int,
                     ms: Long, progress: Float = -1f, peek: Boolean = false, chrono: Long = 0L, actions: List<IslandAction> = emptyList()) {
+        generation++ // any newer demo stops a still-running download demo
         val now = System.currentTimeMillis()
         IslandRepository.upsert(
             IslandActivity(

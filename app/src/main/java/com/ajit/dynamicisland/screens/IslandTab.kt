@@ -22,7 +22,7 @@ import com.ajit.dynamicisland.core.tools.ToolLayout
 import com.ajit.dynamicisland.service.IslandAccessibilityService
 import com.ajit.dynamicisland.ui.hig.Hig
 
-/** Tab 1: what the island is doing, whether it's working, the Inbox, module tiles, tools and Try it. */
+/** Tab 1: what the island is doing, whether it's working, the Inbox, plugin tiles, tools and Try it. */
 class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
     private val prefs = Prefs(a)
     private val page = hig.page("Island")
@@ -47,7 +47,7 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
         dynamic.removeAllViews()
         status()
         inbox()
-        modules()
+        pluginTiles()
         tools()
         tryIt()
     }
@@ -104,10 +104,20 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
     )
 
     /** Tiles that internal plugins keep up to date (next meeting, weather…). */
-    private fun modules() {
+    private var lastTileSig = ""
+    private fun pluginTiles() {
         val tiles = ModuleRegistry.tiles.value
-        if (tiles.isEmpty()) return
+        if (tiles.isEmpty()) { lastTileSig = ""; return }
+        val sig = tiles.joinToString("|") { "${it.pkg}:${it.title}:${it.text}" }
+        val changed = sig != lastTileSig; lastTileSig = sig
         val s = hig.section(dynamic, "From your plugins")
+        if (changed) {
+            // Tile content changed (new meeting / weather): settle in instead
+            // of the whole section teleporting on refresh.
+            s.container.alpha = 0.35f; s.container.translationY = hig.dp(8).toFloat()
+            s.container.animate().alpha(1f).translationY(0f).setDuration(240)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
         tiles.forEach { t ->
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             box.addView(hig.row(t.title, t.text, hig.iconView(t.icon, 30), chevron = t.onTap != null, onClick = t.onTap))
@@ -156,7 +166,7 @@ interface Tab {
 
 /**
  * The master switch, like Wi-Fi at the top of iPhone Settings. Off hides the island at once; the Inbox,
- * modules and tools keep their settings. Also in Settings and as a Quick Settings tile.
+ * plugins and tools keep their settings. Also in Settings and as a Quick Settings tile.
  */
 internal fun onOffToggle(a: android.app.Activity, hig: Hig, prefs: Prefs, after: () -> Unit) =
     hig.toggle("Dynamic Island", prefs.islandOn,

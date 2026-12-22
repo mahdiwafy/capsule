@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Open-Meteo responses (forecast + air quality, `timeformat=unixtime`) → what the module shows.
+ * Open-Meteo responses (forecast + air quality, `timeformat=unixtime`) → what the plugin shows.
  * Pure Kotlin + org.json, so it is unit-tested with saved responses.
  */
 data class Snapshot(
@@ -34,7 +34,10 @@ object Forecast {
     fun airUrl(lat: Double, lon: Double) = "$AIR?latitude=${fmt(lat)}&longitude=${fmt(lon)}" +
         "&hourly=pm10,pm2_5,nitrogen_dioxide,sulphur_dioxide,ozone,carbon_monoxide&past_days=1&forecast_days=1&timezone=auto&timeformat=unixtime"
 
-    fun geocodeUrl(name: String) = "$GEOCODE?name=${java.net.URLEncoder.encode(name.trim(), "UTF-8")}&count=8&language=en&format=json"
+    fun geocodeUrl(name: String): String {
+        val lang = java.util.Locale.getDefault().language.ifBlank { "en" }
+        return "$GEOCODE?name=${java.net.URLEncoder.encode(name.trim(), "UTF-8")}&count=10&language=$lang&format=json"
+    }
 
     /** Two decimals (~1 km) is plenty for weather and keeps the exact position off the network. */
     private fun fmt(v: Double) = "%.2f".format(java.util.Locale.ROOT, v)
@@ -96,7 +99,7 @@ object Forecast {
         val arr = JSONObject(json).optJSONArray("results") ?: return emptyList()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            Place(o.getString("name"), listOfNotNull(o.optString("admin1").takeIf { it.isNotBlank() }, o.optString("country").takeIf { it.isNotBlank() }).joinToString(", "),
+            Place(o.getString("name"), listOfNotNull(o.optString("admin2").takeIf { it.isNotBlank() }, o.optString("admin1").takeIf { it.isNotBlank() }, o.optString("country").takeIf { it.isNotBlank() }).distinct().joinToString(", "),
                 o.getDouble("latitude"), o.getDouble("longitude"))
         }
     }

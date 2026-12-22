@@ -128,7 +128,10 @@ class CalendarPlugin : IslandPlugin {
             !perm -> PluginTileData("Calendar", "Allow calendar access to see your next meeting", R.drawable.ic_event)
             next == null -> PluginTileData("Calendar", "No meetings in the next 24 hours", R.drawable.ic_event)
             else -> PluginTileData(displayTitle(next), "${dayPrefix(ctx, next.begin)}${tf.format(Date(next.begin))}" +
-                (next.provider?.let { " · $it" } ?: ""), R.drawable.ic_event)
+                (next.provider?.let { " · $it" } ?: ""), R.drawable.ic_event,
+                actions = listOfNotNull(
+                    next.joinUrl?.let { PluginAction("join", "Join", ActionStyle.POSITIVE, url = it) },
+                    PluginAction("open", "Details", ActionStyle.NORMAL, url = next.eventUri)))
         })
     }
 

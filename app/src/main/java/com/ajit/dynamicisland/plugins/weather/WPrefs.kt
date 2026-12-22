@@ -12,9 +12,17 @@ object WPrefs {
     fun lat(c: Context) = sp(c).getFloat("lat", 0f).toDouble()
     fun lon(c: Context) = sp(c).getFloat("lon", 0f).toDouble()
     fun useLocation(c: Context) = sp(c).getBoolean("use_location", false)
-    fun setPlace(c: Context, name: String, lat: Double, lon: Double, fromLocation: Boolean) = sp(c).edit()
-        .putString("place", name).putFloat("lat", lat.toFloat()).putFloat("lon", lon.toFloat()).putBoolean("use_location", fromLocation)
-        .remove("forecast").remove("air").apply()
+    fun setPlace(c: Context, name: String, lat: Double, lon: Double, fromLocation: Boolean) {
+        // Store only the ~1 km rounded position the UI promises, and only drop the
+        // cached forecast when the place actually moved: a name refresh from the
+        // geocoder used to wipe the cache on every Weather-screen resume, leaving
+        // a blank hero and a forced re-download each time.
+        val rLat = Math.round(lat * 100) / 100.0; val rLon = Math.round(lon * 100) / 100.0
+        val moved = !hasPlace(c) || Math.abs(lat(c) - rLat) > 0.005 || Math.abs(lon(c) - rLon) > 0.005
+        sp(c).edit().putString("place", name).putFloat("lat", rLat.toFloat()).putFloat("lon", rLon.toFloat())
+            .putBoolean("use_location", fromLocation)
+            .apply { if (moved) { remove("forecast"); remove("air"); remove("fetched") } }.apply()
+    }
 
     // ---- options ----
     fun fahrenheit(c: Context) = sp(c).getBoolean("fahrenheit", java.util.Locale.getDefault().country in setOf("US", "LR", "MM"))

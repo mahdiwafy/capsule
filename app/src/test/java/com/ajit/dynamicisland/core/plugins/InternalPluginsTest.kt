@@ -20,6 +20,15 @@ class InternalPluginsTest {
         }
     }
 
+    @Test fun weatherLocationIsOptionalCalendarIsNot() {
+        // Weather works with a chosen city, so its card must not claim it
+        // "needs" location; Calendar cannot work without calendar access.
+        val weather = InternalPlugins.byId("weather")!!
+        assertTrue(weather.permissions.single().optional)
+        val calendar = InternalPlugins.byId("calendar")!!
+        assertTrue(calendar.permissions.none { it.optional })
+    }
+
     @Test fun permissionsAreDeclared() {
         val perms = InternalPlugins.all.flatMap { p -> p.permissions.map { it.permission } }
         assertTrue("android.permission.READ_CALENDAR" in perms)

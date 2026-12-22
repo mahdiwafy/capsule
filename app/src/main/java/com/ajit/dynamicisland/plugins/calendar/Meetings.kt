@@ -59,7 +59,21 @@ object Calendars {
             }
         } catch (_: SecurityException) {
         }
-        return out.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+        val distinct = out.distinctBy { it.first }
+        // Same display name on two accounts (e.g. two "Calendar"s) was
+        // indistinguishable in the picker; the account is already in the row
+        // only as a fallback, so re-query names with accounts for duplicates.
+        val dupes = distinct.groupBy { it.second }.filterValues { it.size > 1 }.keys
+        if (dupes.isEmpty()) return distinct.sortedBy { it.second.lowercase() }
+        val accounts = HashMap<Long, String>()
+        try {
+            ctx.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, proj, "${CalendarContract.Calendars.VISIBLE} = 1", null, null)?.use { c ->
+                while (c.moveToNext()) c.getString(2)?.takeIf { it.isNotBlank() }?.let { accounts[c.getLong(0)] = it }
+            }
+        } catch (_: SecurityException) {}
+        return distinct.map { (id, name) ->
+            id to if (name in dupes) accounts[id]?.let { "$name · $it" } ?: name else name
+        }.sortedBy { it.second.lowercase() }
     }
 
     /**
@@ -75,6 +89,10 @@ object Calendars {
             CalendarContract.Instances.CALENDAR_DISPLAY_NAME, CalendarContract.Instances.CALENDAR_ID,
         )
         val out = ArrayList<Meeting>()
+        // "All calendars" must mean the calendars the picker can show (visible
+        // ones): Instances also returns events from hidden calendars, which the
+        // user could neither see in the picker nor exclude.
+        val visibleIds = if (onlyCalendars.isEmpty()) list(ctx).mapTo(HashSet()) { it.first } else emptySet()
         try {
             CalendarContract.Instances.query(ctx.contentResolver, proj, from - 6 * 3600_000L, from + windowMs)?.use { c ->
                 while (c.moveToNext()) {
@@ -82,6 +100,7 @@ object Calendars {
                     if (c.getInt(7) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
                     val calId = c.getLong(9)
                     if (onlyCalendars.isNotEmpty() && calId !in onlyCalendars) continue
+                    if (onlyCalendars.isEmpty() && visibleIds.isNotEmpty() && calId !in visibleIds) continue
                     val end = c.getLong(3)
                     if (end <= from) continue
                     val loc = c.getString(5); val desc = c.getString(6)

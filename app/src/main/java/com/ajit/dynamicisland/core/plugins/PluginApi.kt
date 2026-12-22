@@ -49,7 +49,7 @@ interface PluginHost {
     fun removeTile()
 }
 
-data class PluginPermission(val permission: String, val label: String, val why: String)
+data class PluginPermission(val permission: String, val label: String, val why: String, val optional: Boolean = false)
 
 /** A tool in the island tools panel. [activity]: open this activity of the app instead of onToolTapped. */
 data class PluginToolDef(val id: String, val label: String, val iconRes: Int, val activity: Class<*>? = null)

@@ -1,6 +1,11 @@
 package com.ajit.dynamicisland
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.Gravity
@@ -30,10 +35,24 @@ class PluginActivity : AppCompatActivity() {
     private lateinit var column: LinearLayout
     private var plugin: IslandPlugin? = null
 
-    private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    private var askedPermission: String? = null
+    private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         ModuleRegistry.rescan() // let the plugin re-publish now that it may read its data
         render()
+        // Denied for good ("don't ask again"): relaunching the request does
+        // nothing at all, so offer the system settings page instead of a dead row.
+        val perm = askedPermission
+        if (!granted && perm != null && !shouldShowRequestPermissionRationale(perm)) {
+            MaterialAlertDialogBuilder(this).setTitle("Permission is off")
+                .setMessage("Android won't ask again. You can allow it in system Settings for Dynamic Island.")
+                .setPositiveButton("Open Settings") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName")))
+                }.setNegativeButton("Not now", null).show()
+        }
     }
+    private val sliderHandler = Handler(Looper.getMainLooper())
+    private var sliderPending: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,7 +85,12 @@ class PluginActivity : AppCompatActivity() {
         render()
     }
 
-    override fun onResume() { super.onResume(); render() }
+    override fun onResume() {
+        super.onResume()
+        // Permission may have changed in system Settings while we were away.
+        ModuleRegistry.rescan()
+        render()
+    }
 
     private fun prefs(p: IslandPlugin) =
         PluginPrefs(getSharedPreferences("plugin_${p.id}", Context.MODE_PRIVATE))
@@ -85,8 +109,8 @@ class PluginActivity : AppCompatActivity() {
             p.permissions.forEach { perm ->
                 val granted = checkSelfPermission(perm.permission) == PackageManager.PERMISSION_GRANTED
                 s.add(hig.row(perm.label, perm.why,
-                    trailing = hig.status(granted, "Allowed", "Allow"),
-                    onClick = if (granted) null else ({ askPermission.launch(perm.permission) })))
+                    trailing = hig.status(granted, "Allowed", if (perm.optional) "Allow (optional)" else "Allow"),
+                    onClick = if (granted) null else ({ askedPermission = perm.permission; askPermission.launch(perm.permission) })))
             }
         }
 
@@ -97,12 +121,16 @@ class PluginActivity : AppCompatActivity() {
             settings.forEach { setting -> s.add(row(p, pp, setting)) }
         }
 
-        val tools = ModuleRegistry.tools.value.filter { it.pkg == p.id }
-        if (tools.isNotEmpty()) {
-            val s = hig.section(column, "Island tools")
-            tools.forEach { t ->
-                s.add(hig.toggle(t.label, ModuleRegistry.isToolShown(t.fullId), "Show in the island tools panel") { on ->
-                    ModuleRegistry.setToolShown(t.fullId, on)
+        // From the plugin's own definitions, not only the running set: while the
+        // plugin is off its tools section used to vanish, so the panel layout
+        // could not be prepared (or cleaned up) until it was turned back on.
+        if (p.tools.isNotEmpty()) {
+            val s = hig.section(column, "Island tools",
+                footer = if (enabled) null else "Shown in the panel once ${p.name} is on.")
+            p.tools.forEach { t ->
+                val fullId = ModuleRegistry.toolFullId(p.id, t.id)
+                s.add(hig.toggle(t.label, ModuleRegistry.isToolShown(fullId), "Show in the island tools panel") { on ->
+                    ModuleRegistry.setToolShown(fullId, on)
                 })
             }
         }
@@ -115,7 +143,11 @@ class PluginActivity : AppCompatActivity() {
         }
         is PluginSetting.Slider -> hig.slider(setting.title, setting.from, setting.to,
             pp.int(setting.key, setting.default.toInt()).toFloat(), setting.step, setting.format) { v ->
-            pp.putInt(setting.key, v.toInt()); ModuleRegistry.settingChanged(p.id, setting.key)
+            pp.putInt(setting.key, v.toInt())
+            // Debounce: a drag fires per step, and listeners may query providers.
+            sliderPending?.let { sliderHandler.removeCallbacks(it) }
+            sliderPending = Runnable { ModuleRegistry.settingChanged(p.id, setting.key) }
+                .also { sliderHandler.postDelayed(it, 250) }
         }
         is PluginSetting.Choice -> {
             val current = pp.string(setting.key, setting.default) ?: setting.default
@@ -130,10 +162,13 @@ class PluginActivity : AppCompatActivity() {
         }
         is PluginSetting.MultiChoice -> {
             val selected = pp.stringSet(setting.key)
+            val chosen = setting.options.filter { it.first in selected }
             val value = when {
                 setting.options.isEmpty() -> "—"
                 selected.isEmpty() -> "All"
-                else -> setting.options.filter { it.first in selected }.joinToString(", ") { it.second }
+                chosen.isEmpty() -> "${selected.size} unavailable"
+                chosen.size == setting.options.size -> "All"
+                else -> chosen.joinToString(", ") { it.second }
             }
             hig.row(setting.title, setting.subtitle, value = value, chevron = setting.options.isNotEmpty()) {
                 if (setting.options.isEmpty()) return@row
@@ -145,6 +180,10 @@ class PluginActivity : AppCompatActivity() {
                     .setPositiveButton("Done") { _, _ ->
                         pp.putStringSet(setting.key,
                             setting.options.filterIndexed { i, _ -> checked[i] }.map { it.first }.toSet())
+                        ModuleRegistry.settingChanged(p.id, setting.key); render()
+                    }
+                    .setNeutralButton("All") { _, _ ->
+                        pp.putStringSet(setting.key, emptySet())
                         ModuleRegistry.settingChanged(p.id, setting.key); render()
                     }
                     .setNegativeButton("Cancel", null).show()
