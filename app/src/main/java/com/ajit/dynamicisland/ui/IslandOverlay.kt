@@ -291,6 +291,8 @@ class IslandOverlay(
     private var touchHeldNotificationId: String? = null
     private var collapseDeadlineUptime = 0L
     private var preferredId: String? = null
+    private var shownPrimaryId: String? = null
+    private var shownSideId: String? = null
     private var toolsPage = 0
     @Volatile private var inboxCache: List<InboxEntry> = emptyList()
     @Volatile private var inboxUnread = 0
@@ -368,7 +370,7 @@ class IslandOverlay(
         root.addView(pill, LinearLayout.LayoutParams(geo.idleW, geo.idleH))
         bubble.addView(bubbleCircle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         bubble.addView(bubbleBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(14), Gravity.TOP or Gravity.END))
-        root.addView(bubble, LinearLayout.LayoutParams(geo.compactH, geo.compactH).apply { marginStart = dp(6) })
+        root.addView(bubble, LinearLayout.LayoutParams(geo.compactH, geo.compactH))
         bubble.isVisible = false
         expandedHost.isVisible = false
         leftBubble.setOnClickListener { queuePrev?.let { swapTo(it) } }
@@ -646,11 +648,29 @@ class IslandOverlay(
             .sortedWith(compareByDescending<IslandActivity> { it.priority }.thenByDescending { it.updatedAt }.thenBy { it.id })
         // A new call takes the island back from whatever the user switched to.
         preferredId = com.ajit.dynamicisland.core.IslandStack.keepPreferred(preferredId, visible, previousIds, { it.id }, { it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) })
+        // Poni24: the shown activity is sticky. Periodic updates (timer tick,
+        // download progress, reconcile re-adding state) used to re-sort by
+        // updatedAt and rotate the island every second or two. Keep showing
+        // the current one unless a brand-new call/message peek or a brand-new
+        // higher-priority activity legitimately takes over, or it goes away.
+        if (preferredId == null) {
+            val shown = visible.firstOrNull { it.id == shownPrimaryId }
+            val takeover = visible.any { it.id !in previousIds && it.id != shownPrimaryId &&
+                (it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) ||
+                    (shown != null && it.priority > shown.priority)) }
+            if (shown != null && !takeover) preferredId = shown.id
+        }
         // The user's ongoing choice survives periodic updates from the others (a recorder
         // re-posting every second must not steal the camera pill back); only a brand-new
         // call takes it over, same rule as the main island.
         val ongoingVisible = visible.filter { !isNotification(it) }
         sidePreferredId = com.ajit.dynamicisland.core.IslandStack.keepPreferred(sidePreferredId, ongoingVisible, previousIds, { it.id }, { it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) })
+        if (sidePreferredId == null) {
+            val shownSide = ongoingVisible.firstOrNull { it.id == shownSideId }
+            val sideTakeover = ongoingVisible.any { it.id !in previousIds && it.id != shownSideId &&
+                (it.kind == Kind.CALL || (shownSide != null && it.priority > shownSide.priority)) }
+            if (shownSide != null && !sideTakeover) sidePreferredId = shownSide.id
+        }
         previousIds = visible.mapTo(HashSet()) { it.id }
         // A call is priority number one. While one is ringing or active, ordinary
         // notifications must not take over peek/expanded/compact (a WhatsApp group
@@ -686,9 +706,11 @@ class IslandOverlay(
         }
         stack = com.ajit.dynamicisland.core.IslandStack.arrange(mainVisible, preferredId) { it.id }
         primary = stack.primary
+        shownPrimaryId = primary?.id
         secondary = stack.bubble
         sideStack = com.ajit.dynamicisland.core.IslandStack.arrange(ongoingVisible, sidePreferredId) { it.id }
         sidePrimary = if (geo.landscape) sideStack.primary else null
+        shownSideId = sideStack.primary?.id
         if (expandedId == STACK_ID && stack.count < 2) expandedId = null
         if (expandedId == SIDE_STACK_ID && sideStack.count < 2) expandedId = null
 
@@ -873,9 +895,10 @@ class IslandOverlay(
         val inner = size - dp(10)
         sideBubbleCircle.addView(binder.bubbleIcon(a, inner), FrameLayout.LayoutParams(inner, inner, Gravity.CENTER))
         (sideBubbleCircle.layoutParams as FrameLayout.LayoutParams).apply { width = size; height = size }
+        val sideChanged = sideBubble.contentDescription != "Switch to ${a.title}"
         sideBubble.contentDescription = "Switch to ${a.title}"
         sideBubble.visibility = View.VISIBLE
-        if (!reducedMotion()) {
+        if (!reducedMotion() && sideChanged) {
             sideBubbleSpring.snap(0.55f)
             sideBubbleSpring.animateTo(floatArrayOf(1f), response = 0.42f, dampingRatio = 0.72f, speed = prefs.animSpeed)
         }
@@ -1130,8 +1153,10 @@ class IslandOverlay(
     private fun setBubbles(next: IslandActivity?, prev: IslandActivity?) {
         val size = if (geo.landscape) minOf((geo.compactH * 0.82f).roundToInt(), dp(34)) else geo.compactH
         bubbleW = if (next == null && prev == null) 0 else size + dp(6)
-        bindBubble(bubble, bubbleCircle, next, size, Gravity.START, bubbleSpring)
-        bindBubble(leftBubble, leftBubbleCircle, prev, size, Gravity.END, leftBubbleSpring)
+        // Hosts are size+6dp wide; the 6dp is the gap beside the pill on
+        // both sides, so circles sit mirror-symmetric around the pill.
+        bindBubble(bubble, bubbleCircle, next, size, Gravity.END, bubbleSpring)
+        bindBubble(leftBubble, leftBubbleCircle, prev, size, Gravity.START, leftBubbleSpring)
         bubbleBadge.isVisible = false // queue circles replace the +N badge
     }
 
@@ -1148,12 +1173,13 @@ class IslandOverlay(
         val inner = size - dp(10)
         circleView.addView(binder.bubbleIcon(a, inner), FrameLayout.LayoutParams(inner, inner, Gravity.CENTER))
         (circleView.layoutParams as FrameLayout.LayoutParams).apply {
-            width = size; height = size; this.gravity = gravity or Gravity.TOP
+            width = size; height = size; this.gravity = gravity or Gravity.CENTER_VERTICAL
         }
+        val changed = host.contentDescription != "Switch to ${a.title}"
         host.contentDescription = "Switch to ${a.title}"
         host.isVisible = true
         host.requestLayout()
-        if (!reducedMotion()) {
+        if (!reducedMotion() && changed) {
             // The circle grows in with the same spring as the pill morph: swap feel.
             spring.snap(0.55f)
             spring.animateTo(floatArrayOf(1f), response = 0.42f, dampingRatio = 0.72f, speed = prefs.animSpeed)
@@ -1573,8 +1599,9 @@ class IslandOverlay(
         v.animate().cancel()
         if (reducedMotion() || !spring.running) {
             finishContentFade()
-            v.alpha = 0f; v.scaleX = 1f; v.scaleY = 1f
-            v.animate().alpha(1f).setStartDelay(80).setDuration(180).start()
+            v.scaleX = 1f; v.scaleY = 1f
+            if (v.alpha < 0.35f) v.alpha = 0.35f
+            v.animate().alpha(1f).setDuration(160).start()
             return
         }
         fadeView = v
