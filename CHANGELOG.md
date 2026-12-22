@@ -1,5 +1,15 @@
 # Changelog
 
+## Capsule 1.0.0 (23 Dec 2026): Capsule begins
+Capsule is now its own app, grown from a heavily modified fork.
+- **New package name:** `com.mahdiwafy.capsule` (was `com.ajit.dynamicisland`). Install fresh, grant permissions again, then restore your settings backup from the old app — backups made before 1.0.0 restore fine.
+- **Versioning reset:** Capsule versions start at 1.0.0 with semantic versioning (see README). The old build numbers (poni2–poni34) are retired.
+- Everything from the poni series is included: landscape notch for notifications with the ongoing pill at the camera, call priority with Answer pill, spring morphing, sticky activities with queue circles, internal Calendar and Weather plugins, Indonesian payment detection, per-gesture haptics, one-page tools panel with weather and agenda, shake for the system volume slider, full settings backup/restore, and battery work throughout.
+
+---
+
+## Upstream history (Dynamic Island by Ajit Kumar Pal)
+
 ## 2.4.2 (12 Dec 2026): The island stays put, and a slimmer pill
 Fixes from [issue #5](https://github.com/ajitpal/dynamic-island-android/issues/5) (Redmi Note 14, Android 15) and [issue #3](https://github.com/ajitpal/dynamic-island-android/issues/3) (Galaxy S24 Ultra, Android 17).
 - **Fixed: the island jumped sideways and back when you tapped, expanded or closed it** (and when something new came in). The island's window was moved and resized on every change, and Android showed the old picture in the new place for a frame before it redrew: a shiver or flicker. The island is now drawn in a window that never moves sideways (only its height changes, from the top), and an invisible window the size of the island takes the touches and hands them on, so the status bar around the island still works as before.

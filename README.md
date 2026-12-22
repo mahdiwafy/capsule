@@ -1,34 +1,48 @@
 <div align="center">
 
-# Dynamic Island for Android
+# Capsule
 
-**An open-source, privacy-first Dynamic Island for any Android 12+ phone with a punch-hole or notch.**
-Music, calls, timers, message previews with quick reply, live scores, deliveries, payments, charging and more.
-At rest it shrinks into your camera hole and disappears.
-
-[![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/ajitpal/badge.svg)](https://hub.xerj.org/contributors/ajitpal)
-
-[**Website**](https://ajitpal.github.io/dynamic-island-android/) ·
-[**Download APK**](https://github.com/ajitpal/dynamic-island-android/releases/latest) ·
-[Install guide](docs/INSTALL.md) ·
-[Features](docs/FEATURES.md) ·
-[How it works](docs/ARCHITECTURE.md) ·
-[Privacy](PRIVACY.md)
+**A living capsule around your camera hole for Android 12+ phones.**
+Notifications, calls, music, timers and live activities morph around the punch-hole;
+in landscape, notifications peek from a notch at the top while ongoing activities
+stay at the camera. At rest it shrinks into the camera hole and disappears.
 
 ![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
-![No internet permission](https://img.shields.io/badge/Internet%20permission-none-success)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue)
 
-<img src="docs/screenshots/01-resting.webp" width="19%" alt="Invisible at rest"/> <img src="docs/screenshots/02-music.webp" width="19%" alt="Now playing"/> <img src="docs/screenshots/04-message-preview.webp" width="19%" alt="Message preview"/> <img src="docs/screenshots/06-call.webp" width="19%" alt="Incoming call"/> <img src="docs/screenshots/09-live-updates.webp" width="19%" alt="Live updates"/>
-
-<sub>The island (illustrations).</sub>
-
-<img src="docs/screenshots/app/app-01-island.png" width="19%" alt="Island tab"/> <img src="docs/screenshots/app/app-02-modules.png" width="19%" alt="Modules tab with shortcuts"/> <img src="docs/screenshots/app/app-03-settings.png" width="19%" alt="Settings tab"/> <img src="docs/screenshots/app/app-06-welcome.png" width="19%" alt="Welcome"/> <img src="docs/screenshots/app/app-10-modules-dark.png" width="19%" alt="Modules tab, dark"/>
-
-<sub>The app (rendered from code on every build). Real-device captures from contributors are welcome; see <a href="docs/screenshots/README.md">docs/screenshots</a>.</sub>
-
 </div>
+
+## Capsule highlights
+
+- **Landscape notch** — notification peeks from a top-center notch, ongoing activities stay at the side camera; tap to expand, swipe up to dismiss.
+- **Call priority** — ringing calls expand first, then shrink to a compact pill with a single Answer button; swipe up to decline.
+- **Spring morphing** — interruptible Apple-style springs, shared-element transitions, sticky activities with queue circles (no auto-rotation).
+- **Internal plugins** — Calendar (native Calendar Provider, Google Calendar included) and Weather (Open-Meteo, no API key), built into the app.
+- **One-page tools panel** — long-press the island: weather and next agenda at a glance, plus a few useful tools. No paging, no duplicates of the control panel.
+- **Indonesian payments** — GoPay, DANA, OVO, ShopeePay, SeaBank, Jago and QRIS success cards.
+- **Per-gesture haptics** — distinct feel for tap, expand, dismiss, queue swap, answer/decline, with intensity setting.
+- **Shake for volume** — shake the phone to bring up Android's own volume slider, no physical buttons needed.
+- **Backup & restore** — every setting, plugin choice and layout to one file; restore after reinstalling, then just re-grant permissions.
+- **Battery first** — event-driven updates, sensors only while the screen is on, no wakelocks.
+
+## Versioning
+
+Capsule uses [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
+
+- **MAJOR** — breaking changes (e.g. package rename, backup format break).
+- **MINOR** — new features, backwards compatible.
+- **PATCH** — bug fixes and polish only.
+- **versionCode** is derived monotonically: `MAJOR*10000 + MINOR*100 + PATCH`
+  (1.0.0 → 10000, 1.1.0 → 10100, 1.0.1 → 10001).
+- Release APKs are named `Capsule-<version>.apk` and every release is tagged
+  `v<version>` in git, with notes in [CHANGELOG.md](CHANGELOG.md).
+
+## Credits
+
+Capsule grew out of [Dynamic Island for Android](https://github.com/ajitpal/dynamic-island-android)
+by Ajit Kumar Pal, used under the MIT license (see [LICENSE](LICENSE)).
+The upstream feature tour follows below for reference.
 
 ---
 
