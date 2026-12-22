@@ -760,7 +760,7 @@ class IslandOverlay(
             else sideStack.all.firstOrNull { it.id != a.id }
         bindSideBubble()
         (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD + dp(6)
-        binder.bindCompact(a, sideTop, sideBottom, (geo.compactH * 0.64f).roundToInt())
+        binder.bindCompact(a, sideTop, sideBottom, (geo.compactH * 0.70f).roundToInt())
         // Centre both ends in the narrow pill; rotate text/equaliser to read along it.
         for (host in listOf(sideTop, sideBottom)) {
             val child = host.getChildAt(0) ?: continue
@@ -774,10 +774,14 @@ class IslandOverlay(
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
         sideBg.cornerRadius = w / 2f
+        // Poni21: the landscape camera pill felt far too short, so stretch
+        // its length notably (88/118/100 -> 140/180/160dp). Width, full
+        // rounding around the camera and the queue circle are unchanged;
+        // the extra length gives icon + text/duration room to breathe.
         val h = when (a.kind) {
-            Kind.MEDIA, Kind.PROGRESS -> dp(88)
-            Kind.TIMER, Kind.NAVIGATION, Kind.LIVE, Kind.CALL -> dp(118)
-            else -> dp(100)
+            Kind.MEDIA, Kind.PROGRESS -> dp(140)
+            Kind.TIMER, Kind.NAVIGATION, Kind.LIVE, Kind.CALL -> dp(180)
+            else -> dp(160)
         }.coerceAtMost(geo.screenH - dp(16))
         animateSide(w, h)
         stopTicking()
