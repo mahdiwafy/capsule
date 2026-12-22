@@ -1,0 +1,78 @@
+package com.mahdiwafy.capsule.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupTest {
+
+    private val sample = mapOf(
+        "island" to mapOf<String, Any?>(
+            "theme" to "ocean",
+            "haptic_intensity" to 3,
+            "shake_volume" to true,
+            "shake_sensitivity" to 1,
+            "tools" to "note,inbox,otp",
+            "blocked_apps" to setOf("com.example.a", "com.example.b"),
+            "note" to "Gate B12",
+            "peek_seconds" to 5,
+        ),
+        "plugins" to mapOf<String, Any?>("enabled_weather" to true, "enabled_calendar" to false),
+        "plugin_calendar" to mapOf<String, Any?>("lead" to 30, "calendars" to setOf("4", "7")),
+        "plugin_weather" to mapOf<String, Any?>(
+            "place" to "Surabaya", "lat" to -7.25f, "lon" to 112.75f,
+            "forecast" to "{big cache}", "fetched" to 123456789L, // cache: excluded
+        ),
+        "plugin_future" to mapOf<String, Any?>("x" to 1), // future plugin: included
+        "../evil" to mapOf<String, Any?>("x" to 2), // unsafe name: dropped
+    )
+
+    @Test fun roundTripPreservesTypesAndValues() {
+        val json = Backup.encode(sample, exportedAt = 1_700_000_000_000L, appVersion = "2.4.2")
+        val data = Backup.decode(json)
+        assertEquals(1_700_000_000_000L, data.exportedAt)
+        assertEquals("2.4.2", data.appVersion)
+        assertEquals("ocean", data.files["island"]?.get("theme"))
+        assertEquals(3, data.files["island"]?.get("haptic_intensity"))
+        assertEquals(true, data.files["island"]?.get("shake_volume"))
+        assertEquals(setOf("com.example.a", "com.example.b"), data.files["island"]?.get("blocked_apps"))
+        assertEquals(false, data.files["plugins"]?.get("enabled_calendar"))
+        assertEquals(setOf("4", "7"), data.files["plugin_calendar"]?.get("calendars"))
+        assertEquals(-7.25f, data.files["plugin_weather"]?.get("lat"))
+        assertEquals(112.75f, data.files["plugin_weather"]?.get("lon"))
+    }
+
+    @Test fun cacheExcludedFuturePluginIncludedUnsafeDropped() {
+        val data = Backup.decode(Backup.encode(sample, 0L, ""))
+        assertTrue("forecast cache must not be backed up", data.files["plugin_weather"]?.containsKey("forecast") != true)
+        assertTrue(data.files["plugin_weather"]?.containsKey("fetched") != true)
+        assertEquals(1, data.files["plugin_future"]?.get("x"))
+        assertTrue("../evil" !in data.files)
+    }
+
+    @Test fun fullRoundTripIsIdentical() {
+        // Export -> import -> export produces the same settings state.
+        val first = Backup.decode(Backup.encode(sample, 42L, "2.4.2"))
+        val second = Backup.decode(Backup.encode(first.files, 42L, "2.4.2"))
+        assertEquals(first.files, second.files)
+    }
+
+    @Test fun longSurvives() {
+        val json = Backup.encode(mapOf("island" to mapOf("big" to 9_000_000_000L)), 0L, "")
+        assertEquals(9_000_000_000L, Backup.decode(json).files["island"]?.get("big"))
+    }
+
+    @Test fun rejectsNonBackup() {
+        assertThrows(Backup.BackupException::class.java) { Backup.decode("not json") }
+        assertThrows(Backup.BackupException::class.java) { Backup.decode("""{"format":"other","version":1,"files":{}}""") }
+        assertThrows(Backup.BackupException::class.java) { Backup.decode("""{"format":"capsule-backup","version":1,"files":{}}""") }
+    }
+
+    @Test fun rejectsNewerVersion() {
+        val e = assertThrows(Backup.BackupException::class.java) {
+            Backup.decode("""{"format":"capsule-backup","version":99,"files":{"island":{}}}""")
+        }
+        assertTrue(e.message!!.contains("newer"))
+    }
+}

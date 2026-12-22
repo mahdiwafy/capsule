@@ -13,15 +13,15 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "com.ajit.dynamicisland"
+    namespace = "com.mahdiwafy.capsule"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.ajit.dynamicisland"
+        applicationId = "com.mahdiwafy.capsule"
         minSdk = 31          // Android 12+ (Poco M8 ships with Android 15 / HyperOS)
         targetSdk = 35
-        versionCode = 34
-        versionName = "2.4.2"
+        versionCode = 10000
+        versionName = "1.0.0"
     }
 
     signingConfigs {

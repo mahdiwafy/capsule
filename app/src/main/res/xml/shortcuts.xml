@@ -7,7 +7,7 @@
         android:shortcutShortLabel="@string/shortcut_inbox">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.ajit.dynamicisland"
-            android:targetClass="com.ajit.dynamicisland.InboxActivity" />
+            android:targetPackage="com.mahdiwafy.capsule"
+            android:targetClass="com.mahdiwafy.capsule.InboxActivity" />
     </shortcut>
 </shortcuts>
