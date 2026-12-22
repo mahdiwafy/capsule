@@ -1,6 +1,10 @@
 package com.ajit.dynamicisland.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.view.accessibility.AccessibilityEvent
@@ -29,6 +33,16 @@ class IslandAccessibilityService : AccessibilityService() {
     private var monitor: SystemEventMonitor? = null
     private var scope: CoroutineScope? = null
     private val ignoredPackages = mutableSetOf("com.android.systemui")
+
+    /** Leaving to lock screen / turning screen off must not leave a stale
+     *  foreground package suppressing that app's notifications. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF, Intent.ACTION_USER_PRESENT -> overlay?.setForeground(null)
+            }
+        }
+    }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
@@ -73,13 +87,55 @@ class IslandAccessibilityService : AccessibilityService() {
             }
         }
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+        })
+        // Ensure windows-changed delivery even if the installed config predates it.
+        try {
+            serviceInfo = serviceInfo.apply {
+                eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+        } catch (_: Exception) {}
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg in ignoredPackages) return
-        overlay?.setForeground(pkg)
+        if (event == null) return
+        val pkg = event.packageName?.toString()
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (pkg == null) return
+                if (pkg == "com.android.systemui") {
+                    // Recents / shade / keyguard taking over means the previous
+                    // app is no longer foreground; clear instead of going stale.
+                    val cls = event.className?.toString()?.lowercase() ?: ""
+                    if ("recent" in cls || "notificationshade" in cls || "keyguard" in cls ||
+                        "lockscreen" in cls
+                    ) overlay?.setForeground(null)
+                    return
+                }
+                if (pkg in ignoredPackages) return
+                overlay?.setForeground(pkg)
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                // Fresh active-window signal: trust the currently active
+                // application window over the last window-state event.
+                val active = try {
+                    windows?.firstOrNull {
+                        it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
+                            (it.isActive || it.isFocused)
+                    }?.root?.packageName?.toString()
+                } catch (_: Exception) { null }
+                when {
+                    active != null && active !in ignoredPackages -> overlay?.setForeground(active)
+                    // Root unavailable (no content permission): an ACTIVE change
+                    // for another package still tells us foreground moved.
+                    pkg != null && pkg !in ignoredPackages &&
+                        (event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_ACTIVE) != 0 ->
+                        overlay?.setForeground(pkg)
+                }
+            }
+        }
     }
 
     override fun onInterrupt() {}
@@ -97,6 +153,7 @@ class IslandAccessibilityService : AccessibilityService() {
     private fun cleanup() {
         running = false
         try { prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener) } catch (_: Exception) {}
+        try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         scope?.cancel(); scope = null
         com.ajit.dynamicisland.core.modules.ModuleRegistry.stop()
         monitor?.stop(); monitor = null

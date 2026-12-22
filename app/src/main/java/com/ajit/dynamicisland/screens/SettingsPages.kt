@@ -265,8 +265,67 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         rec.add(hig.action("Copy ADB command for all apps") {
             a.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
                 android.content.ClipData.newPlainText("adb", "adb shell settings put global heads_up_notifications_enabled 0"))
-            toast("Copied. Run it from a computer with USB debugging on. Use 1 instead of 0 to undo.")
+            toast("Copied. Run it from a computer with USB debugging on.")
         })
+        rec.add(hig.action("Copy ADB command to restore pop-ups") {
+            a.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+                android.content.ClipData.newPlainText("adb", "adb shell settings put global heads_up_notifications_enabled 1"))
+            toast("Copied. Run it from a computer with USB debugging on to bring pop-up banners back.")
+        })
+        // Built-in live activities (Samsung Now Bar / ongoing chip) duplicate the island,
+        // and the call chip has no Settings toggle on One UI 8, so offer ADB commands.
+        // icon_blacklist=ongoing_activity hides the status-bar chip (community-verified on
+        // One UI 7/8); the per-app key_now_bar_* keys mirror the Now Bar settings toggles.
+        val nowBarApps = listOf(
+            "com_samsung_android_incallui", "com_samsung_android_dialer", "com_whatsapp",
+            "com_samsung_android_app_clock", "servicebox_music",
+        )
+        fun nowBarKeys(value: String?) = nowBarApps.flatMap { app ->
+            listOf("secure", "system").map { ns ->
+                if (value == null) "adb shell settings delete $ns key_now_bar_$app"
+                else "adb shell settings put $ns key_now_bar_$app $value"
+            }
+        }
+        fun copyAdb(label: String, commands: List<String>, toastMsg: String) =
+            hig.action(label) {
+                a.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+                    android.content.ClipData.newPlainText("adb", commands.joinToString("; ")))
+                toast(toastMsg)
+            }
+        val nb = hig.section(column, "Turn off built-in live activities (Samsung Now Bar)",
+            "The green call chip and other Now Bar chips in the status bar duplicate the island, and the call chip has no toggle in Settings. These ADB commands turn the built-in ones off, including Samsung edge lighting, whose brief pop-up can keep appearing even after heads-up banners are disabled. Note: icon_blacklist replaces your current hidden-icon list — run the check command first and append ongoing_activity to your list if you already have one. A restart (or force-stopping System UI) may be needed before the chip disappears, and the media player may vanish from the notification shade (it stays in quick settings).")
+        nb.add(copyAdb("Copy ADB command: check current icon_blacklist",
+            listOf("adb shell settings get secure icon_blacklist"),
+            "Copied. If it prints a list (not none/null), append ,ongoing_activity to that list instead of replacing it."))
+        nb.add(copyAdb("Copy ADB command: turn off ALL built-in live activities + pop-ups",
+            listOf(
+                "adb shell settings put global heads_up_notifications_enabled 0",
+                "adb shell settings put system edge_lighting 0",
+                "adb shell settings put secure icon_blacklist ongoing_activity",
+                "adb shell settings put secure now_bar_aod_enabled 0",
+                "adb shell settings put system now_bar_aod_enabled 0",
+                "adb shell settings put secure enable_notification_nowbar_test 0",
+            ) + nowBarKeys("0"),
+            "Copied one combined command. Run it from a computer with USB debugging on, then restart the phone."))
+        nb.add(copyAdb("Copy ADB command: restore built-in live activities + pop-ups",
+            listOf(
+                "adb shell settings put global heads_up_notifications_enabled 1",
+                "adb shell settings put system edge_lighting 1",
+                "adb shell settings delete secure icon_blacklist",
+                "adb shell settings put secure now_bar_aod_enabled 1",
+                "adb shell settings put system now_bar_aod_enabled 1",
+            ) + nowBarKeys(null),
+            "Copied. Run it from a computer with USB debugging on, then restart the phone."))
+        nb.add(copyAdb("Copy ADB command: turn off call chip only (experimental)",
+            listOf("com_samsung_android_incallui", "com_samsung_android_dialer", "com_whatsapp").flatMap { app ->
+                listOf("secure", "system").map { ns -> "adb shell settings put $ns key_now_bar_$app 0" }
+            },
+            "Copied (experimental: Samsung does not document this key; if the chip stays, use the all-off command above)."))
+        nb.add(copyAdb("Copy ADB command: restore call chip (experimental)",
+            listOf("com_samsung_android_incallui", "com_samsung_android_dialer", "com_whatsapp").flatMap { app ->
+                listOf("secure", "system").map { ns -> "adb shell settings delete $ns key_now_bar_$app" }
+            },
+            "Copied. Run it from a computer with USB debugging on."))
         val adv = hig.section(column, "Advanced",
             "For the apps you pick, the island takes the notification out of the shade, so it lives only in the island and the Inbox. Replies and Open still work. Calls and ongoing notifications are never moved.")
         adv.add(hig.action("Move notifications into the island…") { moveAppsDialog() })

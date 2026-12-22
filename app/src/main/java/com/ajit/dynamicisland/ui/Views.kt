@@ -1,6 +1,5 @@
 package com.ajit.dynamicisland.ui
 
-import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -11,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.view.Choreographer
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.animation.LinearInterpolator
@@ -42,10 +42,106 @@ fun View.clipRound(radius: Float) {
     clipToOutline = true
 }
 
-/** Damped spring curve – gives the island its "liquid" overshoot. */
-class SpringInterpolator(private val damping: Float = 6.5f, private val frequency: Float = 9f) : TimeInterpolator {
-    override fun getInterpolation(t: Float): Float =
-        (1 - exp(-damping * t) * cos(frequency * t)).toFloat()
+/**
+ * Real spring physics, Apple-style: a mass-stiffness-damping system integrated
+ * per frame until it settles, instead of a curve stretched over a fixed duration.
+ *
+ * Parameterised like SwiftUI/UIKit springs: [response] is roughly how long the
+ * spring takes to reach its target (seconds), [dampingRatio] 1.0 = critically
+ * damped (no overshoot), ~0.8 = the slight organic overshoot Dynamic Island has.
+ * With mass = 1: stiffness k = (2π/response)², damping c = 2·ζ·√k.
+ *
+ * Interruptible: [animateTo] only changes the target (and spring constants);
+ * current position AND velocity carry over, so expand→collapse mid-flight
+ * reverses smoothly instead of restarting from zero. All channels share one
+ * spring so width/height/radius morph together. No per-frame allocation:
+ * state lives in preallocated arrays, frames come from Choreographer.
+ */
+class SpringMotion(channels: Int, private val onUpdate: (FloatArray) -> Unit) {
+    val values = FloatArray(channels)
+    private val velocities = FloatArray(channels)
+    private val targets = FloatArray(channels)
+    private var stiffness = 0f
+    private var damping = 0f
+    private var lastFrameNs = 0L
+    private var onEnd: (() -> Unit)? = null
+    var running = false
+        private set
+
+    private val frame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNs: Long) {
+            if (!running) return
+            val dt = if (lastFrameNs == 0L) 1f / 60f
+                else ((frameTimeNs - lastFrameNs) / 1e9f).coerceIn(0.001f, 0.05f)
+            lastFrameNs = frameTimeNs
+            // Semi-implicit Euler in fixed substeps: stable even if a frame hitches.
+            val steps = (dt / SUBSTEP).toInt().coerceIn(1, 16)
+            val h = dt / steps
+            repeat(steps) {
+                for (i in values.indices) {
+                    val accel = -stiffness * (values[i] - targets[i]) - damping * velocities[i]
+                    velocities[i] += accel * h
+                    values[i] += velocities[i] * h
+                }
+            }
+            var settled = true
+            for (i in values.indices) {
+                if (abs(values[i] - targets[i]) > SETTLE_POS || abs(velocities[i]) > SETTLE_VEL) {
+                    settled = false; break
+                }
+            }
+            if (settled) {
+                targets.copyInto(values)
+                velocities.fill(0f)
+                running = false
+                onUpdate(values)
+                val end = onEnd; onEnd = null
+                end?.invoke()
+            } else {
+                onUpdate(values)
+                if (running) Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+    }
+
+    /** Jump straight to [vals] with no velocity (initial state / hard reset). */
+    fun snap(vararg vals: Float) {
+        cancel()
+        vals.copyInto(values); vals.copyInto(targets)
+        velocities.fill(0f)
+    }
+
+    /**
+     * Spring toward [newTargets]. If already running this just retargets:
+     * position and velocity are preserved. [speed] scales the response
+     * (2 = twice as fast), matching the animation-speed setting.
+     */
+    fun animateTo(newTargets: FloatArray, response: Float, dampingRatio: Float, speed: Float = 1f, onEnd: (() -> Unit)? = null) {
+        newTargets.copyInto(targets)
+        val omega = (2.0 * PI / (response / speed.coerceIn(0.25f, 4f))).toFloat()
+        stiffness = omega * omega
+        damping = 2f * dampingRatio * omega
+        this.onEnd = onEnd
+        if (!running) {
+            running = true
+            lastFrameNs = 0L
+            Choreographer.getInstance().postFrameCallback(frame)
+        }
+    }
+
+    /** Stop where we are. Velocity is kept unless [zeroVelocity], so a later animateTo can still pick it up. */
+    fun cancel(zeroVelocity: Boolean = false) {
+        if (running) Choreographer.getInstance().removeFrameCallback(frame)
+        running = false
+        onEnd = null
+        if (zeroVelocity) velocities.fill(0f)
+    }
+
+    private companion object {
+        const val SUBSTEP = 1f / 240f
+        const val SETTLE_POS = 0.4f   // px (or radius px): below this it looks still
+        const val SETTLE_VEL = 10f    // px/s
+    }
 }
 
 fun letterAvatar(name: CharSequence?, color: Int, size: Int): Bitmap {

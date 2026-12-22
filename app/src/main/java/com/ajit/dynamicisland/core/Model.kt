@@ -43,6 +43,8 @@ data class IslandActivity(
     val packageName: String,
     val title: CharSequence,
     val text: CharSequence? = null,
+    /** Several message lines (MessagingStyle / inbox), oldest first; expanded card only. */
+    val lines: List<CharSequence> = emptyList(),
     val icon: Drawable? = null,
     val image: Bitmap? = null,
     val accent: Int = Colors.BLUE,

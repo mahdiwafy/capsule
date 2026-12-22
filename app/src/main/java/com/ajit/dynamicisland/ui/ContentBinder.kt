@@ -69,6 +69,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun bindCompact(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int) {
         left.removeAllViews(); right.removeAllViews()
         val hidden = host.hideContent(a)
+        if (a.kind == Kind.CALL && a.incoming) { bindCompactCall(a, left, right, size, hidden); return }
         left.addView(leading(a, size), FrameLayout.LayoutParams(size, size, Gravity.START or Gravity.CENTER_VERTICAL))
 
         val trailing: View = when {
@@ -94,6 +95,57 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             }
         }
         trailing.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+
+    /**
+     * Compact ringing call: avatar + caller name on the left of the camera gap and
+     * ONE green answer pill on the right, labelled like the expanded button
+     * (a bare checkmark was not clear enough; two buttons felt cramped).
+     * Declining is swipe up on the compact call (overlay gesture).
+     * Tapping the body expands, where the
+     * full answer + decline buttons live.
+     */
+    private fun bindCompactCall(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int, hidden: Boolean) {
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(leading(a, size), LinearLayout.LayoutParams(size, size))
+        val name = if (hidden) (a.appLabel ?: "Call") else a.title
+        row.addView(label(name, pal.fg, 13f, bold = true),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        left.addView(row, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL))
+
+        val answer = a.actions.firstOrNull { it.style == ActionStyle.POSITIVE }
+        val btns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        if (answer != null) {
+            // Green pill with the action's own label ("Jawab"/"Answer"), like the
+            // expanded button. Never truncated: the caller name ellipsizes instead.
+            val b = TextView(ctx).apply {
+                text = answer.title?.toString()?.takeIf { it.isNotBlank() } ?: "Answer"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setSingleLine(true)
+                ellipsize = null
+                // Width follows the label plus comfortable padding; a large
+                // fixed minimum forced the text itself to clip ("Answe").
+                minWidth = dp(88)
+                setPadding(dp(20), 0, dp(20), 0)
+                background = rounded(Colors.GREEN, 999f)
+                foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
+                contentDescription = text
+                setOnClickListener { host.perform(a, answer) }
+            }
+            btns.addView(b, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, size))
+        }
+        if (answer == null) {
+            btns.addView(label("Call", a.accent, 13f, bold = true))
+        }
+        right.addView(btns, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
     }
 
     private fun trailingParams() = FrameLayout.LayoutParams(
@@ -142,7 +194,17 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val title = if (hidden) (a.appLabel ?: "New message") else a.title
         val body = if (hidden) "Unlock to view" else a.text
         texts.addView(label(title, pal.fg, 16f, bold = true))
-        if (!body.isNullOrBlank()) {
+        if (!hidden && a.lines.size > 1) {
+            // Chat thread: last few messages stacked, newest brightest.
+            a.lines.forEachIndexed { i, line ->
+                val newest = i == a.lines.lastIndex
+                texts.addView(
+                    label(line, if (newest) pal.fg else pal.fg2, 14f, maxLines = 2),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                        .apply { if (i > 0) topMargin = dp(3) },
+                )
+            }
+        } else if (!body.isNullOrBlank()) {
             texts.addView(label(body, pal.fg2, 14f, maxLines = when (a.kind) { Kind.MESSAGE, Kind.GENERIC, Kind.NOTE -> 8; else -> 3 }))
         }
         header.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })

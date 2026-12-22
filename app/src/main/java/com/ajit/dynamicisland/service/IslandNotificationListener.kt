@@ -36,7 +36,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     a.id.startsWith("n:") && a.id !in live && a.id.removePrefix("n:") !in movedKeys && a.expiresAt == 0L
                 }
             } catch (_: Exception) {}
-            handler.postDelayed(this, 15_000)
+            handler.postDelayed(this, 5_000)
         }
     }
 
@@ -44,13 +44,15 @@ class IslandNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         connected = true
         handler.removeCallbacks(reconcile)
-        handler.postDelayed(reconcile, 15_000)
+        handler.postDelayed(reconcile, 5_000)
         media = MediaTracker(this, ComponentName(this, IslandNotificationListener::class.java), prefs).also { it.start() }
         // Pick up things already running (a timer, a download, navigation) but don't re-announce old messages.
         try {
             activeNotifications?.forEach { sbn ->
                 NotificationParser.parse(this, sbn, prefs)?.let {
-                    if (it.kind != Kind.MESSAGE && it.kind != Kind.GENERIC) IslandRepository.upsert(it.copy(peek = false))
+                    // A ringing call picked up on rebind must still pop; everything else stays quiet.
+                    if (it.kind != Kind.MESSAGE && it.kind != Kind.GENERIC)
+                        IslandRepository.upsert(if (it.kind == Kind.CALL && it.incoming) it else it.copy(peek = false))
                 }
             }
         } catch (_: Exception) {}
@@ -77,7 +79,19 @@ class IslandNotificationListener : NotificationListenerService() {
         }
         com.ajit.dynamicisland.core.IslandDebug.lastNotification =
             "${sbn.packageName} cat=${sbn.notification?.category} → ${a?.kind ?: "ignored"}" 
-        if (a != null) IslandRepository.upsert(a) else if (sbn.key !in movedKeys) IslandRepository.remove("n:" + sbn.key)
+        if (a != null) {
+            // One call per app: if the app re-posts the call under a new key (ringing -> ongoing),
+            // drop the orphaned copy so a finished call cannot linger in the island.
+            if (a.kind == com.ajit.dynamicisland.core.Kind.CALL)
+                IslandRepository.removeWhere { it.kind == com.ajit.dynamicisland.core.Kind.CALL && it.packageName == a.packageName && it.id != a.id }
+            IslandRepository.upsert(a)
+        } else if (sbn.key !in movedKeys) {
+            IslandRepository.remove("n:" + sbn.key)
+            // A call notification that no longer parses as a call means the call is over.
+            val n0 = sbn.notification
+            if (n0?.category == android.app.Notification.CATEGORY_CALL || n0?.fullScreenIntent != null)
+                IslandRepository.removeWhere { it.kind == com.ajit.dynamicisland.core.Kind.CALL && it.packageName == sbn.packageName }
+        }
 
         // Keep it in the Inbox until the user clears it.
         try { InboxStore.capture(this, sbn, prefs) } catch (_: Exception) {}
@@ -98,6 +112,11 @@ class IslandNotificationListener : NotificationListenerService() {
         // We removed it ourselves ("move to island"): keep showing it until it expires.
         if (movedKeys.remove(sbn.key)) return
         IslandRepository.remove("n:" + sbn.key)
+        // Key mismatch guard: removing a call notification clears that app's call activity
+        // even if it was stored under a different key than the one being removed.
+        val n0 = sbn.notification
+        if (n0?.category == android.app.Notification.CATEGORY_CALL || n0?.fullScreenIntent != null)
+            IslandRepository.removeWhere { it.kind == com.ajit.dynamicisland.core.Kind.CALL && it.packageName == sbn.packageName }
         InboxStore.liveIntents.remove(sbn.key)
     }
 

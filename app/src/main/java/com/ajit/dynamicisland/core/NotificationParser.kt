@@ -58,14 +58,20 @@ object NotificationParser {
         val pkg = sbn.packageName
         if (pkg == ctx.packageName || pkg == "android" || pkg == "com.android.systemui") return null
         if (prefs.isBlocked(pkg)) return null
-        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
+        val ex: Bundle = n.extras ?: Bundle()
+        val cat = n.category
+        val callType = ex.getInt("android.callType", 0) // Notification.CallStyle (1 incoming, 2 ongoing, 3 screening)
+        // Calls must never be filtered out by the generic rules below: WhatsApp/Discord call
+        // notifications can be group summaries and/or carry a media session, and with heads-up
+        // banners disabled the island is the only incoming-call pop-up left.
+        val looksLikeCall = cat == Notification.CATEGORY_CALL || callType != 0 || n.fullScreenIntent != null
+        if (!looksLikeCall && (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
         // A connected module shows its own card (REC timer, progress…); its ongoing notification would
         // show the same thing a second time, now visible with the "+1" circle (2.1).
-        if ((n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE)) != 0 &&
+        if (!looksLikeCall && (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE)) != 0 &&
             com.ajit.dynamicisland.core.modules.ModuleRegistry.modules.value.any { it.pkg == pkg && it.connected }) return null
-        val ex: Bundle = n.extras ?: Bundle()
         // Music is handled through MediaSessions (richer + controllable).
-        if (ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null
+        if (!looksLikeCall && ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null
 
         val ongoing = (n.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
             (n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
@@ -77,21 +83,27 @@ object NotificationParser {
         val icon = appIcon(ctx, pkg) ?: try { n.smallIcon?.loadDrawable(ctx) } catch (e: Exception) { null }
         val large = largeIcon(ctx, n)
         val accent = if (n.color != Notification.COLOR_DEFAULT && n.color != 0) n.color or 0xFF000000.toInt() else Colors.BLUE
-        val callType = ex.getInt("android.callType", 0) // Notification.CallStyle (1 incoming, 2 ongoing, 3 screening)
         val pMax = ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val p = ex.getInt(Notification.EXTRA_PROGRESS, 0)
         val indeterminate = ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
         val chrono = ex.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
         val countDown = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
-        val cat = n.category
         val actions = n.actions?.map { toAction(ctx, it) } ?: emptyList()
         val id = "n:" + sbn.key
         val now = System.currentTimeMillis()
 
         // ---- Calls -------------------------------------------------------------------------
-        if (cat == Notification.CATEGORY_CALL || callType != 0) {
+        if (looksLikeCall) {
             if (!prefs.fCalls) return null
-            val incoming = callType == 1 || (callType == 0 && actions.any { it.style == ActionStyle.POSITIVE })
+            // WhatsApp often posts a plain category-call notification without CallStyle extras,
+            // and its Answer action is localised ("Jawab"), so detect ringing several ways:
+            // CallStyle type, a full-screen intent, an answer-like action, or ringing wording.
+            val ringingText = "${title ?: ""} ${text ?: ""}".lowercase()
+            val incoming = callType == 1 || (callType != 2 && (
+                n.fullScreenIntent != null ||
+                actions.any { it.style == ActionStyle.POSITIVE } ||
+                listOf("incoming", "panggilan masuk", "memanggil", "is calling", "calling you")
+                    .any { it in ringingText }))
             val callActions = callActions(ex, actions)
             val caller = personName(ex) ?: title ?: label
             return IslandActivity(
@@ -196,37 +208,65 @@ object NotificationParser {
             var t: CharSequence? = title
             var body: CharSequence? = text
             var avatar: Bitmap? = large
+            var lines: List<CharSequence> = emptyList()
             val last = style?.messages?.lastOrNull()
             if (style != null && last != null) {
                 val sender = last.person?.name
                 body = last.text
                 t = style.conversationTitle ?: sender ?: title
                 if (style.isGroupConversation && sender != null) body = "$sender: ${last.text}"
+                // Keep the last few chat messages so the expanded card shows the thread,
+                // not just the newest line (WhatsApp stacks them in MessagingStyle).
+                lines = style.messages.takeLast(5).mapNotNull { m ->
+                    val txt = m.text?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val who = m.person?.name
+                    if (style.isGroupConversation && who != null) "$who: $txt" else txt
+                }
                 try {
                     last.person?.icon?.loadDrawable(ctx)?.let { avatar = it.toBitmap(128, 128) }
                 } catch (_: Exception) {
                 }
             }
+            if (lines.size < 2) {
+                // InboxStyle / EXTRA_TEXT_LINES fallback (some apps stack lines there instead).
+                val arr = try { ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) } catch (_: Exception) { null }
+                val fromLines = arr?.filter { !it.isNullOrBlank() }?.takeLast(5) ?: emptyList()
+                if (fromLines.size > 1) lines = fromLines
+            }
             if (t == null && body == null) return null
+            // A follow-up message in the same chat updates the SAME notification.
+            // Its visible title/text can look unchanged to us (WhatsApp keeps a
+            // summary text, repeats short replies like "ok", or caps the stacked
+            // lines), so identity must also carry the newest message's timestamp
+            // and the message count: a genuinely new message changes those, an
+            // identical system re-post does not.
+            val msgStamp = last?.timestamp?.takeIf { it > 0 } ?: n.`when`
+            val msgCount = style?.messages?.size ?: 0
+            val msgNumber = n.number
+            val msgSub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
             val peekMs = prefs.peekSeconds * 1000L
             return IslandActivity(
                 id = id, kind = Kind.MESSAGE, packageName = pkg, title = t ?: label, text = body,
+                lines = if (lines.size > 1) lines else emptyList(),
                 icon = icon, image = avatar, accent = accent, compactText = t ?: label,
                 contentIntent = n.contentIntent, actions = actions.take(3), appLabel = label,
                 peek = true, peekMs = peekMs, expiresAt = now + peekMs + 6000,
-                contentHash = Objects.hash(t?.toString(), body?.toString()),
+                contentHash = Objects.hash(t?.toString(), body?.toString(), lines.joinToString("\n"), msgCount, msgStamp, msgNumber, msgSub),
             )
         }
 
         // ---- Everything else (opt-in) ----------------------------------------------------------
         if (prefs.fAll && !ongoing && (title != null || text != null)) {
             val peekMs = prefs.peekSeconds * 1000L
+            val genLines = (try { ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) } catch (_: Exception) { null })
+                ?.filter { !it.isNullOrBlank() }?.takeLast(5) ?: emptyList()
             return IslandActivity(
                 id = id, kind = Kind.GENERIC, packageName = pkg, title = title ?: label, text = text,
+                lines = if (genLines.size > 1) genLines else emptyList(),
                 icon = icon, image = large, accent = accent, compactText = label,
                 contentIntent = n.contentIntent, actions = actions.take(3), appLabel = label,
                 peek = true, peekMs = peekMs, expiresAt = now + peekMs + 3000,
-                contentHash = Objects.hash(title?.toString(), text?.toString()),
+                contentHash = Objects.hash(title?.toString(), text?.toString(), genLines.joinToString("\n")),
             )
         }
         return null
@@ -248,8 +288,8 @@ object NotificationParser {
     private fun styleFor(title: String): ActionStyle {
         val t = title.lowercase()
         return when {
-            listOf("answer", "accept", "pick up").any { it in t } -> ActionStyle.POSITIVE
-            listOf("decline", "reject", "hang up", "end", "dismiss").any { it in t } -> ActionStyle.NEGATIVE
+            listOf("answer", "accept", "pick up", "jawab", "terima", "angkat").any { it in t } -> ActionStyle.POSITIVE
+            listOf("decline", "reject", "hang up", "end", "dismiss", "tolak", "akhiri", "tutup", "putuskan").any { it in t } -> ActionStyle.NEGATIVE
             else -> ActionStyle.NORMAL
         }
     }
