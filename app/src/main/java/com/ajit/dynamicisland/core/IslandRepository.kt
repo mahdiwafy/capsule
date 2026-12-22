@@ -44,7 +44,9 @@ object IslandRepository {
         // sitting there (same caller, same hash) or one peeked moments ago: with heads-up off
         // this is the only ringing UI, so de-duplication must not swallow it.
         val forceCallPeek = a.kind == Kind.CALL && a.incoming && !wasIncoming
-        if (a.peek && (forceCallPeek || (changed && !recentlyPeeked(a)))) _peeks.tryEmit(a.id)
+        // A dismissed identity never peeks again; a new identity (new message in
+        // the same chat -> new hash) clears the dismissal and peeks normally.
+        if (a.peek && !isDismissed(a) && (forceCallPeek || (changed && !recentlyPeeked(a)))) _peeks.tryEmit(a.id)
         if (a.expiresAt > 0) {
             val delay = (a.expiresAt - System.currentTimeMillis()).coerceAtLeast(0) + 30
             handler.postDelayed({ expire(a.id) }, delay)
@@ -52,6 +54,30 @@ object IslandRepository {
     }
 
     private val peekedAt = HashMap<String, Long>()
+
+    /**
+     * Dismissals live here, not in the overlay, and outlive the activity itself:
+     * a notification the user swiped away must not resurrect when the app
+     * re-posts it after the island copy expired. Keyed by id, valued by the
+     * dismissed content hash + time; a different hash is a new message.
+     */
+    private val dismissedAt = HashMap<String, Pair<Int, Long>>()
+
+    @Synchronized fun dismiss(id: String, contentHash: Int) {
+        pruneDismissed(); dismissedAt[id] = contentHash to System.currentTimeMillis()
+    }
+    @Synchronized fun clearDismissals() = dismissedAt.clear()
+    @Synchronized fun hasDismissals(): Boolean { pruneDismissed(); return dismissedAt.isNotEmpty() }
+    @Synchronized fun isDismissed(a: IslandActivity): Boolean {
+        pruneDismissed()
+        val d = dismissedAt[a.id] ?: return false
+        if (d.first == a.contentHash) return true
+        dismissedAt.remove(a.id); return false
+    }
+    private fun pruneDismissed() {
+        val now = System.currentTimeMillis()
+        dismissedAt.entries.removeAll { now - it.value.second > PeekDedupe.WINDOW_MS }
+    }
 
     /**
      * Activities the user is currently touching or has opened in the island.
@@ -84,7 +110,10 @@ object IslandRepository {
         val now = System.currentTimeMillis()
         peekedAt.entries.removeAll { now - it.value > PeekDedupe.WINDOW_MS }
         val dup = peekedAt.containsKey(sig)
-        peekedAt[sig] = now
+        // Do not refresh the timestamp on a duplicate: an app re-posting the
+        // same old notification must not keep extending its own suppression
+        // window, and must never re-peek within the window either.
+        if (!dup) peekedAt[sig] = now
         return dup
     }
 
@@ -109,7 +138,10 @@ object IslandRepository {
 
 /** Pure helper (unit-tested). */
 object PeekDedupe {
-    const val WINDOW_MS = 10_000L
+    // Long enough that an old notification re-posted by its app (update,
+    // read-receipt refresh, shade reshuffle) does not peek a second time.
+    // A genuinely new message has a new content hash, so it is unaffected.
+    const val WINDOW_MS = 6 * 60 * 60 * 1000L
     fun signature(pkg: String, title: CharSequence?, text: CharSequence?, contentHash: Int = 0): String =
         pkg + "|" + title?.toString()?.trim()?.lowercase() + "|" + text?.toString()?.trim()?.lowercase() + "|" + contentHash
 }

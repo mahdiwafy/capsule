@@ -294,7 +294,7 @@ class IslandOverlay(
     private var toolsPage = 0
     @Volatile private var inboxCache: List<InboxEntry> = emptyList()
     @Volatile private var inboxUnread = 0
-    private val dismissed = HashMap<String, Int>()
+    private val suppressedPeekIds = mutableSetOf<String>()
     private var foregroundPkg: String? = null
     private var statusBarHidden = false
     private var seenStatusBar = false
@@ -495,6 +495,13 @@ class IslandOverlay(
         foregroundPkg = pkg
         IslandDebug.foreground = pkg ?: "-"
         refresh()
+        // A peek that arrived while its app was foreground was consumed by
+        // suppression; leaving the app must surface it immediately, once.
+        val ready = suppressedPeekIds.filter { id ->
+            IslandRepository.get(id)?.let { it.packageName != pkg && isVisible(it) } == true
+        }
+        suppressedPeekIds.removeAll(ready.toSet())
+        ready.forEach { onPeek(it) }
     }
 
     /** Fresh environment check at notification time: a stale foreground package
@@ -589,8 +596,7 @@ class IslandOverlay(
         if (!prefs.kindEnabled(a.kind)) return false
         // A ringing call always shows, even if an earlier call from the same person was
         // dismissed (same id + hash would otherwise suppress it forever).
-        if (a.kind == Kind.CALL && a.incoming) dismissed.remove(a.id)
-        dismissed[a.id]?.let { if (it == a.contentHash) return false else dismissed.remove(a.id) }
+        if (IslandRepository.isDismissed(a) && !(a.kind == Kind.CALL && a.incoming)) return false
         if (foregroundSuppressionApplies(a)) return false
         return true
     }
@@ -635,17 +641,16 @@ class IslandOverlay(
         if (input != null && !force) return // don't rebuild while the user is typing
         // Forget dismissals for activities that are gone, so the next one with the same
         // id/hash (e.g. the next call from the same person) is not born dismissed.
-        dismissed.keys.retainAll(IslandRepository.activities.value.keys)
         val visible = IslandRepository.activities.value.values
             .filter { isVisible(it) }
             .sortedWith(compareByDescending<IslandActivity> { it.priority }.thenByDescending { it.updatedAt }.thenBy { it.id })
         // A new call takes the island back from whatever the user switched to.
-        preferredId = com.ajit.dynamicisland.core.IslandStack.keepPreferred(preferredId, visible, previousIds, { it.id }, { it.kind == Kind.CALL })
+        preferredId = com.ajit.dynamicisland.core.IslandStack.keepPreferred(preferredId, visible, previousIds, { it.id }, { it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) })
         // The user's ongoing choice survives periodic updates from the others (a recorder
         // re-posting every second must not steal the camera pill back); only a brand-new
         // call takes it over, same rule as the main island.
         val ongoingVisible = visible.filter { !isNotification(it) }
-        sidePreferredId = com.ajit.dynamicisland.core.IslandStack.keepPreferred(sidePreferredId, ongoingVisible, previousIds, { it.id }, { it.kind == Kind.CALL })
+        sidePreferredId = com.ajit.dynamicisland.core.IslandStack.keepPreferred(sidePreferredId, ongoingVisible, previousIds, { it.id }, { it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) })
         previousIds = visible.mapTo(HashSet()) { it.id }
         // A call is priority number one. While one is ringing or active, ordinary
         // notifications must not take over peek/expanded/compact (a WhatsApp group
@@ -921,7 +926,7 @@ class IslandOverlay(
                 abs(dx) > dp(36) && abs(dx) > abs(dy) -> {
                     sideSwipeFired = true
                     val inward = if (geo.camSideLeft) dx > 0 else dx < 0
-                    if (inward) expand(a.id) else if (a.kind != Kind.CALL) { dismissed[a.id] = a.contentHash; haptic(); refresh() }
+                    if (inward) expand(a.id) else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(); refresh() }
                 }
             }
             return true
@@ -945,7 +950,7 @@ class IslandOverlay(
             // Swipe inwards from the camera edge expands; outwards dismisses.
             val inward = if (geo.camSideLeft) velocityX > 600 else velocityX < -600
             if (inward) expand(a.id)
-            else if (a.kind != Kind.CALL) { dismissed[a.id] = a.contentHash; haptic(); refresh() }
+            else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(); refresh() }
             return true
         }
     }
@@ -983,6 +988,12 @@ class IslandOverlay(
         val g = geo
         val privacy = prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value)
         privacyDot.background = circle(if (IslandRepository.cameraInUse.value) 0xFF30D158.toInt() else 0xFFFF9F0A.toInt())
+        // The privacy dot never disappears: compact/idle it sits at the pill end,
+        // expanded it moves to the top-end corner of the card.
+        privacyDot.layoutParams = if (target == Mode.EXPANDED)
+            FrameLayout.LayoutParams(dp(8), dp(8), Gravity.END or Gravity.TOP).apply { marginEnd = dp(14); topMargin = dp(12) }
+        else
+            FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) }
 
         if (target == Mode.HIDDEN) {
             setBubbles(null, null)
@@ -1080,7 +1091,7 @@ class IslandOverlay(
             }
             Mode.EXPANDED -> {
                 compactRow.isVisible = false
-                privacyDot.isVisible = false
+                privacyDot.isVisible = privacy
                 // Landscape poni keeps its queue circles while expanded; portrait
                 // expanded is nearly full-width, so no room for circles there.
                 setBubbles(if (g.landscape) queueNext else null, if (g.landscape) queuePrev else null)
@@ -1583,7 +1594,7 @@ class IslandOverlay(
 
     /** Hide a notification island now (shade notification untouched, like portrait dismiss). */
     private fun dismissIsland(a: IslandActivity) {
-        dismissed[a.id] = a.contentHash
+        IslandRepository.dismiss(a.id, a.contentHash)
         if (expandedId == a.id) expandedId = null
         if (userExpandedNotificationId == a.id) userExpandedNotificationId = null
         if (touchHeldNotificationId == a.id) touchHeldNotificationId = null
@@ -1657,7 +1668,7 @@ class IslandOverlay(
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             when (mode) {
-                Mode.IDLE -> if (dismissed.isNotEmpty()) { dismissed.clear(); haptic(); refresh() } else bounce()
+                Mode.IDLE -> if (IslandRepository.hasDismissals()) { IslandRepository.clearDismissals(); haptic(); refresh() } else bounce()
                 Mode.COMPACT -> primary?.let {
                     // "Preview first": show the full content in the island; tap again (or Open) to go to the app.
                     // The landscape poni always expands on tap, so a shrunk notification can be reopened.
@@ -1932,7 +1943,12 @@ class IslandOverlay(
         val a = IslandRepository.get(id) ?: return
         // Ringing calls pop even when preview peeks are turned off.
         if (!prefs.peek && !(a.kind == Kind.CALL && a.incoming)) return
-        if (!isVisible(a) || hiddenByEnvironment() && a.kind != Kind.CALL) return
+        if (!isVisible(a)) {
+            // Remember foreground-suppressed peeks so leaving the app replays them.
+            if (foregroundSuppressionApplies(a)) suppressedPeekIds += id
+            return
+        }
+        if (hiddenByEnvironment() && a.kind != Kind.CALL) return
         // Never let a notification (or any other activity) peek over a call:
         // it stays queued and can surface once the call is answered/ended.
         if (a.kind != Kind.CALL &&

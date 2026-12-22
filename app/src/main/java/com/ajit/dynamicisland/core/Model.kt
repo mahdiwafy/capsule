@@ -18,10 +18,12 @@ enum class Kind(val basePriority: Int) {
     MEDIA(60),        // now playing (any app with a MediaSession)
     LIVE(55),         // live scores & Android 16 "Live Updates" (promoted ongoing notifications)
     PROGRESS(50),     // downloads, uploads, food delivery, cab ETA (progress notifications)
-    MESSAGE(45),      // incoming chat/SMS/email previews
+    MESSAGE(85),      // incoming chat/SMS/email previews: a fresh peek outranks ongoing activities
+                      // (it expires seconds later, then the ongoing one returns to the front)
     TOOL(25),         // island tools: flashlight
     NOTE(20),         // a note the user pinned to the island
     GENERIC(10),      // any other notification (opt-in)
+    PERSISTENT(5),    // always-on system status (hotspot/tethering, VPN): lowest, yields to everything
 }
 
 enum class ActionStyle { NORMAL, POSITIVE, NEGATIVE }

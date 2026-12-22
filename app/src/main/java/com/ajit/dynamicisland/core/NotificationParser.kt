@@ -150,6 +150,21 @@ object NotificationParser {
             )
         }
 
+        // ---- Persistent system status (hotspot/tethering, VPN) --------------------------------
+        // These sit in the shade for as long as the feature is on. They are the lowest
+        // priority in the island: any message peek or active ongoing activity takes the
+        // main pill and this drops to the queue circle, then returns when that finishes.
+        val persistentHint = "${n.channelId ?: ""} $pkg ${title ?: ""}".lowercase()
+        if (ongoing && listOf("tethering", "hotspot", "vpn").any { it in persistentHint }) {
+            return IslandActivity(
+                id = id, kind = Kind.PERSISTENT, packageName = pkg, title = title ?: label, text = text,
+                icon = icon, image = large, accent = accent, compactText = title ?: label,
+                contentIntent = n.contentIntent, actions = actions.take(2), appLabel = label,
+                expiresAt = 0L,
+                contentHash = Objects.hash(title?.toString(), text?.toString()),
+            )
+        }
+
         // ---- Live scores & Android 16 Live Updates ---------------------------------------------
         val promoted = ex.getBoolean("android.requestPromotedOngoing", false)
         // Gojek/GoFood (and apps like it) post their order/driver live activity on a
@@ -257,12 +272,15 @@ object NotificationParser {
             val msgNumber = n.number
             val msgSub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
             val peekMs = prefs.peekSeconds * 1000L
+            // An old notification being re-posted/updated by its app is not a
+            // new message: only peek when the message itself is recent.
+            val fresh = msgStamp <= 0 || now - msgStamp < 5 * 60_000L || now - sbn.postTime < 60_000L
             return IslandActivity(
                 id = id, kind = Kind.MESSAGE, packageName = pkg, title = t ?: label, text = body,
                 lines = if (lines.size > 1) lines else emptyList(),
                 icon = icon, image = avatar, accent = accent, compactText = t ?: label,
                 contentIntent = n.contentIntent, actions = actions.take(3), appLabel = label,
-                peek = true, peekMs = peekMs, expiresAt = now + peekMs + 6000,
+                peek = fresh, peekMs = peekMs, expiresAt = now + peekMs + 6000,
                 contentHash = Objects.hash(t?.toString(), body?.toString(), lines.joinToString("\n"), msgCount, msgStamp, msgNumber, msgSub),
             )
         }

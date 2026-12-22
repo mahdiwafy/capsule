@@ -131,6 +131,7 @@ class Prefs(context: Context) {
         Kind.NOTE -> true
         Kind.GENERIC -> fAll
         Kind.LIVE -> fLive
+        Kind.PERSISTENT -> fSystem
     }
 
     companion object {
