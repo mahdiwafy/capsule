@@ -281,6 +281,15 @@ class IslandOverlay(
     private var springTargetH = 0
     private var springStartDist = 1f
     private var fadeView: View? = null
+    // poni25 morph: outgoing + incoming content crossfade on the SAME spring
+    // that drives pill size/radius (progress derived from spring position).
+    private var morphOut: View? = null
+    private var morphFromW = 0; private var morphFromH = 0
+    private var morphToW = 0; private var morphToH = 0
+    private data class Flip(val view: View, val dx: Float, val dy: Float, val sx: Float, val sy: Float)
+    private var flips: List<Flip> = emptyList()
+    private var declineView: View? = null
+    private var sideFromH = 0; private var sideToH = 0
     private var expandedId: String? = null
     private var stickyPeekId: String? = null
     /** Ringing call the user (or the peek timeout) shrank to compact: refresh must not force it back open. */
@@ -328,6 +337,7 @@ class IslandOverlay(
         sideCurH = v[1].roundToInt().coerceAtLeast(1)
         sideBg.cornerRadius = sideCurW / 2f
         setSideWindow(sideCurW, sideCurH)
+        applySideProgress()
     }
     private var sideSig = ""
     private var sideApplied = ""
@@ -360,8 +370,8 @@ class IslandOverlay(
         compactRow.addView(compactLeft, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         compactRow.addView(compactGap, LinearLayout.LayoutParams(geo.camGap, 1))
         compactRow.addView(compactRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        pill.addView(compactRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        pill.addView(expandedHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        pill.addView(compactRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        pill.addView(expandedHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         privacyDot.background = circle(Color.GREEN)
         pill.addView(privacyDot, FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) })
         root.addView(leftBubble, LinearLayout.LayoutParams(0, geo.compactH))
@@ -443,7 +453,7 @@ class IslandOverlay(
         sideCol.addView(sideTop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         sideCol.addView(sideGap, LinearLayout.LayoutParams(1, geo.camGap))
         sideCol.addView(sideBottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        sidePill.addView(sideCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        sidePill.addView(sideCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sidePill.addView(sideBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(14), Gravity.BOTTOM or Gravity.END))
         sidePill.visibility = View.INVISIBLE
         val sideDetector = GestureDetector(ctx, sideGestures)
@@ -468,7 +478,7 @@ class IslandOverlay(
         userExpandedNotificationId?.let { IslandRepository.release(it) }
         touchHeldNotificationId?.let { IslandRepository.release(it) }
         userExpandedNotificationId = null; touchHeldNotificationId = null
-        animator?.cancel(); sideAnimator?.cancel(); spring.cancel(zeroVelocity = true); sideSpring.cancel(zeroVelocity = true); bubbleSpring.cancel(); leftBubbleSpring.cancel(); sideBubbleSpring.cancel()
+        finishContentFade(); animator?.cancel(); sideAnimator?.cancel(); spring.cancel(zeroVelocity = true); sideSpring.cancel(zeroVelocity = true); bubbleSpring.cancel(); leftBubbleSpring.cancel(); sideBubbleSpring.cancel()
         if (sideBubbleTouchAttached) try { wm.removeView(sideBubbleTouchView) } catch (_: Exception) {}
         if (sideBubbleAttached) try { wm.removeView(sideBubble) } catch (_: Exception) {}
         sideBubbleAttached = false; sideBubbleTouchAttached = false
@@ -810,17 +820,25 @@ class IslandOverlay(
             Kind.TIMER, Kind.NAVIGATION, Kind.LIVE, Kind.CALL -> dp(180)
             else -> dp(160)
         }.coerceAtMost(geo.screenH - dp(16))
+        lockSide(w, h)
         animateSide(w, h)
         stopTicking()
         if (tickers.isNotEmpty()) startTicking()
     }
 
+    private fun lockSide(w: Int, h: Int) {
+        val lp = sideCol.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; sideCol.layoutParams = lp }
+        sideCol.pivotX = w / 2f; sideCol.pivotY = h / 2f
+    }
+
     private fun animateSide(w: Int, h: Int) {
+        sideFromH = if (sideCurH > 0) sideCurH else geo.camD + dp(8); sideToH = h
         if (reducedMotion()) {
             sideSpring.cancel(zeroVelocity = true)
             sideAnimator?.cancel()
             val from = if (sideCurH > 0) sideCurH else geo.camD + dp(8)
-            if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); return }
+            if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f; return }
             sideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = (300 / prefs.animSpeed).roundToInt().toLong()
                 interpolator = android.view.animation.DecelerateInterpolator()
@@ -829,6 +847,7 @@ class IslandOverlay(
                     sideCurH = (from + (h - from) * t).roundToInt().coerceAtLeast(1)
                     sideCurW = w
                     setSideWindow(w, sideCurH)
+                    applySideProgress()
                 }
                 doOnEnd { sideCurH = h; setSideWindow(w, h) }
                 start()
@@ -841,7 +860,7 @@ class IslandOverlay(
             sideCurW = w; sideCurH = geo.camD + dp(8)
             sideSpring.snap(sideCurW.toFloat(), sideCurH.toFloat())
         }
-        if (!sideSpring.running && sideCurW == w && sideCurH == h) { setSideWindow(w, h); return }
+        if (!sideSpring.running && sideCurW == w && sideCurH == h) { setSideWindow(w, h); sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f; return }
         val expanding = h >= sideCurH
         sideSpring.animateTo(
             floatArrayOf(w.toFloat(), h.toFloat()),
@@ -1005,6 +1024,7 @@ class IslandOverlay(
         val key = "$target:${a?.id}:$expandedId:${inputFor}"
         val swap = key != lastKey
         lastKey = key
+        val prevMode = mode
         mode = target
         IslandDebug.mode = "$target ${a?.kind ?: ""} ${a?.title ?: ""}".trim()
         tickers.clear()
@@ -1018,6 +1038,11 @@ class IslandOverlay(
         else
             FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) }
 
+        val outHost: View? = if (!swap || prevMode == target) null else when (prevMode) {
+            Mode.EXPANDED -> expandedHost
+            Mode.COMPACT, Mode.IDLE -> compactRow
+            Mode.HIDDEN -> null
+        }
         if (target == Mode.HIDDEN) {
             setBubbles(null, null)
             setTouchable(false)
@@ -1044,7 +1069,7 @@ class IslandOverlay(
         when (target) {
             Mode.IDLE -> if (prefs.idleStyle == com.ajit.dynamicisland.core.IdleInfo.Style.INFO && !prefs.calibrate) {
                 // Info pill (2.4): one item left and one right of the camera, kept current every second.
-                expandedHost.isVisible = false
+                expandedHost.isVisible = outHost === expandedHost
                 compactRow.isVisible = true
                 privacyDot.isVisible = privacy
                 setBubbles(null, null)
@@ -1055,21 +1080,24 @@ class IslandOverlay(
                 tickers += { bindInfoPill() }
                 applyLook(null)
                 val extra = (g.compactH * 3.4f * prefs.widthScale).roundToInt()
-                animateTo((g.compactW + extra).coerceAtMost(g.screenW - dp(24)), g.compactH, pillRadius(g.compactH))
-                if (swap) fadeIn(compactRow)
+                val tw = (g.compactW + extra).coerceAtMost(g.screenW - dp(24))
+                lockHost(compactRow, tw, g.compactH)
+                animateTo(tw, g.compactH, pillRadius(g.compactH))
+                if (swap) fadeIn(compactRow, outHost)
             } else {
-                compactRow.isVisible = false
-                expandedHost.isVisible = false
+                compactRow.isVisible = outHost === compactRow
+                expandedHost.isVisible = outHost === expandedHost
                 privacyDot.isVisible = privacy
                 setBubbles(null, null)
                 applyLook(null, idle = true)
                 // Grows out of the camera hole only when there's a camera/mic dot to show.
                 if (privacy) animateTo(g.compactH * 2, g.compactH, pillRadius(g.compactH))
                 else animateTo(g.idleW, g.idleH, g.idleH / 2f)
+                if (swap && outHost != null) fadeIn(compactRow, outHost)
             }
             Mode.COMPACT -> {
                 val act = a!!
-                expandedHost.isVisible = false
+                expandedHost.isVisible = outHost === expandedHost
                 compactRow.isVisible = true
                 privacyDot.isVisible = privacy
                 // Symmetric end padding: the Answer pill on the right sits as
@@ -1106,14 +1134,17 @@ class IslandOverlay(
                     val cap = if (act.kind == Kind.CALL && act.incoming) dp(460) else dp(420)
                     val w = ((g.compactW + extra) * 1.18f).roundToInt()
                         .coerceIn(dp(240), minOf(cap, g.screenW - dp(24)))
+                    lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
                 } else {
-                    animateTo((g.compactW + extra).coerceAtMost(g.screenW - dp(24)), g.compactH, pillRadius(g.compactH))
+                    val w = (g.compactW + extra).coerceAtMost(g.screenW - dp(24))
+                    lockHost(compactRow, w, g.compactH)
+                    animateTo(w, g.compactH, pillRadius(g.compactH))
                 }
-                if (swap) fadeIn(compactRow)
+                if (swap) fadeIn(compactRow, outHost)
             }
             Mode.EXPANDED -> {
-                compactRow.isVisible = false
+                compactRow.isVisible = outHost === compactRow
                 privacyDot.isVisible = privacy
                 // Landscape poni keeps its queue circles while expanded; portrait
                 // expanded is nearly full-width, so no room for circles there.
@@ -1141,8 +1172,11 @@ class IslandOverlay(
                     View.MeasureSpec.makeMeasureSpec(if (g.landscape) (g.screenH * 0.66f).roundToInt() else g.screenH / 2, View.MeasureSpec.AT_MOST),
                 )
                 applyLook(a)
-                animateTo(g.expandedW, max(content.measuredHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt()), dp(8) + dp(26) * prefs.roundness)
-                if (swap) fadeIn(expandedHost)
+                val eh = max(content.measuredHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt())
+                lockHost(expandedHost, g.expandedW, eh)
+                if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
+                animateTo(g.expandedW, eh, dp(8) + dp(26) * prefs.roundness)
+                if (swap) fadeIn(expandedHost, outHost)
             }
             Mode.HIDDEN -> Unit
         }
@@ -1348,12 +1382,13 @@ class IslandOverlay(
      * Reduced motion falls back to a short decelerate resize.
      */
     private fun animateTo(w: Int, h: Int, r: Float, onEnd: (() -> Unit)? = null) {
+        springTargetW = w; springTargetH = h
         if (reducedMotion()) {
             spring.cancel(zeroVelocity = true)
             animator?.cancel()
             val fw = curW; val fh = curH; val fr = curR
             if (fw == w && fh == h) {
-                applyPill(w, h, r); curR = r; setWindow(w, h); onEnd?.invoke(); return
+                applyPill(w, h, r); curR = r; setWindow(w, h); finishContentFade(); onEnd?.invoke(); return
             }
             setWindow(max(fw, w) + dp(24), max(fh, h) + dp(24))
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1365,6 +1400,7 @@ class IslandOverlay(
                     curH = (fh + (h - fh) * t).roundToInt().coerceAtLeast(1)
                     curR = fr + (r - fr) * t
                     applyPill(curW, curH, curR)
+                    applyContentProgress()
                 }
                 doOnEnd {
                     curW = w; curH = h; curR = r
@@ -1377,7 +1413,7 @@ class IslandOverlay(
         animator?.cancel()
         if (!spring.running && curW == w && curH == h) {
             curR = r; spring.snap(w.toFloat(), h.toFloat(), r)
-            applyPill(w, h, r); setWindow(w, h); onEnd?.invoke(); return
+            applyPill(w, h, r); setWindow(w, h); finishContentFade(); onEnd?.invoke(); return
         }
         // Slack so spring overshoot (and a fast reversal) is never clipped by the window.
         setWindow(max(curW, w) + dp(36), max(curH, h) + dp(36))
@@ -1396,20 +1432,87 @@ class IslandOverlay(
         }
     }
 
-    /** Content fade/scale rides the spring's progress instead of its own fixed timer. */
+    /** Lock a content host to its FINAL size so text never reflows mid-morph;
+     *  the pill (clipToOutline) reveals it as the spring grows/shrinks. */
+    private fun lockHost(host: View, w: Int, h: Int) {
+        val lp = host.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; host.layoutParams = lp }
+    }
+
+    private fun smooth(a: Float, b: Float, t: Float): Float {
+        val x = ((t - a) / (b - a)).coerceIn(0f, 1f); return x * x * (3f - 2f * x)
+    }
+
+    /**
+     * poni25: incoming AND outgoing content ride the pill spring's own progress
+     * (geometric projection of spring position from->to, so overshoot and
+     * mid-flight reversal move content exactly with size/radius). Overlapping
+     * alpha curves: never an empty black frame. Shared elements (avatar,
+     * title/name, Answer pill) FLIP from their outgoing rect to the incoming
+     * rect on the same progress, so nothing teleports.
+     */
     private fun applyContentProgress() {
         val v = fadeView ?: return
-        val dist = kotlin.math.hypot((springTargetW - curW).toFloat(), (springTargetH - curH).toFloat())
-        val progress = (1f - dist / springStartDist).coerceIn(0f, 1f)
-        // Hold back until the morph is underway, then fade in with the settle.
-        v.alpha = ((progress - 0.3f) / 0.55f).coerceIn(0f, 1f)
-        val scale = 0.97f + 0.03f * progress
+        val dw = (morphToW - morphFromW).toFloat(); val dh = (morphToH - morphFromH).toFloat()
+        val denom = dw * dw + dh * dh
+        val t = if (denom < 1f) 1f else (((curW - morphFromW) * dw + (curH - morphFromH) * dh) / denom)
+        val tc = t.coerceIn(0f, 1f)
+        val expanding = morphToH >= morphFromH
+        v.alpha = if (morphOut == null) 0.45f + 0.55f * smooth(0f, 0.8f, tc)
+                  else smooth(0.08f, 0.72f, tc).coerceAtLeast(0.02f)
+        val scale = (if (expanding) 0.94f else 0.97f) + (if (expanding) 0.06f else 0.03f) * tc
         v.scaleX = scale; v.scaleY = scale
+        v.translationY = (1f - tc) * dp(if (expanding) 7 else -4).toFloat()
+        morphOut?.let { o ->
+            // Answer pill lives in outgoing compact: hold it a little longer so
+            // the green pill reads as morphing into the big button, not vanishing.
+            o.alpha = 1f - smooth(0.05f, 0.62f, tc)
+            val os = 1f - 0.035f * tc; o.scaleX = os; o.scaleY = os
+            o.translationY = tc * dp(if (expanding) -3 else 5).toFloat()
+        }
+        for (f in flips) {
+            val k = 1f - tc
+            f.view.translationX = f.dx * k; f.view.translationY = f.dy * k
+            f.view.scaleX = 1f + (f.sx - 1f) * k; f.view.scaleY = 1f + (f.sy - 1f) * k
+        }
+        declineView?.let { d ->
+            d.alpha = smooth(0.32f, 0.88f, tc)
+            d.translationX = (1f - tc) * dp(22).toFloat()
+        }
+        if (privacyDot.isVisible) privacyDot.alpha = 0.25f + 0.75f * kotlin.math.abs(2f * tc - 1f)
+    }
+
+    private fun resetMorphView(v: View?) {
+        v ?: return
+        v.animate().cancel(); v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f
+        v.translationX = 0f; v.translationY = 0f
     }
 
     private fun finishContentFade() {
-        fadeView?.let { it.alpha = 1f; it.scaleX = 1f; it.scaleY = 1f }
-        fadeView = null
+        resetMorphView(fadeView)
+        morphOut?.let { resetMorphView(it); it.isVisible = false }
+        for (f in flips) resetMorphView(f.view)
+        declineView?.let { resetMorphView(it) }
+        privacyDot.alpha = 1f
+        fadeView = null; morphOut = null; flips = emptyList(); declineView = null
+    }
+
+    private fun tagged(root: View, out: MutableMap<String, View>) {
+        (root.tag as? String)?.takeIf { it.startsWith("morph-") }?.let { if (it !in out) out[it] = root }
+        if (root is ViewGroup) for (i in 0 until root.childCount) tagged(root.getChildAt(i), out)
+    }
+
+    private fun rectOnScreen(v: View): FloatArray {
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        return floatArrayOf(loc[0].toFloat(), loc[1].toFloat(), v.width.toFloat(), v.height.toFloat())
+    }
+
+    /** Side (landscape camera) pill content fades/scales with its spring too. */
+    private fun applySideProgress() {
+        val d = sideToH - sideFromH
+        val t = if (d == 0) 1f else ((sideCurH - sideFromH).toFloat() / d).coerceIn(0f, 1f)
+        sideCol.alpha = 0.35f + 0.65f * smooth(0f, 0.85f, t)
+        val sc = 0.96f + 0.04f * t; sideCol.scaleX = sc; sideCol.scaleY = sc
     }
 
     private fun setWindow(pillW: Int, pillH: Int) {
@@ -1595,19 +1698,53 @@ class IslandOverlay(
         return handled
     }
 
-    private fun fadeIn(v: View) {
-        v.animate().cancel()
-        if (reducedMotion() || !spring.running) {
-            finishContentFade()
-            v.scaleX = 1f; v.scaleY = 1f
-            if (v.alpha < 0.35f) v.alpha = 0.35f
-            v.animate().alpha(1f).setDuration(160).start()
+    private fun fadeIn(v: View, out: View? = null) {
+        v.animate().cancel(); out?.animate()?.cancel()
+        // Capture outgoing shared-element rects BEFORE the next layout pass.
+        val outTags = mutableMapOf<String, View>()
+        val outRects = mutableMapOf<String, FloatArray>()
+        if (out != null && out.isVisible) {
+            tagged(out, outTags)
+            for ((tag, view) in outTags) if (view.width > 0) outRects[tag] = rectOnScreen(view)
+        }
+        // Clear any previous morph cleanly (interrupt: roles swap, velocity kept by spring).
+        if (fadeView !== v && fadeView !== out) resetMorphView(fadeView)
+        if (morphOut !== out && morphOut !== v) morphOut?.let { resetMorphView(it); it.isVisible = false }
+        for (f in flips) if (f.view.parent != null) resetMorphView(f.view)
+        flips = emptyList(); declineView = null
+        fadeView = v; morphOut = out
+        morphFromW = curW; morphFromH = curH
+        morphToW = springTargetW; morphToH = springTargetH
+        if (morphToW == 0) { morphToW = curW; morphToH = curH }
+        v.isVisible = true; out?.isVisible = true
+        v.pivotY = 0f; v.pivotX = (v.layoutParams.width.takeIf { it > 0 } ?: v.width) / 2f
+        out?.let { it.pivotY = 0f; it.pivotX = (it.layoutParams.width.takeIf { w -> w > 0 } ?: it.width) / 2f }
+        if (reducedMotion() || (!spring.running && animator?.isRunning != true)) {
+            // No size morph to ride: short crossfade, still no empty frame.
+            v.alpha = 0.35f
+            v.animate().alpha(1f).setDuration(170).withEndAction { finishContentFade() }.start()
+            out?.animate()?.alpha(0f)?.setDuration(150)?.start()
             return
         }
-        fadeView = v
-        v.pivotY = 0f
-        v.pivotX = v.width / 2f
         applyContentProgress()
+        // After layout, FLIP shared elements from outgoing to incoming rects.
+        pill.post {
+            if (fadeView !== v) return@post
+            val inTags = mutableMapOf<String, View>(); tagged(v, inTags)
+            declineView = inTags["morph-decline"]
+            val list = mutableListOf<Flip>()
+            for ((tag, view) in inTags) {
+                if (tag == "morph-decline") continue
+                val from = outRects[tag] ?: continue
+                if (view.width <= 0 || view.height <= 0) continue
+                val to = rectOnScreen(view)
+                view.pivotX = 0f; view.pivotY = 0f
+                list += Flip(view, from[0] - to[0], from[1] - to[1],
+                    (from[2] / to[2]).coerceIn(0.45f, 1.6f), (from[3] / to[3]).coerceIn(0.45f, 1.6f))
+            }
+            flips = list
+            applyContentProgress()
+        }
     }
 
     private fun startTicking() {

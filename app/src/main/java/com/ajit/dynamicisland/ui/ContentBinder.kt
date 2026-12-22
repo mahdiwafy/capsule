@@ -81,7 +81,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 ring
             }
             a.chronoBase > 0 -> {
-                val tv = label(chronoText(a), a.accent, 14f, bold = true)
+                val tv = label(chronoText(a), a.accent, 14f, bold = true).apply { tag = "morph-title" }
                 host.addTicker { tv.text = chronoText(a) }
                 right.addView(tv, trailingParams()); tv
             }
@@ -91,7 +91,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                     Kind.MESSAGE, Kind.NOTE, Kind.GENERIC, Kind.NAVIGATION, Kind.LIVE -> pal.fg
                     else -> a.accent
                 }
-                label(txt, color, 13f, bold = true).also { right.addView(it, trailingParams()) }
+                label(txt, color, 13f, bold = true).apply { tag = "morph-title" }.also { right.addView(it, trailingParams()) }
             }
         }
         trailing.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -110,7 +110,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(leading(a, size), LinearLayout.LayoutParams(size, size))
         val name = if (hidden) (a.appLabel ?: "Call") else a.title
-        row.addView(label(name, pal.fg, 13f, bold = true),
+        row.addView(label(name, pal.fg, 13f, bold = true).apply { tag = "morph-title" },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         left.addView(row, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL))
@@ -136,6 +136,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 background = rounded(Colors.GREEN, 999f)
                 foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
                 contentDescription = text
+                tag = "morph-answer"
                 setOnClickListener { host.perform(a, answer) }
             }
             btns.addView(b, LinearLayout.LayoutParams(
@@ -154,7 +155,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
 
     /** Round image (album art / avatar) or icon for the left side of the pill. */
     private fun leading(a: IslandActivity, size: Int): View {
-        val iv = ImageView(ctx)
+        val iv = ImageView(ctx).apply { tag = "morph-leading" }
         when {
             a.image != null && !host.hideContent(a) -> {
                 iv.setImageBitmap(a.image)
@@ -193,7 +194,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val title = if (hidden) (a.appLabel ?: "New message") else a.title
         val body = if (hidden) "Unlock to view" else a.text
-        texts.addView(label(title, pal.fg, 16f, bold = true))
+        texts.addView(label(title, pal.fg, 16f, bold = true).apply { tag = "morph-title" })
         if (!hidden && a.lines.size > 1) {
             // Chat thread: last few messages stacked, newest brightest.
             a.lines.forEachIndexed { i, line ->
@@ -316,6 +317,11 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             ActionStyle.NORMAL -> pal.surface
         }
         background = rounded(bg, dp(20).toFloat())
+        tag = when (act.style) {
+            ActionStyle.POSITIVE -> "morph-answer"
+            ActionStyle.NEGATIVE -> "morph-decline"
+            ActionStyle.NORMAL -> null
+        }
         foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
         setOnClickListener { if (a != null) host.perform(a, act) else act.onClick?.invoke() }
     }
