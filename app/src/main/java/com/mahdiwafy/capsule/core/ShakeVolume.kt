@@ -14,76 +14,146 @@ import android.os.PowerManager
 import kotlin.math.sqrt
 
 /**
- * Shake detection, pure Kotlin (unit-tested).
+ * Flick detection, pure Kotlin (unit-tested). Recalibrated in 1.1.0: the old
+ * detector needed two total-acceleration peaks (2.3 g even on Light), which
+ * meant shaking hard enough to rattle the camera OIS. Now ONE fast sideways
+ * flick is enough.
  *
- * A shake is two strong acceleration peaks within [WINDOW_MS], separated by a
- * valley (the phone reversing direction). One peak alone — a bump, a step, the
- * phone being put down — never triggers, and walking peaks (~1.2-1.5 g) stay
- * well under every threshold. After a trigger, [COOLDOWN_MS] of silence so one
- * shake shows the volume panel once instead of machine-gunning it.
+ * How: gravity is estimated with a low-pass filter and subtracted, leaving
+ * linear acceleration. A flick is a quick linear peak mostly perpendicular
+ * to gravity (sideways, not vertical bobbing), reached with high jerk
+ * (acceleration change per second), followed within [WINDOW_MS] by a
+ * reversal — acceleration pointing back along the peak direction as the
+ * hand stops/returns. Guards against false triggers:
+ *  - walking bobs along gravity and is continuous: the perpendicular rule
+ *    plus a quiet-baseline gate (no candidate while already moving) reject it;
+ *  - a single bump never reverses, so it never triggers;
+ *  - pocket use is already impossible: the monitor only listens while the
+ *    screen is on and unlocked;
+ *  - [COOLDOWN_MS] after a trigger, so one flick shows the panel once.
  *
- * Sensitivity: 1 = hard shake only, 2 = normal, 3 = light shake.
+ * Sensitivity presets (linear peak / reversal / jerk):
+ *  1 Hard   10.5 / 6.0 m/s², 105 m/s³ — a deliberate strong shake
+ *  2 Normal  7.0 / 4.0 m/s²,  70 m/s³ — an easy flick (default)
+ *  3 Light   4.8 / 2.6 m/s²,  50 m/s³ — a gentle flick, far below the old
+ *            2.3 g two-peak requirement
  */
 class ShakeDetector(sensitivity: Int = 2) {
     var sensitivity: Int = sensitivity.coerceIn(1, 3)
         set(v) { field = v.coerceIn(1, 3); reset() }
 
-    private val thresholdG: Float get() = when (sensitivity) {
-        1 -> 3.4f
-        3 -> 2.3f
-        else -> 2.8f
+    private data class Preset(val peak: Float, val reverse: Float, val jerk: Float)
+    private val preset: Preset get() = when (sensitivity) {
+        1 -> Preset(10.5f, 6f, 105f)
+        3 -> Preset(4.8f, 2.6f, 50f)
+        else -> Preset(7f, 4f, 70f)
     }
 
-    private var firstPeakAt = -1L
-    private var sawValley = false
+    // Gravity estimate (low-pass); null until the first sample.
+    private var gx = 0f; private var gy = 0f; private var gz = 0f
+    private var haveGravity = false
+    private var lastAt = -1L
+    private var prevLx = 0f; private var prevLy = 0f; private var prevLz = 0f
+    private var havePrev = false
+    /** EMA of linear magnitude while idle: high while walking/moving. */
+    private var baseline = 0f
+
+    // Candidate flick state.
+    private var candStart = -1L
+    private var peakX = 0f; private var peakY = 0f; private var peakZ = 0f
+    private var peakMag = 0f
+    private var maxJerk = 0f
+
     private var lastTriggerAt = Long.MIN_VALUE / 2
 
     fun reset() {
-        firstPeakAt = -1L
-        sawValley = false
+        candStart = -1L; peakMag = 0f; maxJerk = 0f
+        haveGravity = false; havePrev = false; baseline = 0f; lastAt = -1L
     }
 
-    /** Feed one accelerometer sample (m/s², gravity included). True = shake. */
+    /** Feed one accelerometer sample (m/s², gravity included). True = flick. */
     fun feed(x: Float, y: Float, z: Float, atMs: Long): Boolean {
-        if (atMs - lastTriggerAt < COOLDOWN_MS) return false
-        val g = sqrt(x * x + y * y + z * z) / GRAVITY
-        if (firstPeakAt < 0L) {
-            if (g >= thresholdG) { firstPeakAt = atMs; sawValley = false }
+        if (!haveGravity) {
+            gx = x; gy = y; gz = z; haveGravity = true; lastAt = atMs
             return false
         }
-        if (atMs - firstPeakAt > WINDOW_MS) {
-            // Too slow to be one shake: this sample may start a new one.
-            firstPeakAt = if (g >= thresholdG) atMs else -1L
-            sawValley = false
+        val dtMs = (atMs - lastAt).coerceIn(1L, 200L)
+        lastAt = atMs
+        // Freeze gravity during a candidate so the flick itself does not
+        // drag the estimate (and shrink its own linear acceleration).
+        if (candStart < 0L) {
+            val a = dtMs / (dtMs + GRAVITY_TAU_MS)
+            gx += a * (x - gx); gy += a * (y - gy); gz += a * (z - gz)
+        }
+        val lx = x - gx; val ly = y - gy; val lz = z - gz
+        val mag = sqrt(lx * lx + ly * ly + lz * lz)
+        val jerk = if (havePrev) {
+            val dx = lx - prevLx; val dy = ly - prevLy; val dz = lz - prevLz
+            sqrt(dx * dx + dy * dy + dz * dz) / (dtMs / 1000f)
+        } else 0f
+        prevLx = lx; prevLy = ly; prevLz = lz; havePrev = true
+
+        if (atMs - lastTriggerAt < COOLDOWN_MS) { candStart = -1L; return false }
+        val p = preset
+
+        if (candStart < 0L) {
+            // Start a candidate only from a fairly quiet hold (not walking)
+            // and only for a mostly-sideways push (not vertical bobbing).
+            if (mag >= p.peak * START_RATIO && baseline < QUIET_BASELINE && isSideways(lx, ly, lz, mag)) {
+                candStart = atMs; peakX = lx; peakY = ly; peakZ = lz; peakMag = mag; maxJerk = jerk
+            } else {
+                baseline += BASELINE_ALPHA * (mag - baseline)
+            }
             return false
         }
-        if (g < VALLEY_G) sawValley = true
-        if (sawValley && g >= thresholdG * SECOND_PEAK_RATIO) {
+
+        if (atMs - candStart > WINDOW_MS) {
+            candStart = -1L; peakMag = 0f; maxJerk = 0f
+            baseline += BASELINE_ALPHA * (mag - baseline)
+            return false
+        }
+        if (jerk > maxJerk) maxJerk = jerk
+        if (mag > peakMag) { peakMag = mag; peakX = lx; peakY = ly; peakZ = lz }
+
+        // Reversal: acceleration now points back along the peak direction.
+        val projection = if (peakMag > 0f) (lx * peakX + ly * peakY + lz * peakZ) / peakMag else 0f
+        if (peakMag >= p.peak && projection <= -p.reverse && maxJerk >= p.jerk) {
             lastTriggerAt = atMs
-            reset()
+            candStart = -1L; peakMag = 0f; maxJerk = 0f
             return true
         }
         return false
     }
 
+    /** Peak direction mostly perpendicular to gravity (a sideways flick). */
+    private fun isSideways(lx: Float, ly: Float, lz: Float, mag: Float): Boolean {
+        val gMag = sqrt(gx * gx + gy * gy + gz * gz)
+        if (gMag < 1f || mag < 0.1f) return false
+        val cos = kotlin.math.abs((lx * gx + ly * gy + lz * gz) / (mag * gMag))
+        return cos < MAX_GRAVITY_COS
+    }
+
     companion object {
         const val GRAVITY = 9.81f
-        const val WINDOW_MS = 700L
+        const val WINDOW_MS = 500L
         const val COOLDOWN_MS = 1_500L
-        private const val VALLEY_G = 1.4f
-        private const val SECOND_PEAK_RATIO = 0.75f
+        private const val GRAVITY_TAU_MS = 300f
+        private const val START_RATIO = 0.45f
+        private const val QUIET_BASELINE = 2.2f
+        private const val BASELINE_ALPHA = 0.08f
+        private const val MAX_GRAVITY_COS = 0.65f
     }
 }
 
 /**
- * poni34, ported from Wafy's MacroDroid macro: shake the phone and Android's
+ * poni34, ported from Wafy's MacroDroid macro: flick the phone and Android's
  * own volume panel appears (FLAG_SHOW_UI), so the physical volume buttons can
  * rest. No custom slider.
  *
  * Battery: the accelerometer is registered only while the screen is on AND
  * the phone is unlocked (a shake in a pocket, screen off or locked, does
  * nothing and costs nothing), at 25 Hz — the lowest rate that still catches
- * both peaks of a shake responsively. No wakelock anywhere.
+ * a flick responsively. No wakelock anywhere.
  */
 class ShakeVolumeMonitor(private val ctx: Context, private val prefs: Prefs) : SensorEventListener {
     private val sensors = ctx.getSystemService(SensorManager::class.java)
