@@ -48,7 +48,13 @@ class Prefs(context: Context) {
     val tapPreview get() = b(TAP_PREVIEW, true)
     val unlockAnim get() = b(UNLOCK_ANIM, true)
     val connectivity get() = b(CONNECTIVITY, true)
-    val haptics get() = b(HAPTICS, true)
+    val haptics get() = hapticIntensity > 0
+    /** 0 off, 1 soft, 2 normal, 3 strong; migrates the old on/off toggle. */
+    val hapticIntensity get() = if (sp.contains(HAPTIC_INTENSITY)) sp.getInt(HAPTIC_INTENSITY, 2).coerceIn(0, 3)
+        else if (b(HAPTICS, true)) 2 else 0
+    fun setHapticIntensity(level: Int) = sp.edit()
+        .putInt(HAPTIC_INTENSITY, level.coerceIn(0, 3))
+        .putBoolean(HAPTICS, level > 0).apply()
     val privacyLock get() = b(PRIVACY_LOCK, true)
     val hideLandscape get() = b(HIDE_LANDSCAPE, true)
     val hideFullscreen get() = b(HIDE_FULLSCREEN, false)
@@ -147,6 +153,7 @@ class Prefs(context: Context) {
         const val UNLOCK_ANIM = "unlock_anim"
         const val CONNECTIVITY = "connectivity"
         const val HAPTICS = "haptics"
+        const val HAPTIC_INTENSITY = "haptic_intensity"
         const val PRIVACY_LOCK = "privacy_lock"
         const val HIDE_LANDSCAPE = "hide_landscape"
         const val HIDE_FULLSCREEN = "hide_fullscreen"

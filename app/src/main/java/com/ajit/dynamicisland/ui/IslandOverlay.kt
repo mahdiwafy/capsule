@@ -10,6 +10,8 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.ajit.dynamicisland.core.Colors
+import com.ajit.dynamicisland.core.Haptics
+import com.ajit.dynamicisland.core.ThresholdHapticTracker
 import com.ajit.dynamicisland.core.NotificationParser
 import com.ajit.dynamicisland.core.inbox.InboxEntry
 import com.ajit.dynamicisland.core.inbox.InboxStore
@@ -505,8 +507,8 @@ class IslandOverlay(
         // Tap the circle: it becomes the island, and the next running activity moves into the circle.
         bubble.setOnClickListener { (queueNext ?: secondary)?.let { swapTo(it) } }
         // Touch and hold: all running activities in a list (the only way to reach a fourth one quickly).
-        bubble.setOnLongClickListener { primary?.let { haptic(); expand(it.id) }; true }
-        leftBubble.setOnLongClickListener { primary?.let { haptic(); expand(it.id) }; true }
+        bubble.setOnLongClickListener { primary?.let { haptic(Haptics.Moment.EXPAND_SNAP); expand(it.id) }; true }
+        leftBubble.setOnLongClickListener { primary?.let { haptic(Haptics.Moment.EXPAND_SNAP); expand(it.id) }; true }
         touchView.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                 if (mode == Mode.EXPANDED && input == null) collapse()
@@ -1142,18 +1144,19 @@ class IslandOverlay(
 
     /** Swap the side pill with its queue circle (tap circle / swipe toward it). */
     private fun swapSideTo(a: IslandActivity) {
-        sidePreferredId = a.id; preferredId = a.id; haptic(); refresh()
+        sidePreferredId = a.id; preferredId = a.id; haptic(Haptics.Moment.SWAP); refresh()
     }
 
     private val sideGestures = object : GestureDetector.SimpleOnGestureListener() {
         private var sideSwipeFired = false
-        override fun onDown(e: MotionEvent): Boolean { sideSwipeFired = false; return true }
+        override fun onDown(e: MotionEvent): Boolean { sideSwipeFired = false; thresholdHaptics.reset(); return true }
         // Distance-based, like the poni: a slow outward swipe must dismiss the pill too
         // (fling-only made an ongoing call feel impossible to get rid of by hand).
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (sideSwipeFired || e1 == null) return true
             val a = sidePrimary ?: return true
             val dx = e2.x - e1.x; val dy = e2.y - e1.y
+            thresholdHaptic("side", maxOf(abs(dx) / dp(36), abs(dy) / dp(40)) * dp(36), dp(36) * 0.72f)
             when {
                 abs(dy) > dp(40) && abs(dy) > abs(dx) * 1.2f && sideQueueNext != null -> {
                     // Swipe along the pill toward the small circle: the two swap places.
@@ -1162,17 +1165,17 @@ class IslandOverlay(
                 abs(dx) > dp(36) && abs(dx) > abs(dy) -> {
                     sideSwipeFired = true
                     val inward = if (geo.camSideLeft) dx > 0 else dx < 0
-                    if (inward) expand(a.id) else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(); refresh() }
+                    if (inward) expand(a.id) else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(Haptics.Moment.DISMISS); refresh() }
                 }
             }
             return true
         }
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            sidePrimary?.let { haptic(); expand(it.id) }
+            sidePrimary?.let { haptic(Haptics.Moment.TAP); expand(it.id) }
             return true
         }
         override fun onLongPress(e: MotionEvent) {
-            haptic()
+            haptic(Haptics.Moment.EXPAND_SNAP)
             sidePrimary?.let { expand(it.id) }
         }
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
@@ -1186,7 +1189,7 @@ class IslandOverlay(
             // Swipe inwards from the camera edge expands; outwards dismisses.
             val inward = if (geo.camSideLeft) velocityX > 600 else velocityX < -600
             if (inward) expand(a.id)
-            else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(); refresh() }
+            else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(Haptics.Moment.DISMISS); refresh() }
             return true
         }
     }
@@ -1199,7 +1202,7 @@ class IslandOverlay(
         val next = all[(i + step).mod(all.size)]
         sidePreferredId = next.id
         preferredId = next.id // rotating to portrait keeps the same activity in front
-        haptic(); refresh()
+        haptic(Haptics.Moment.SWAP); refresh()
     }
 
     private fun render(target: Mode, a: IslandActivity?) {
@@ -1519,7 +1522,7 @@ class IslandOverlay(
         if (stickyPeekId != null) return // ringing call owns the island
         preferredId = a.id
         if (!isNotification(a)) sidePreferredId = a.id
-        haptic()
+        haptic(Haptics.Moment.SWAP)
         if (mode == Mode.EXPANDED) expand(a.id) else refresh()
     }
 
@@ -2080,7 +2083,7 @@ class IslandOverlay(
             if (poni != null || expCall != null) {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        poniSwipeStartX = e.rawX; poniSwipeStartY = e.rawY; poniSwipeFired = false
+                        poniSwipeStartX = e.rawX; poniSwipeStartY = e.rawY; poniSwipeFired = false; thresholdHaptics.reset()
                         // Started in the invisible grab margin (below/beside the
                         // visual poni)? The pill's GestureDetector never sees
                         // those touches, so tap/sideways are handled here.
@@ -2094,6 +2097,7 @@ class IslandOverlay(
                         poniVelocity?.addMovement(e)
                         val dx = e.rawX - poniSwipeStartX
                         val dy = e.rawY - poniSwipeStartY
+                        thresholdHaptic("poni", maxOf(abs(dx) / dp(32), -dy / dp(14)) * dp(32), dp(32) * 0.72f)
                         // Sideways on the compact poni: switch queue (32dp,
                         // looser than portrait's 44dp; the grab margin makes
                         // starting the swipe easy, so travel can be short).
@@ -2132,7 +2136,7 @@ class IslandOverlay(
                             e.eventTime - e.downTime < 500 &&
                             abs(e.rawX - poniSwipeStartX) < dp(12) &&
                             abs(e.rawY - poniSwipeStartY) < dp(12)) {
-                            haptic(); expand(poni.id)
+                            haptic(Haptics.Moment.TAP); expand(poni.id)
                             endNotificationTouch()
                             return true
                         }
@@ -2145,12 +2149,13 @@ class IslandOverlay(
             if (compactCall != null) {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        callSwipeStartX = e.rawX; callSwipeStartY = e.rawY; callSwipeFired = false
+                        callSwipeStartX = e.rawX; callSwipeStartY = e.rawY; callSwipeFired = false; thresholdHaptics.reset()
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (callSwipeFired) return true
                         val dx = e.rawX - callSwipeStartX
                         val dy = e.rawY - callSwipeStartY
+                        thresholdHaptic("call", -dy, dp(18) * 0.72f)
                         if (dy < -dp(18) && abs(dy) > abs(dx) * 0.8f) {
                             callSwipeFired = true
                             declineCompactCall(compactCall)
@@ -2324,7 +2329,7 @@ class IslandOverlay(
         stickyPeekId = null
         handler.removeCallbacks(collapseRunnable)
         collapseDeadlineUptime = 0L
-        haptic(); refresh()
+        haptic(Haptics.Moment.DISMISS); refresh()
     }
 
     /** The notification currently shown as poni (compact or expanded), if any. */
@@ -2344,13 +2349,13 @@ class IslandOverlay(
      */
     private fun declineCompactCall(a: IslandActivity) {
         val decline = a.actions.firstOrNull { it.style == ActionStyle.NEGATIVE }
-        if (decline == null) { haptic(); expand(a.id); return }
+        if (decline == null) { haptic(Haptics.Moment.EXPAND_SNAP); expand(a.id); return }
         perform(a, decline)
     }
 
     private val gestures = object : GestureDetector.SimpleOnGestureListener() {
         private var swipeFired = false
-        override fun onDown(e: MotionEvent): Boolean { swipeFired = false; return true }
+        override fun onDown(e: MotionEvent): Boolean { swipeFired = false; thresholdHaptics.reset(); return true }
 
         // Distance-based swipe: onFling alone missed the slower swipes people make on
         // the small compact poni, so it felt like it could not be dismissed by hand.
@@ -2360,10 +2365,11 @@ class IslandOverlay(
             // that side, swipe up = remove only what is shown (next in queue rises).
             val dx = e2.x - e1.x
             val dy = e2.y - e1.y
+            thresholdHaptic("main", maxOf(abs(dx) / dp(44), -dy / dp(36)) * dp(44), dp(44) * 0.72f)
             // Swipe up on an expanded call shrinks it to compact (never dismisses it).
             val expCall = expandedId?.let { IslandRepository.get(it) }?.takeIf { it.kind == Kind.CALL }
             if (mode == Mode.EXPANDED && expCall != null) {
-                if (dy < -dp(36) && abs(dy) > abs(dx)) { swipeFired = true; collapse() }
+                if (dy < -dp(36) && abs(dy) > abs(dx)) { swipeFired = true; haptic(Haptics.Moment.COLLAPSE); collapse() }
                 return true
             }
             // Compact ringing call: swipe up declines (expanded swipe up above
@@ -2390,16 +2396,16 @@ class IslandOverlay(
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             when (mode) {
-                Mode.IDLE -> if (IslandRepository.hasDismissals()) { IslandRepository.clearDismissals(); haptic(); refresh() } else bounce()
+                Mode.IDLE -> if (IslandRepository.hasDismissals()) { IslandRepository.clearDismissals(); haptic(Haptics.Moment.TAP); refresh() } else bounce()
                 Mode.COMPACT -> primary?.let {
                     // "Preview first": show the full content in the island; tap again (or Open) to go to the app.
                     // The landscape poni always expands on tap, so a shrunk notification can be reopened.
-                    if ((prefs.tapPreview || geo.landscape || it.kind == Kind.CALL) && it.kind != Kind.TOOL) { haptic(); expand(it.id) } else open(it)
+                    if ((prefs.tapPreview || geo.landscape || it.kind == Kind.CALL) && it.kind != Kind.TOOL) { haptic(Haptics.Moment.TAP); expand(it.id) } else open(it)
                 }
                 Mode.EXPANDED -> {
                     val id = expandedId
                     val a = if (id != null && !isPanel(id)) IslandRepository.get(id) else null
-                    if (a != null && input == null) open(a) else if (input == null) collapse()
+                    if (a != null && input == null) open(a) else if (input == null) { haptic(Haptics.Moment.COLLAPSE); collapse() }
                 }
                 Mode.HIDDEN -> Unit
             }
@@ -2407,13 +2413,13 @@ class IslandOverlay(
         }
 
         override fun onLongPress(e: MotionEvent) {
-            haptic()
             when (mode) {
-                Mode.IDLE -> expand(TOOLS_ID)
+                Mode.IDLE -> { haptic(Haptics.Moment.LONG_PRESS_TOOLS); expand(TOOLS_ID) }
                 Mode.COMPACT -> primary?.let {
+                    haptic(Haptics.Moment.EXPAND_SNAP)
                     if (geo.landscape && stack.count > 1) expand(STACK_ID) else expand(it.id)
                 }
-                Mode.EXPANDED -> if (input == null) collapse()
+                Mode.EXPANDED -> if (input == null) { haptic(Haptics.Moment.COLLAPSE); collapse() }
                 Mode.HIDDEN -> Unit
             }
         }
@@ -2423,8 +2429,8 @@ class IslandOverlay(
             if (abs(velocityY) > abs(velocityX)) {
                 if (velocityY > 0) { // swipe down = expand
                     when (mode) {
-                        Mode.COMPACT -> primary?.let { expand(it.id) }
-                        Mode.IDLE -> if (prefs.inboxEnabled) openInboxPanel() else expand(TOOLS_ID)
+                        Mode.COMPACT -> primary?.let { haptic(Haptics.Moment.EXPAND_SNAP); expand(it.id) }
+                        Mode.IDLE -> if (prefs.inboxEnabled) { haptic(Haptics.Moment.EXPAND_SNAP); openInboxPanel() } else { haptic(Haptics.Moment.LONG_PRESS_TOOLS); expand(TOOLS_ID) }
                         else -> Unit
                     }
                 } else { // swipe up = collapse / dismiss
@@ -2436,7 +2442,7 @@ class IslandOverlay(
                         Mode.EXPANDED -> if (input == null) {
                             // Swipe up on an expanded call shrinks to compact; the call
                             // itself (ringing or ongoing) is never dismissed by hand.
-                            collapse()
+                            haptic(Haptics.Moment.COLLAPSE); collapse()
                         }
                         Mode.COMPACT -> primary?.let {
                             if (it.kind == Kind.CALL && it.incoming) {
@@ -2462,9 +2468,9 @@ class IslandOverlay(
                     } else if (expandedId == TOOLS_ID && input == null) {
                         // Swipe between tool pages.
                         val pages = ToolLayout.pages(prefs.tools, prefs.toolsPerPage).size
-                        if (pages > 1) { toolsPage = (toolsPage + (if (velocityX < 0) 1 else pages - 1)) % pages; haptic(); rescheduleCollapse(); lastKey = ""; lastSig = ""; refresh() }
-                        else collapse()
-                    } else if (input == null) collapse()
+                        if (pages > 1) { toolsPage = (toolsPage + (if (velocityX < 0) 1 else pages - 1)) % pages; haptic(Haptics.Moment.SWAP); rescheduleCollapse(); lastKey = ""; lastSig = ""; refresh() }
+                        else { haptic(Haptics.Moment.COLLAPSE); collapse() }
+                    } else if (input == null) { haptic(Haptics.Moment.COLLAPSE); collapse() }
                     Mode.COMPACT -> {
                         // Swipe toward a queue circle swaps the two; with no queue,
                         // sideways does nothing (swipe up removes what is shown).
@@ -2695,13 +2701,11 @@ class IslandOverlay(
             preferredId = id
             if (expandedId == id) expandedId = null
             stickyPeekId = null
-            haptic()
             refresh()
             return
         }
         if (a.kind == Kind.CALL) clearUserExpandedNotification()
         expandedId = id
-        haptic()
         handler.removeCallbacks(collapseRunnable)
         collapseDeadlineUptime = 0L
         if (a.kind == Kind.CALL && a.incoming) {
@@ -2717,8 +2721,13 @@ class IslandOverlay(
         refresh()
     }
 
-    private fun haptic() {
-        if (prefs.haptics) IslandTools.tick(ctx)
+    private fun haptic(moment: Haptics.Moment = Haptics.Moment.TAP) {
+        Haptics.play(ctx, moment, prefs.hapticIntensity)
+    }
+
+    private val thresholdHaptics = ThresholdHapticTracker()
+    private fun thresholdHaptic(key: String, value: Float, threshold: Float) {
+        if (thresholdHaptics.update(key, value, threshold)) haptic(Haptics.Moment.THRESHOLD)
     }
 
     // ------------------------------------------------------------------ ContentBinder.Host
@@ -2729,7 +2738,7 @@ class IslandOverlay(
     }
 
     override fun open(a: IslandActivity) {
-        haptic()
+        haptic(Haptics.Moment.TAP)
         when {
             a.onTap != null -> a.onTap.invoke()
             a.contentIntent == null && (a.packageName == ctx.packageName || a.id.startsWith("mod:")) -> { expand(a.id); return }
@@ -2740,7 +2749,11 @@ class IslandOverlay(
     }
 
     override fun perform(a: IslandActivity, act: IslandAction) {
-        haptic()
+        haptic(when {
+            a.kind == Kind.CALL && act.style == ActionStyle.POSITIVE -> Haptics.Moment.ANSWER
+            a.kind == Kind.CALL && act.style == ActionStyle.NEGATIVE -> Haptics.Moment.DECLINE
+            else -> Haptics.Moment.TAP
+        })
         when {
             act.onInput != null -> {
                 val replyTo = if (a.kind == Kind.MESSAGE && !a.text.isNullOrBlank()) a.title.toString() to a.text.toString() else null
@@ -2755,7 +2768,7 @@ class IslandOverlay(
 
     /** A row in the "all activities" list: make it the island's activity and show its card. */
     override fun stackPick(id: String) {
-        haptic()
+        haptic(Haptics.Moment.SWAP)
         preferredId = id
         IslandRepository.get(id)?.let { if (!isNotification(it)) sidePreferredId = id }
         val a = IslandRepository.get(id)
@@ -2763,7 +2776,7 @@ class IslandOverlay(
     }
 
     override fun media(a: IslandActivity, cmd: ContentBinder.MediaCmd) {
-        haptic()
+        haptic(Haptics.Moment.TAP)
         val c = a.media ?: return
         val tc = c.transportControls
         when (cmd) {
@@ -2799,7 +2812,7 @@ class IslandOverlay(
     override fun toolLongPress(id: String) {
         if (!id.startsWith(ModuleRegistry.TOOL_PREFIX)) return
         val t = ModuleRegistry.tool(id) ?: return
-        haptic()
+        haptic(Haptics.Moment.LONG_PRESS_TOOLS)
         val info = ModuleRegistry.modules.value.firstOrNull { it.pkg == t.pkg } ?: return
         val shortcuts = ModuleRegistry.tools.value.filter { it.pkg == t.pkg }.joinToString(" · ") { it.label }
         val menuId = "sys:modmenu"
@@ -2822,7 +2835,16 @@ class IslandOverlay(
     }
 
     override fun tool(id: String) {
-        haptic()
+        haptic(when (id) {
+            "torch" -> if (IslandRepository.torchOn.value) Haptics.Moment.TOOL_OFF else Haptics.Moment.TOOL_ON
+            "dnd" -> {
+                val on = ctx.getSystemService(NotificationManager::class.java)
+                    ?.currentInterruptionFilter.let { it != null && it != NotificationManager.INTERRUPTION_FILTER_ALL }
+                if (on) Haptics.Moment.TOOL_OFF else Haptics.Moment.TOOL_ON
+            }
+            "ringer" -> Haptics.Moment.TOOL_ON
+            else -> Haptics.Moment.TAP
+        })
         fun global(action: Int) { collapse(); handler.postDelayed({ globalAction(action) }, 350) }
         when {
             id == "torch" -> { IslandTools.toggleTorch(ctx); handler.postDelayed({ collapse() }, 250) }
@@ -2943,7 +2965,7 @@ class IslandOverlay(
     }
 
     override fun openInbox(e: InboxEntry) {
-        haptic()
+        haptic(Haptics.Moment.TAP)
         InboxStore.markRead(ctx, e.id)
         collapse()
         val pi = InboxStore.liveIntents[e.key]
@@ -2951,7 +2973,7 @@ class IslandOverlay(
     }
 
     override fun inboxAction(action: String) {
-        haptic()
+        haptic(Haptics.Moment.TAP)
         when (action) {
             "clear" -> { InboxStore.clearAll(ctx); inboxCache = emptyList(); inboxUnread = 0; lastKey = ""; lastSig = ""; refresh(force = true) }
             "all" -> { collapse(); launchIntent(Intent(ctx, com.ajit.dynamicisland.InboxActivity::class.java)) }

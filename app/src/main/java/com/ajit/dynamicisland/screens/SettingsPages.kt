@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.ajit.dynamicisland.R
+import com.ajit.dynamicisland.core.Haptics
 import com.ajit.dynamicisland.core.IslandDebug
 import com.ajit.dynamicisland.core.IslandRepository
 import com.ajit.dynamicisland.core.NotificationParser
@@ -140,7 +141,17 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         sw(s, "Tap to preview", Prefs.TAP_PREVIEW, true, "Tap again or Open to open the app")
         sw(s, "Pop open for new messages and calls", Prefs.PEEK, true)
         slider(s, "Preview time", Prefs.PEEK_SECONDS, 2f, 10f, 5f, " s")
-        sw(s, "Haptic feedback", Prefs.HAPTICS, true)
+        listOf("Off", "Soft", "Normal", "Strong").forEachIndexed { level, label ->
+            s.add(hig.row("Haptics · $label", if (level == 2) "Default" else null,
+                trailing = if (prefs.hapticIntensity == level) check() else null,
+                onClick = {
+                    prefs.setHapticIntensity(level)
+                    Haptics.play(a, Haptics.Moment.TAP, level)
+                    build(PAGE_BEHAVIOUR)
+                }).apply {
+                contentDescription = "Haptic intensity $label" + if (prefs.hapticIntensity == level) ", selected" else ""
+            })
+        }
         val h = hig.section(column, "Hide", "Accessibility: if Android's \"Time to take action\" is set longer, previews stay open at least that long.")
         sw(h, "Hide message text on the lock screen", Prefs.PRIVACY_LOCK, true)
         sw(h, "Hide an app's activity while it's open", Prefs.HIDE_FG_APP, true)
