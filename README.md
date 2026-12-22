@@ -22,9 +22,10 @@ stay at the camera. At rest it shrinks into the camera hole and disappears.
 - **One-page tools panel** — long-press the island: weather and next agenda at a glance, plus a few useful tools. No paging, no duplicates of the control panel.
 - **Indonesian payments** — GoPay, DANA, OVO, ShopeePay, SeaBank, Jago and QRIS success cards.
 - **Per-gesture haptics** — distinct feel for tap, expand, dismiss, queue swap, answer/decline, with intensity setting.
-- **Shake for volume** — shake the phone to bring up Android's own volume slider, no physical buttons needed.
+- **Flick for volume** — one light sideways flick brings up Android's own volume slider, no physical buttons needed.
 - **Backup & restore** — every setting, plugin choice and layout to one file; restore after reinstalling, then just re-grant permissions.
 - **Battery first** — event-driven updates, sensors only while the screen is on, no wakelocks.
+- **Built-in updates** — checks GitHub Releases at most once a day on open (plus Check for Updates in Settings → About), notifies you, and downloads only when you tap. Never installs silently; Android always confirms.
 
 ## Versioning
 
@@ -37,6 +38,13 @@ Capsule uses [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
   (1.0.0 → 10000, 1.1.0 → 10100, 1.0.1 → 10001).
 - Release APKs are named `Capsule-<version>.apk` and every release is tagged
   `v<version>` in git, with notes in [CHANGELOG.md](CHANGELOG.md).
+- **Publishing a release:** create a GitHub Release on `mahdiwafy/capsule`
+  tagged `v<version>` and attach exactly one APK asset named
+  `Capsule-<version>.apk` (e.g. `Capsule-1.1.0.apk`). The in-app update
+  checker looks for that exact asset name on the latest release, verifies
+  the package (`com.mahdiwafy.capsule`), version and signing certificate
+  before offering install, and ignores anything else. Automatic checks can
+  be turned off in Settings → About → Automatic Updates.
 
 ## Credits
 

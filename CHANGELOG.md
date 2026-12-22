@@ -1,5 +1,13 @@
 # Changelog
 
+## Capsule 1.1.0 (23 Dec 2026): Floating pill, quieter settings, updates, gentler flick
+- **Floating pill navbar:** Island · Plugins · Settings now float in a detached capsule above the bottom edge, with a springing selection pill, soft shadow and hairline edge. Content scrolls underneath with clearance so nothing hides behind it.
+- **Slide-up sheets:** every picker, confirmation and prompt (including backup/restore and update prompts) is now a bottom sheet card with drag handle and swipe-to-dismiss, not a centre popup.
+- **Settings overhaul:** one design system everywhere — inset grouped lists, consistent spacing/radius/typography, system colours with dark/light following the system, one switch/slider/segmented-picker/row shape across Settings, Behaviour, Look, Tools editor, Calendar/Weather plugins, Backup and About. Explanatory text cut drastically: short labels, at most one short line where truly needed.
+- **Built-in update checker:** checks GitHub Releases (`mahdiwafy/capsule`) at most once a day when the app opens, plus **Check for Updates** in Settings → About. A newer version shows an in-app notice, a Settings badge and a notification. Download starts only when you tap; the APK (`Capsule-<version>.apk`) is verified for package, version and signing certificate before Android's installer opens — never a silent install. **Automatic Updates** toggle in About; no release yet (404) is handled quietly.
+- **Flick for volume, recalibrated:** one light sideways flick now shows the volume panel — the old two-peak shake (2.3 g even on Light, hard enough to rattle camera OIS) is gone. Detection uses linear acceleration + jerk + direction reversal, rejects walking (vertical bobbing, continuous motion) and single bumps, and still listens only while the screen is on and unlocked. Light is truly light, Normal is an easy flick, Hard stays deliberate.
+- All settings, backup/restore and plugin behaviour are unchanged underneath; backups from 1.0.0 restore as before (the Automatic Updates toggle is included, update-check cache is not).
+
 ## Capsule 1.0.0 (23 Dec 2026): Capsule begins
 Capsule is now its own app, grown from a heavily modified fork.
 - **New package name:** `com.mahdiwafy.capsule` (was `com.ajit.dynamicisland`). Install fresh, grant permissions again, then restore your settings backup from the old app — backups made before 1.0.0 restore fine.
