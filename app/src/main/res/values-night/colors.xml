@@ -6,7 +6,7 @@
     <color name="hig_secondary">#98989F</color>
     <color name="hig_separator">#38383A</color>
     <color name="hig_fill">#2C2C2E</color>
-    <color name="hig_bar">#F01C1C1E</color>
+    <color name="hig_bar">#F52C2C2E</color>
     <color name="hig_blue">#409CFF</color>
     <color name="hig_blue_fill">#0A84FF</color>
     <color name="hig_green">#30D158</color>
@@ -15,4 +15,6 @@
     <color name="hig_orange">#FFB340</color>
     <color name="hig_orange_fill">#FF9F0A</color>
     <color name="hig_gray_fill">#8E8E93</color>
+    <color name="hig_chevron">#48484A</color>
+    <color name="hig_switch_off">#39393D</color>
 </resources>

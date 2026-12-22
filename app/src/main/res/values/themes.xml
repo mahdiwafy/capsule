@@ -11,10 +11,37 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+        <item name="android:windowAnimationStyle">@style/Anim.Capsule</item>
+        <item name="materialAlertDialogTheme">@style/Theme.Capsule.Dialog</item>
+        <item name="colorSurface">@color/hig_card</item>
+        <item name="colorOnSurface">@color/hig_label</item>
+        <item name="colorSurfaceVariant">@color/hig_fill</item>
+        <item name="colorOnSurfaceVariant">@color/hig_secondary</item>
+        <item name="colorOutline">@color/hig_separator</item>
     </style>
     <!-- Used for views inside the overlay window (always dark). -->
     <style name="Theme.Island.Overlay" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">#0A84FF</item>
         <item name="colorControlActivated">#0A84FF</item>
+    </style>
+    <style name="Theme.Capsule.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">@color/hig_card</item>
+        <item name="colorOnSurface">@color/hig_label</item>
+        <item name="colorPrimary">@color/hig_blue</item>
+        <item name="shapeAppearanceMediumComponent">@style/Shape.Capsule.Dialog</item>
+    </style>
+    <style name="Shape.Capsule.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+    <style name="Anim.Capsule" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/capsule_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/capsule_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/capsule_pop_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/capsule_pop_exit</item>
+    </style>
+    <style name="Anim.Capsule.Sheet" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/capsule_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/capsule_sheet_exit</item>
     </style>
 </resources>
