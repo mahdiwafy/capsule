@@ -68,132 +68,28 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Explicit soft halo (poni29, direction fixed poni30). Elevation shadows
- * (poni28) were invisible on the status bar, so this view draws the halo
- * itself — a blurred black rounded rect matching the pill outline — inside
- * a padded area the windows reserve on every side. Poni29 offset it 3dp
- * downward like a drop shadow, which read as falling onto the app below;
- * the point is a soft transition into the status bar, so poni30 centres it
- * on the pill and masks it with a vertical gradient: full strength at the
- * top and sides, fading to almost nothing at the bottom edge. Strength
- * follows the morph (see setStrength): no halo at all around the idle
- * camera dot, fading in as an activity appears and out as it retracts.
+ * Poni32: the poni29-31 grey halo is gone. Wafy found the thick grey ring
+ * around the pill and side circles dirty, and a real Muse-style backdrop
+ * blur is not available here: cross-window blur (FLAG_BLUR_BEHIND /
+ * backgroundBlurRadius, API 31+) is unsupported on Samsung One UI
+ * (isCrossWindowBlurEnabled is false on Galaxy phones), blur-behind would
+ * blur the whole screen rather than the pill, and background blur takes
+ * its shape from an activity window background drawable, which a morphing
+ * TYPE_ACCESSIBILITY_OVERLAY pill does not have -- it would be a frosted
+ * rectangle around the pill. So the clean edge is a solid pill with a
+ * hairline outline (see applyLook), no halo, nothing at idle. This stub
+ * keeps the old call sites compiling; it draws nothing and reserves no pad.
  */
 internal class SoftShadowView(ctx: Context) : View(ctx) {
-    /** Padding reserved around the shape for the blur to live in. */
-    val pad: Int = (18 * resources.displayMetrics.density).roundToInt()
-    private val density = resources.displayMetrics.density
-    private var shapeW = 0
-    private var shapeH = 0
-    private var shapeR = 0f
-    private var topSquare = false
-
-    /** 0 = no halo (idle camera dot), 1 = full. Driven by the morph. */
+    val pad: Int = 0
     var strength = 0f
         private set
-
-    fun setStrength(v: Float) {
-        val c = v.coerceIn(0f, 1f)
-        if (c == strength) return
-        strength = c
-        alpha = c
-        isVisible = c > 0.01f
-    }
-
+    fun setStrength(v: Float) { strength = v.coerceIn(0f, 1f) }
+    fun shape(w: Int, h: Int, r: Float, topSquare: Boolean = false) {}
     init {
-        // Hardware layer: onDraw only blits a cached bitmap (poni31). The
-        // poni29/30 version drew two BlurMaskFilter passes + a saveLayer +
-        // a fresh gradient on a SOFTWARE layer every morph frame, which
-        // made the whole animation laggy.
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         alpha = 0f
         isVisible = false
-    }
-
-    fun shape(w: Int, h: Int, r: Float, topSquare: Boolean = false) {
-        if (w == shapeW && h == shapeH && r == shapeR && topSquare == this.topSquare) return
-        shapeW = w; shapeH = h; shapeR = r; this.topSquare = topSquare
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (shapeW <= 0 || shapeH <= 0 || strength <= 0.01f || width <= 0 || height <= 0) return
-        val bmp = cachedShadow(shapeW, shapeH, shapeR, topSquare, pad, density)
-        dst.set(0f, 0f, width.toFloat(), height.toFloat())
-        canvas.drawBitmap(bmp, null, dst, bitmapPaint)
-    }
-
-    companion object {
-        private val dst = RectF()
-        private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-        // Shared across pill/bubbles/side pill. Keyed by size bucketed to
-        // 64px so a morph re-renders only a handful of times and stretches
-        // the (very soft) bitmap in between — invisible for a blur.
-        private val cache = LinkedHashMap<Long, android.graphics.Bitmap>(16, 0.75f, true)
-
-        private fun bucket(v: Int) = ((v + 63) / 64) * 64
-
-        private fun cachedShadow(w: Int, h: Int, r: Float, topSquare: Boolean,
-                                 pad: Int, density: Float): android.graphics.Bitmap {
-            val bw = bucket(w); val bh = bucket(h)
-            val br = (r / 16f).roundToInt() * 16
-            val key = (bw.toLong() shl 42) or (bh.toLong() shl 21) or
-                (br.toLong() shl 1) or (if (topSquare) 1L else 0L)
-            cache[key]?.let { return it }
-            val bmp = renderShadow(bw, bh, br.toFloat(), topSquare, pad, density)
-            cache[key] = bmp
-            while (cache.size > 24) {
-                val eldest = cache.entries.first()
-                cache.remove(eldest.key)
-                eldest.value.recycle()
-            }
-            return bmp
-        }
-
-        /** Render the halo once, at quarter resolution (it is a blur; the
-         *  upscale is invisible), with the directional gradient baked in:
-         *  full strength at top/sides, fading to almost nothing at the
-         *  bottom edge so nothing hangs below the pill (poni30). */
-        private fun renderShadow(w: Int, h: Int, r: Float, topSquare: Boolean,
-                                 pad: Int, density: Float): android.graphics.Bitmap {
-            val scale = 0.25f
-            val bmpW = ((w + pad * 2) * scale).roundToInt().coerceAtLeast(1)
-            val bmpH = ((h + pad * 2) * scale).roundToInt().coerceAtLeast(1)
-            val bmp = android.graphics.Bitmap.createBitmap(
-                bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            canvas.scale(scale, scale)
-            val rect = RectF(pad.toFloat(), pad.toFloat(), pad + w.toFloat(), pad + h.toFloat())
-            val path = Path()
-            if (topSquare) {
-                path.addRoundRect(rect, floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW)
-            } else {
-                path.addRoundRect(rect, r, r, Path.Direction.CW)
-            }
-            val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK; alpha = 78
-                maskFilter = BlurMaskFilter(10 * density, BlurMaskFilter.Blur.NORMAL)
-            }
-            val tight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK; alpha = 50
-                maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
-            }
-            val layer = canvas.saveLayer(0f, 0f, (w + pad * 2).toFloat(), (h + pad * 2).toFloat(), null)
-            canvas.drawPath(path, wide)
-            canvas.drawPath(path, tight)
-            val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
-            val top = pad * 0.15f
-            val bottom = pad + h + pad * 0.55f
-            mask.shader = LinearGradient(
-                0f, top, 0f, bottom,
-                intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0x8CFFFFFF.toInt(), 0x14FFFFFF),
-                floatArrayOf(0f, 0.42f, 0.78f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, 0f, (w + pad * 2).toFloat(), (h + pad * 2).toFloat(), mask)
-            canvas.restoreToCount(layer)
-            return bmp
-        }
     }
 }
 
@@ -1061,7 +957,7 @@ class IslandOverlay(
             if (host === sideBottom) child.rotation = if (geo.camSideLeft) -90f else 90f
         }
         sideBg.setColor(Color.BLACK)
-        sideBg.setStroke(0, Color.TRANSPARENT)
+        sideBg.setStroke(dp(1f), 0x33FFFFFF)
         val w = (geo.compactH * 0.88f).roundToInt() + dp(4)
         // A real Dynamic Island pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
@@ -1742,8 +1638,10 @@ class IslandOverlay(
         if (geo.landscape) {
             // Poni is solid black like the portrait island, whatever the theme/opacity.
             pillBg.setColor(Color.BLACK)
-            pillBg.setStroke(0, Color.TRANSPARENT)
-            (bubbleCircle.background as? GradientDrawable)?.setColor(Color.BLACK)
+            pillBg.setStroke(dp(1f), 0x33FFFFFF)
+            (bubbleCircle.background as? GradientDrawable)?.apply {
+                setColor(Color.BLACK); setStroke(dp(1f), 0x33FFFFFF)
+            }
             return
         }
         val p = palette
@@ -1753,7 +1651,7 @@ class IslandOverlay(
         when {
             prefs.outline -> pillBg.setStroke(dp(1.5f), ((a?.accent ?: p.fg) and 0x00FFFFFF) or (0x99 shl 24))
             p.stroke != 0 -> pillBg.setStroke(dp(1f), p.stroke)
-            else -> pillBg.setStroke(0, Color.TRANSPARENT)
+            else -> pillBg.setStroke(dp(1f), 0x33FFFFFF)
         }
         (bubbleCircle.background as? GradientDrawable)?.setColor(col)
     }
