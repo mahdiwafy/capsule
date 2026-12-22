@@ -136,8 +136,8 @@ object Demo {
         )
     }
 
-    fun payment(context: Context) = sys(context.applicationContext, "demo:pay", Kind.SYSTEM, "Paid to Blinkit",
-        "₹349.00 · UPI payment successful", "₹349", R.drawable.ic_check, Colors.GREEN, 5000, peek = true)
+    fun payment(context: Context) = sys(context.applicationContext, "demo:pay", Kind.SYSTEM, "Pembayaran berhasil",
+        "Rp25.000 · GoPay QRIS", "Rp25.000", R.drawable.ic_check, Colors.GREEN, 5000, peek = true)
 
     fun earbuds(context: Context) = sys(context.applicationContext, "sys", Kind.SYSTEM, "Redmi Buds 6",
         "Connected · battery 82%", "82%", R.drawable.ic_headphones, Colors.GREEN, 3200, progress = 0.82f)

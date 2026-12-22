@@ -82,6 +82,8 @@ class IslandOverlay(
         val landscape: Boolean = false,
         /** Landscape camera position: ongoing activities stay there, as in portrait. */
         val camSideLeft: Boolean = false, val camCenterY: Int = 0, val camD: Int = 0, val camCenterX: Int = 0,
+        /** Outer margin of the expanded card: left = right = top (poni28 formula). */
+        val expandedMargin: Int = 0,
     )
 
     companion object {
@@ -286,8 +288,12 @@ class IslandOverlay(
         curW = v[0].roundToInt().coerceAtLeast(1)
         curH = v[1].roundToInt().coerceAtLeast(1)
         curR = v[2].coerceAtLeast(0f)
+        // Window BEFORE the pill grows: applyPill-first let one frame draw at
+        // the new spring size inside the old window (top clipped on opening).
+        // setWindow's morphing guard keeps it at target+overshoot slack, and
+        // applyWindow dedupes, so this is free when nothing changed.
+        if (attached && mode != Mode.HIDDEN) setWindow(curW, curH)
         applyPill(curW, curH, curR)
-        if (attached && mode != Mode.HIDDEN && curH + dp(8) > params.height) setWindow(curW, curH)
         applyContentProgress()
     }
     private var springTargetW = 0
@@ -467,6 +473,28 @@ class IslandOverlay(
             v.onApplyWindowInsets(insets)
         }
 
+        // Top slack inside the drawing window (setWindow shifts the window up
+        // by the same amount, so the pill stays exactly where it was): the
+        // pill is never flush with the window's top edge while it morphs.
+        root.setPadding(0, dp(16), 0, 0)
+        // Soft edge (poni28): a real backdrop blur is not available to an
+        // overlay (no wallpaper/status-bar access, and RenderEffect on our
+        // own layer would blur the island text itself), so the pill casts a
+        // soft elevation shadow instead. The black edge fades into the
+        // status bar instead of cutting the icons beside it off hard.
+        // Shadow shape follows the pill outline, so it morphs with the spring
+        // and never covers more than a faint gradient around the pill.
+        pill.elevation = dp(10).toFloat()
+        pill.outlineAmbientShadowColor = 0x59000000
+        pill.outlineSpotShadowColor = 0x59000000
+        for (circle in listOf(bubbleCircle, leftBubbleCircle)) {
+            circle.elevation = dp(6).toFloat()
+            circle.outlineAmbientShadowColor = 0x59000000
+            circle.outlineSpotShadowColor = 0x59000000
+        }
+        sidePill.elevation = dp(8).toFloat()
+        sidePill.outlineAmbientShadowColor = 0x59000000
+        sidePill.outlineSpotShadowColor = 0x59000000
         curW = geo.idleW; curH = geo.idleH; curR = geo.idleH / 2f
         spring.snap(curW.toFloat(), curH.toFloat(), curR)
         applyPill(curW, curH, curR)
@@ -619,9 +647,16 @@ class IslandOverlay(
         // In landscape the poni card keeps a portrait-like width instead of spanning the long edge.
         // Landscape poni: wider and shorter beats tall — the long edge has room sideways,
         // while height is what covers the video/game underneath.
+        // Margin formula: margin = top-edge distance to the expanded card's
+        // top (compact top + user offset Y, clamped 8..28dp; pop-up width
+        // setting scales the margin), expanded width = screenW - 2*margin,
+        // so left = right = top margin. Landscape keeps its width cap (a
+        // full-width card would be absurd there) with a 16dp top margin.
+        val expandedMargin = if (landscape) dp(16)
+            else MorphLogic.expandedMarginPx(top, dp(prefs.offsetY), prefs.popupWidth, dp(8), dp(28))
         val expandedW = if (landscape) when (prefs.popupWidth) { 0 -> dp(470); 2 -> dp(640); else -> dp(560) }
-            .coerceAtMost(sw - dp(24))
-        else when (prefs.popupWidth) { 0 -> (sw * 0.84f).roundToInt(); 2 -> sw - dp(6); else -> sw - dp(16) }
+            .coerceAtMost(sw - 2 * expandedMargin)
+        else sw - 2 * expandedMargin
         binder.expandedScale = when {
             landscape && prefs.popupLargeText -> 1.02f
             landscape -> 0.84f // poni20: poni19 felt too small overall; scale back up a little (poni18 was 0.86)
@@ -641,7 +676,7 @@ class IslandOverlay(
         val camCenterX = sideCut?.centerX() ?: if (camSideLeft) sbH / 2 else sw - sbH / 2
         val sideCamD = sideCut?.let { minOf(it.width(), it.height()) }?.takeIf { it >= dp(5) } ?: camD
         return Geo(sw, sh, cx, top, idle, idle, camD + dp(10), expandedW, compactH, compactW, landscape,
-            camSideLeft, camCenterY, sideCamD, camCenterX)
+            camSideLeft, camCenterY, sideCamD, camCenterX, expandedMargin)
     }
 
     // ------------------------------------------------------------------ state machine
@@ -911,7 +946,7 @@ class IslandOverlay(
             sideSpring.cancel(zeroVelocity = true)
             sideAnimator?.cancel()
             val from = if (sideCurH > 0) sideCurH else geo.camD + dp(8)
-            if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f; onEnd?.invoke(); return }
+            if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); if (!sideRetracting) finishSideFade(); onEnd?.invoke(); return }
             sideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = (300 / prefs.animSpeed).roundToInt().toLong()
                 interpolator = android.view.animation.DecelerateInterpolator()
@@ -1182,6 +1217,11 @@ class IslandOverlay(
                 val th = if (g.landscape) dp(4) else g.idleH
                 retracting = true; morphGen++; lastMorphT = 0f
                 contentSpring.cancel(); morphOverride = null
+                // A ghost/other host from an interrupted morph must not ride
+                // the retract or resurface on the next opening.
+                if (ghost.isVisible) { ghost.isVisible = false; resetMorphView(ghost) }
+                ghost.setImageBitmap(null); ghostBitmap?.recycle(); ghostBitmap = null
+                for (host in listOf(compactRow, expandedHost)) if (host !== out) { resetMorphView(host); host.isVisible = false }
                 fadeView = out; morphOut = null; flips = emptyList(); declineView = null
                 morphFromW = curW; morphFromH = curH; morphToW = tw; morphToH = th
                 animateTo(tw, th, if (g.landscape) dp(18).toFloat() else th / 2f) {
@@ -1189,6 +1229,7 @@ class IslandOverlay(
                     if (mode == Mode.HIDDEN) {
                         root.visibility = View.INVISIBLE
                         setWindow(1, 1)
+                        finishContentFade()
                     }
                 }
                 applyContentProgress()
@@ -1207,7 +1248,7 @@ class IslandOverlay(
         when (target) {
             Mode.IDLE -> if (prefs.idleStyle == com.ajit.dynamicisland.core.IdleInfo.Style.INFO && !prefs.calibrate) {
                 // Info pill (2.4): one item left and one right of the camera, kept current every second.
-                expandedHost.isVisible = outHost === expandedHost
+                expandedHost.isVisible = morphOutHost === expandedHost || (!swap && morphOut === expandedHost)
                 compactRow.isVisible = true
                 privacyDot.isVisible = privacy
                 setBubbles(null, null)
@@ -1223,8 +1264,8 @@ class IslandOverlay(
                 animateTo(tw, g.compactH, pillRadius(g.compactH))
                 if (swap) fadeIn(compactRow, morphOutHost)
             } else {
-                compactRow.isVisible = outHost === compactRow
-                expandedHost.isVisible = outHost === expandedHost
+                compactRow.isVisible = morphOutHost === compactRow || (!swap && morphOut === compactRow)
+                expandedHost.isVisible = morphOutHost === expandedHost || (!swap && morphOut === expandedHost)
                 privacyDot.isVisible = privacy
                 setBubbles(null, null)
                 applyLook(null, idle = true)
@@ -1235,7 +1276,7 @@ class IslandOverlay(
             }
             Mode.COMPACT -> {
                 val act = a!!
-                expandedHost.isVisible = outHost === expandedHost
+                expandedHost.isVisible = morphOutHost === expandedHost || (!swap && morphOut === expandedHost)
                 compactRow.isVisible = true
                 privacyDot.isVisible = privacy
                 // Symmetric end padding: the Answer pill on the right sits as
@@ -1282,14 +1323,14 @@ class IslandOverlay(
                 if (swap) fadeIn(compactRow, morphOutHost)
             }
             Mode.EXPANDED -> {
-                compactRow.isVisible = outHost === compactRow
+                compactRow.isVisible = morphOutHost === compactRow || (!swap && morphOut === compactRow)
                 privacyDot.isVisible = privacy
                 // Landscape poni keeps its queue circles while expanded; portrait
                 // expanded is nearly full-width, so no room for circles there.
                 setBubbles(if (g.landscape) queueNext else null, if (g.landscape) queuePrev else null)
                 expandedHost.isVisible = true
                 expandedHost.removeAllViews()
-                val topPad = if (g.landscape) dp(6) else g.compactH + dp(2)
+                val topPad = if (g.landscape) dp(16) else g.compactH + dp(6)
                 val content = if (expandedId == TOOLS_ID) {
                     val ids = prefs.tools
                     val pages = ToolLayout.pages(ids, prefs.toolsPerPage)
@@ -1318,6 +1359,9 @@ class IslandOverlay(
             }
             Mode.HIDDEN -> Unit
         }
+        // Re-post/refresh of the same activity (swap=false) with no morph
+        // running must not leave a stale compact/ghost layer over the card.
+        if (!swap && !spring.running && !contentSpring.running && animator?.isRunning != true) finishContentFade()
         if (tickers.isNotEmpty()) startTicking() else stopTicking()
     }
 
@@ -1529,17 +1573,34 @@ class IslandOverlay(
         (bubbleCircle.background as? GradientDrawable)?.setColor(col)
     }
 
+    /** Full outer top margin for the expanded card: side margin of the card
+     *  (clamped 8..16dp) minus where the compact pill's top already sits, so
+     *  expanded top margin == side margins. Landscape poni top is the screen
+     *  edge, so the expanded card floats 16dp below it like a card. */
+    private fun expandedTopOffset(): Int {
+        // Card top lands exactly expandedMargin below the screen top:
+        // compact top (geo.top + offset Y in portrait, screen edge in
+        // landscape) plus this offset, grown in over the morph.
+        val compactTop = geo.top + if (geo.landscape) 0 else dp(prefs.offsetY)
+        return geo.expandedMargin - compactTop
+    }
+
+    private fun currentTopOffset(h: Int): Int =
+        MorphLogic.topOffsetPx(h, geo.compactH, expandedTopOffset(), dp(48))
+
     private fun applyPill(w: Int, h: Int, r: Float) {
         val lp = pill.layoutParams ?: LinearLayout.LayoutParams(w, h)
         lp.width = w; lp.height = h
-        (lp as? LinearLayout.LayoutParams)?.topMargin = if (geo.landscape) 0 else max(0, (geo.compactH - h) / 2)
+        val topOffset = currentTopOffset(h)
+        (lp as? LinearLayout.LayoutParams)?.topMargin =
+            (if (geo.landscape) 0 else max(0, (geo.compactH - h) / 2)) + topOffset
         pill.layoutParams = lp
-        if (geo.landscape) {
+        if (geo.landscape && topOffset <= dp(2)) {
             // Notch shape: top corners square (merged with the screen edge), bottom corners round.
             pillBg.cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
         } else {
             pillBg.cornerRadii = null
-            pillBg.cornerRadius = r
+            pillBg.cornerRadius = MorphLogic.clampRadius(r, w, h)
         }
         // clipToOutline caches the background outline; without this the clip
         // shape lags the spring radius and can slice the card's corners.
@@ -1660,7 +1721,7 @@ class IslandOverlay(
             // the green pill reads as morphing into the big button, not vanishing.
             o.alpha = 1f - smooth(0.25f, 0.85f, tc)
             val os = 1f - 0.035f * tc; o.scaleX = os; o.scaleY = os
-            o.translationY = tc * dp(if (expanding) -3 else 5).toFloat()
+            o.translationY = MorphLogic.outgoingDy(expanding, tc, dp(5).toFloat())
         }
         for (f in flips) {
             val k = 1f - tc
@@ -1685,6 +1746,22 @@ class IslandOverlay(
         pendingGhost = false; lastMorphT = 0f
         resetMorphView(fadeView)
         morphOut?.takeIf { it !== fadeView }?.let { resetMorphView(it); it.isVisible = false }
+        // Single-representation invariant: exactly one host may stay visible
+        // (the incoming one), whatever path the morph took — interrupt,
+        // retarget, re-post while expanded, retract. poni27 only hid
+        // morphOut, so a snapshotted live compact host stayed on screen.
+        val keep = fadeView ?: when (mode) {
+            Mode.EXPANDED -> expandedHost
+            Mode.COMPACT, Mode.IDLE -> compactRow
+            Mode.HIDDEN -> null
+        }
+        for (host in listOf(compactRow, expandedHost)) {
+            if (host !== keep || (mode == Mode.EXPANDED && host === compactRow) ||
+                (mode == Mode.COMPACT && host === expandedHost)) {
+                resetMorphView(host); host.isVisible = false
+            }
+        }
+        keep?.let { if (mode != Mode.HIDDEN) it.isVisible = true }
         if (ghost.isVisible) { ghost.isVisible = false; resetMorphView(ghost) }
         ghost.setImageBitmap(null); ghostBitmap?.recycle(); ghostBitmap = null
         for (f in flips) resetMorphView(f.view)
@@ -1819,8 +1896,11 @@ class IslandOverlay(
         // (If the touch window couldn't be added, the drawing window takes touches, so keep it island-sized.)
         params.width = if (touchAttached) half * 2 else w
         params.x = if (touchAttached) c - half else c - w / 2
-        params.height = h
-        params.y = y
+        // +dp(16) top slack, compensated by root's top padding (see attach):
+        // window always contains the pill plus morph overshoot above it too.
+        // Bottom slack too, so the soft shadow is never clipped by the window.
+        params.height = h + dp(16) + dp(14) + max(0, expandedTopOffset())
+        params.y = y - dp(16)
         applyWindow(root, params, touch = false)
         // Touch window: exactly what the island shows, like the single window before 2.4.2.
         // Landscape poni gets extra grab room: the compact notch is short, and a swipe
@@ -1833,7 +1913,7 @@ class IslandOverlay(
         // steal touches from the app underneath.
         touchParams.height = if (geo.landscape && mode == Mode.COMPACT) max(h, dp(96)) else h
         touchParams.x = c - w / 2 - touchPadX
-        touchParams.y = y
+        touchParams.y = y + currentTopOffset(curH)
         if (touchAttached) applyWindow(touchView, touchParams, touch = true)
     }
 
@@ -2004,8 +2084,15 @@ class IslandOverlay(
             for ((tag, view) in outTags) if (view.width > 0) outRects[tag] = rectOnScreen(view)
         }
         // Clear any previous morph cleanly (interrupt: roles swap, velocity kept by spring).
-        if (fadeView !== v && fadeView !== out) resetMorphView(fadeView)
+        if (fadeView !== v && fadeView !== out) fadeView?.let { resetMorphView(it); it.isVisible = false }
         if (morphOut !== out && morphOut !== v) morphOut?.let { resetMorphView(it); it.isVisible = false }
+        if (out !== ghost && ghost.isVisible) {
+            ghost.isVisible = false; resetMorphView(ghost)
+            ghost.setImageBitmap(null); ghostBitmap?.recycle(); ghostBitmap = null
+        }
+        for (host in listOf(compactRow, expandedHost)) {
+            if (host !== v && host !== out) { resetMorphView(host); host.isVisible = false }
+        }
         for (f in flips) if (f.view.parent != null) resetMorphView(f.view)
         flips = emptyList(); declineView = null
         fadeView = v; morphOut = out
@@ -2046,13 +2133,14 @@ class IslandOverlay(
             val inTags = mutableMapOf<String, View>(); tagged(v, inTags)
             declineView = inTags["morph-decline"]
             val list = mutableListOf<Flip>()
+            val pillLoc = IntArray(2); pill.getLocationOnScreen(pillLoc)
             for ((tag, view) in inTags) {
                 if (tag == "morph-decline") continue
                 val from = outRects[tag] ?: continue
                 if (view.width <= 0 || view.height <= 0) continue
                 val to = rectOnScreen(view)
                 view.pivotX = 0f; view.pivotY = 0f
-                list += Flip(view, from[0] - to[0], from[1] - to[1],
+                list += Flip(view, from[0] - to[0], MorphLogic.flipDy(from[1], to[1], pillLoc[1].toFloat()),
                     (from[2] / to[2]).coerceIn(0.45f, 1.6f), (from[3] / to[3]).coerceIn(0.45f, 1.6f))
             }
             flips = list

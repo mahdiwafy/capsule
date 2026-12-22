@@ -16,14 +16,7 @@ import java.util.Objects
 /** Turns a posted notification into an island activity (or null when it shouldn't show). */
 object NotificationParser {
 
-    private val PAYMENT_APPS = setOf(
-        "com.google.android.apps.walletnfcrel",      // Google Wallet
-        "com.google.android.apps.nbu.paisa.user",    // Google Pay (India)
-        "com.phonepe.app", "net.one97.paytm", "in.org.npci.upiapp", "com.dreamplug.androidapp", // PhonePe, Paytm, BHIM, CRED
-        "com.mipay.wallet.in",
-    )
-    private val PAYMENT_WORDS = Regex("(?i)\\b(paid|payment|sent|received|debited|credited|successful|transaction)\\b")
-    private val AMOUNT = Regex("(₹|Rs\\.?|INR|\\$|€|£)\\s?[0-9][0-9,]*(\\.[0-9]{1,2})?")
+    // Payment detection lives in PaymentLogic (Indonesian wallets/banks + UPI).
     private val RECORDER = Regex("(?i)(screenrecorder|soundrecorder|voicerecorder|recorder)")
     private val LIVE_APPS = setOf(
         "com.cricbuzz.android", "com.july.cricinfo", "com.espn.score_center", "com.onefootball.android.onefootball",
@@ -114,14 +107,14 @@ object NotificationParser {
             )
         }
 
-        // ---- Payments (Google Wallet tap-to-pay, UPI apps) – like Apple Pay confirmations ---------
-        if (!ongoing && pkg in PAYMENT_APPS && prefs.fPayments) {
-            val all = "${title ?: ""} ${text ?: ""}"
-            if (PAYMENT_WORDS.containsMatchIn(all)) {
+        // ---- Payments (GoPay/DANA/OVO/ShopeePay/banks, Google Wallet, UPI) – Apple Pay style -------
+        if (!ongoing && prefs.fPayments) {
+            val payment = PaymentLogic.detect(pkg, label, title, text)
+            if (payment != null) {
                 return IslandActivity(
                     id = id, kind = Kind.SYSTEM, packageName = pkg, title = title ?: "Payment", text = text,
                     icon = ctx.getDrawable(com.ajit.dynamicisland.R.drawable.ic_check), tintIcon = true,
-                    accent = Colors.GREEN, compactText = AMOUNT.find(all)?.value ?: "Done",
+                    accent = Colors.GREEN, compactText = payment.amount ?: "Berhasil",
                     contentIntent = n.contentIntent, appLabel = label,
                     peek = true, peekMs = 3500, expiresAt = now + 5000,
                     contentHash = Objects.hash(title?.toString(), text?.toString()),

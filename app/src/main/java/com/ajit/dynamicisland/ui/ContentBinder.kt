@@ -184,7 +184,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val hidden = host.hideContent(a)
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), topPad, dp(18), dp(16))
+            setPadding(dp(18), topPad, dp(18), dp(18))
         }
 
         // Header: artwork | title + text | accessory
@@ -388,7 +388,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun buildTools(topPad: Int, cells: List<ToolCell>, page: Int, pages: Int, input: InputState?): View {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), topPad, dp(14), dp(14))
+            setPadding(dp(18), topPad, dp(18), dp(18))
         }
         col.addView(label("Island tools", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -424,7 +424,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun buildInbox(topPad: Int, entries: List<com.ajit.dynamicisland.core.inbox.InboxEntry>, unread: Int, locked: Boolean): View {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), topPad, dp(18), dp(14))
+            setPadding(dp(18), topPad, dp(18), dp(18))
         }
         col.addView(label(if (unread > 0) "Inbox · $unread unread" else "Inbox", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -467,7 +467,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun buildStack(topPad: Int, rows: List<IslandActivity>, currentId: String?, total: Int): View {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), topPad, dp(18), dp(14))
+            setPadding(dp(18), topPad, dp(18), dp(18))
         }
         col.addView(label("$total Activities", pal.fg3, 12f).apply {
             gravity = Gravity.CENTER

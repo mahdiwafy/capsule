@@ -27,7 +27,7 @@ data class InboxEntry(
     val category: String,
 ) {
     val otp: String? get() = Otp.extract("$title $text")
-    val isPayment: Boolean get() = pkg in InboxStore.PAYMENT_APPS || InboxStore.PAYMENT_WORDS.containsMatchIn("$title $text")
+    val isPayment: Boolean get() = com.ajit.dynamicisland.core.PaymentLogic.isPayment(pkg, app, title, text)
     val isMessage: Boolean get() = category == "msg"
 }
 
@@ -38,11 +38,6 @@ enum class InboxFilter(val label: String) { ALL("All"), UNREAD("Unread"), MESSAG
  * than the retention period). Title/text are AES-GCM encrypted with a Keystore key.
  */
 object InboxStore {
-    val PAYMENT_APPS = setOf(
-        "com.google.android.apps.walletnfcrel", "com.google.android.apps.nbu.paisa.user",
-        "com.phonepe.app", "net.one97.paytm", "in.org.npci.upiapp", "com.dreamplug.androidapp",
-    )
-    val PAYMENT_WORDS = Regex("(?i)\\b(paid|payment|debited|credited|received ₹|sent ₹|rs\\.? ?[0-9]|₹ ?[0-9])")
     private const val MAX_ROWS = 2000
 
     private val exec = Executors.newSingleThreadExecutor()
