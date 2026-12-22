@@ -21,7 +21,7 @@ import com.mahdiwafy.capsule.core.plugins.IslandPlugin
 import com.mahdiwafy.capsule.core.plugins.PluginPrefs
 import com.mahdiwafy.capsule.core.plugins.PluginSetting
 import com.mahdiwafy.capsule.ui.hig.Hig
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.mahdiwafy.capsule.ui.hig.Sheet
 
 /**
  * One internal plugin's page, rendered by the host from the plugin's declarative schema:
@@ -43,12 +43,11 @@ class PluginActivity : AppCompatActivity() {
         // nothing at all, so offer the system settings page instead of a dead row.
         val perm = askedPermission
         if (!granted && perm != null && !shouldShowRequestPermissionRationale(perm)) {
-            MaterialAlertDialogBuilder(this).setTitle("Permission is off")
-                .setMessage("Android won't ask again. You can allow it in system Settings for Capsule.")
-                .setPositiveButton("Open Settings") { _, _ ->
+            Sheet.show(this, "Permission Off", "Allow it in system Settings.",
+                actions = listOf(Sheet.Action("Open Settings", Sheet.Kind.PRIMARY) {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:$packageName")))
-                }.setNegativeButton("Not now", null).show()
+                }), cancelLabel = "Not Now")
         }
     }
     private val sliderHandler = Handler(Looper.getMainLooper())
@@ -62,11 +61,12 @@ class PluginActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(hig.bg) }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = hig.dp(48); setPadding(hig.dp(4), 0, 0, 0)
+            minimumHeight = hig.dp(52); setPadding(hig.dp(16), hig.dp(6), hig.dp(16), 0)
         }
         val back = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = hig.dp(48); setPadding(hig.dp(4), 0, hig.dp(12), 0)
+            minimumHeight = hig.dp(40); setPadding(hig.dp(10), 0, hig.dp(14), 0)
+            background = hig.rounded(hig.fill, 20)
             addView(ImageView(this@PluginActivity).apply { setImageResource(R.drawable.ic_back); setColorFilter(hig.blue) },
                 LinearLayout.LayoutParams(hig.dp(22), hig.dp(22)))
             addView(hig.text("Plugins", Hig.Style.BODY, hig.blue))
@@ -74,7 +74,7 @@ class PluginActivity : AppCompatActivity() {
         }
         bar.addView(back)
         root.addView(bar, hig.mp())
-        val page = hig.page(plugin?.name ?: "Plugin", plugin?.description, topPad = 0)
+        val page = hig.page(plugin?.name ?: "Plugin", null, topPad = 0, bottomPad = 40)
         root.addView(page.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.column.addView(column, hig.mp())
@@ -101,7 +101,7 @@ class PluginActivity : AppCompatActivity() {
         val enabled = ModuleRegistry.isEnabled(p.id)
 
         val head = hig.section(column)
-        head.add(hig.toggle(p.name, enabled, if (enabled) "On — part of this app" else "Off",
+        head.add(hig.toggle(p.name, enabled, null,
             p.iconRes, Hig.Tile.BLUE) { on -> ModuleRegistry.setApproved(p.id, on); render() })
 
         if (p.permissions.isNotEmpty()) {
@@ -125,11 +125,11 @@ class PluginActivity : AppCompatActivity() {
         // plugin is off its tools section used to vanish, so the panel layout
         // could not be prepared (or cleaned up) until it was turned back on.
         if (p.tools.isNotEmpty()) {
-            val s = hig.section(column, "Capsule tools",
-                footer = if (enabled) null else "Shown in the panel once ${p.name} is on.")
+            val s = hig.section(column, "Tools",
+                footer = if (enabled) null else "Available when ${p.name} is on.")
             p.tools.forEach { t ->
                 val fullId = ModuleRegistry.toolFullId(p.id, t.id)
-                s.add(hig.toggle(t.label, ModuleRegistry.isToolShown(fullId), "Show in the Capsule tools panel") { on ->
+                s.add(hig.toggle(t.label, ModuleRegistry.isToolShown(fullId)) { on ->
                     ModuleRegistry.setToolShown(fullId, on)
                 })
             }
@@ -153,11 +153,11 @@ class PluginActivity : AppCompatActivity() {
             val current = pp.string(setting.key, setting.default) ?: setting.default
             val label = setting.options.firstOrNull { it.first == current }?.second ?: current
             hig.row(setting.title, setting.subtitle, value = label, chevron = true) {
-                MaterialAlertDialogBuilder(this).setTitle(setting.title)
-                    .setItems(setting.options.map { it.second }.toTypedArray()) { _, i ->
-                        pp.putString(setting.key, setting.options[i].first)
-                        ModuleRegistry.settingChanged(p.id, setting.key); render()
-                    }.show()
+                Sheet.choices(this, setting.title, setting.options.map { it.second },
+                    setting.options.indexOfFirst { it.first == current }) { i ->
+                    pp.putString(setting.key, setting.options[i].first)
+                    ModuleRegistry.settingChanged(p.id, setting.key); render()
+                }
             }
         }
         is PluginSetting.MultiChoice -> {
@@ -173,20 +173,15 @@ class PluginActivity : AppCompatActivity() {
             hig.row(setting.title, setting.subtitle, value = value, chevron = setting.options.isNotEmpty()) {
                 if (setting.options.isEmpty()) return@row
                 val checked = setting.options.map { it.first in selected }.toBooleanArray()
-                MaterialAlertDialogBuilder(this).setTitle(setting.title)
-                    .setMultiChoiceItems(setting.options.map { it.second }.toTypedArray(), checked) { _, i, on ->
-                        checked[i] = on
-                    }
-                    .setPositiveButton("Done") { _, _ ->
-                        pp.putStringSet(setting.key,
-                            setting.options.filterIndexed { i, _ -> checked[i] }.map { it.first }.toSet())
-                        ModuleRegistry.settingChanged(p.id, setting.key); render()
-                    }
-                    .setNeutralButton("All") { _, _ ->
+                Sheet.multiChoices(this, setting.title, setting.options.map { it.second }, checked,
+                    extra = Sheet.Action("All") {
                         pp.putStringSet(setting.key, emptySet())
                         ModuleRegistry.settingChanged(p.id, setting.key); render()
-                    }
-                    .setNegativeButton("Cancel", null).show()
+                    }) { result ->
+                    pp.putStringSet(setting.key,
+                        setting.options.filterIndexed { i, _ -> result[i] }.map { it.first }.toSet())
+                    ModuleRegistry.settingChanged(p.id, setting.key); render()
+                }
             }
         }
         is PluginSetting.Action -> hig.row(setting.title, setting.subtitle,

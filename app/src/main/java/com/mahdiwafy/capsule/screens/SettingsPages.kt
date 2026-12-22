@@ -22,7 +22,7 @@ import com.mahdiwafy.capsule.service.IslandNotificationListener
 import com.mahdiwafy.capsule.ui.Themes
 import com.mahdiwafy.capsule.ui.circle
 import com.mahdiwafy.capsule.ui.hig.Hig
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.mahdiwafy.capsule.ui.hig.Sheet
 
 /** The pages behind each Settings row. Each builds into [column]; [refresh] rebuilds it. */
 class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, private val column: LinearLayout) {
@@ -60,29 +60,25 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
                 onClick = { prefs.sp.edit().putString(Prefs.THEME, th.id).apply(); build(PAGE_LOOK) }))
         }
         idle()
-        val size = hig.section(column, "Size and shape", "Sizes start from your phone's status bar and camera hole. The real island updates while you drag.")
+        val size = hig.section(column, "Size")
         slider(size, "Width", Prefs.WIDTH_SCALE, 60f, 180f, 100f, "%")
         slider(size, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
-        slider(size, "Corner roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
+        slider(size, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
         slider(size, "Opacity", Prefs.OPACITY, 20f, 100f, 100f, "%")
-        sw(size, "Glow outline in the activity's colour", Prefs.OUTLINE, false)
+        sw(size, "Glow outline", Prefs.OUTLINE, false)
         slider(size, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")
-        val pop = hig.section(column, "Pop-ups", "How wide a pop-up opens and how big its text is. How long it stays open is under Behaviour → Preview time.")
-        listOf("Narrow", "Standard", "Wide").forEachIndexed { i, label ->
-            pop.add(hig.row(label, if (i == 1) "Default" else null, trailing = if (prefs.popupWidth == i) check() else null,
-                onClick = { prefs.setInt(Prefs.POPUP_WIDTH, i); build(PAGE_LOOK) }).apply {
-                contentDescription = "Pop-up width $label" + if (prefs.popupWidth == i) ", selected" else ""
-            })
-        }
-        sw(pop, "Larger text in pop-ups", Prefs.POPUP_LARGE_TEXT, false)
-        val fit = hig.section(column, "Invisible at rest",
-            "With nothing running, the island shrinks to exactly your camera hole. Turn on Calibrate (the hole turns red), line it up with the sliders, then turn Calibrate off.")
-        sw(fit, "Calibrate", Prefs.CALIBRATE, false, "Show the resting island in red")
+        val pop = hig.section(column, "Pop-ups")
+        pop.add(hig.segmented("Width", listOf("Narrow", "Standard", "Wide"), prefs.popupWidth) {
+            prefs.setInt(Prefs.POPUP_WIDTH, it); build(PAGE_LOOK)
+        })
+        sw(pop, "Larger text", Prefs.POPUP_LARGE_TEXT, false)
+        val fit = hig.section(column, "Fit", "Calibrate shows the resting island in red.")
+        sw(fit, "Calibrate", Prefs.CALIBRATE, false)
         slider(fit, "Camera hole size", Prefs.HOLE_ADJUST, -20f, 30f, 0f, " px")
         slider(fit, "Move sideways", Prefs.OFFSET_X, -60f, 60f, 0f, " dp")
         slider(fit, "Move down", Prefs.OFFSET_Y, -20f, 40f, 0f, " dp")
         val r = hig.section(column)
-        r.add(hig.action("Reset look and position", destructive = true) { prefs.resetLook(); build(PAGE_LOOK) })
+        r.add(hig.action("Reset", destructive = true) { prefs.resetLook(); build(PAGE_LOOK) })
     }
 
     private fun check() = hig.text("✓", Hig.Style.HEADLINE, hig.blue)
@@ -90,11 +86,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     /** When nothing is running (2.4, GitHub issue #1): hidden, just the camera, or the info pill with two items you choose. */
     private fun idle() {
         val style = prefs.idleStyle
-        val s = hig.section(column, "When idle", when (style) {
-            com.mahdiwafy.capsule.core.IdleInfo.Style.INFO -> "With nothing running, the island stays as a small pill showing what you choose on each side of the camera. Long-press it for your tools."
-            com.mahdiwafy.capsule.core.IdleInfo.Style.CAMERA -> "With nothing running, the island shrinks to exactly your camera hole, so it's invisible."
-            com.mahdiwafy.capsule.core.IdleInfo.Style.HIDDEN -> "With nothing running, the island is hidden. Long-press needs the pill, so tools open from the app."
-        })
+        val s = hig.section(column, "When Idle")
         com.mahdiwafy.capsule.core.IdleInfo.Style.entries.reversed().forEach { st ->
             s.add(hig.row(st.label, trailing = if (st == style) check() else null, onClick = {
                 prefs.setIdleStyle(st); build(PAGE_LOOK)
@@ -105,84 +97,69 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             fun pick(left: Boolean) {
                 val all = com.mahdiwafy.capsule.core.IdleInfo.Item.entries
                 val cur = if (left) prefs.idleLeft else prefs.idleRight
-                MaterialAlertDialogBuilder(a).setTitle(if (left) "Left of the Camera" else "Right of the Camera")
-                    .setSingleChoiceItems(all.map { it.label }.toTypedArray(), all.indexOf(cur)) { d, i -> prefs.setIdleItem(left, all[i]); d.dismiss(); build(PAGE_LOOK) }
-                    .setNegativeButton("Cancel", null).show()
+                Sheet.choices(a, if (left) "Left" else "Right", all.map { it.label }, all.indexOf(cur)) { i ->
+                    prefs.setIdleItem(left, all[i]); build(PAGE_LOOK)
+                }
             }
-            items.add(hig.nav("Left of the Camera", value = prefs.idleLeft.label) { pick(true) })
-            items.add(hig.nav("Right of the Camera", value = prefs.idleRight.label) { pick(false) })
+            items.add(hig.nav("Left", value = prefs.idleLeft.label) { pick(true) })
+            items.add(hig.nav("Right", value = prefs.idleRight.label) { pick(false) })
         }
     }
 
     // ---- What shows ----
     private fun shows() {
-        val s = hig.section(column, "Show in the island")
-        sw(s, "Messages and quick reply", Prefs.F_MESSAGES, true)
-        sw(s, "Now playing", Prefs.F_MEDIA, true, "Any music or video app")
-        sw(s, "Calls", Prefs.F_CALLS, true, "Phone, WhatsApp, Telegram…")
-        sw(s, "Timers and stopwatches", Prefs.F_TIMERS, true)
+        val s = hig.section(column, "Show")
+        sw(s, "Messages", Prefs.F_MESSAGES, true)
+        sw(s, "Now playing", Prefs.F_MEDIA, true)
+        sw(s, "Calls", Prefs.F_CALLS, true)
+        sw(s, "Timers", Prefs.F_TIMERS, true)
         sw(s, "Navigation", Prefs.F_NAV, true)
-        sw(s, "Downloads, deliveries, uploads", Prefs.F_PROGRESS, true)
-        sw(s, "Live scores, rides, Live Updates", Prefs.F_LIVE, true)
-        sw(s, "Payment confirmations", Prefs.F_PAYMENTS, true)
-        sw(s, "Screen and voice recording", Prefs.F_RECORDING, true)
-        sw(s, "Every other notification", Prefs.F_ALL, true)
+        sw(s, "Progress", Prefs.F_PROGRESS, true)
+        sw(s, "Live updates", Prefs.F_LIVE, true)
+        sw(s, "Payments", Prefs.F_PAYMENTS, true)
+        sw(s, "Recording", Prefs.F_RECORDING, true)
+        sw(s, "Other notifications", Prefs.F_ALL, true)
         val sys = hig.section(column, "System")
-        sw(sys, "Charging, silent, Bluetooth, flashlight", Prefs.F_SYSTEM, true)
-        sw(sys, "Internet lost and back, hotspot, NFC", Prefs.CONNECTIVITY, true)
-        sw(sys, "Camera and microphone in-use dots", Prefs.F_PRIVACY_DOTS, true)
+        sw(sys, "System glimpses", Prefs.F_SYSTEM, true)
+        sw(sys, "Connectivity", Prefs.CONNECTIVITY, true)
+        sw(sys, "Camera & mic dots", Prefs.F_PRIVACY_DOTS, true)
         sw(sys, "Unlock animation", Prefs.UNLOCK_ANIM, true)
     }
 
     // ---- Behaviour ----
     private fun behaviour() {
-        val s = hig.section(column, "Tap and expand")
-        sw(s, "Tap to preview", Prefs.TAP_PREVIEW, true, "Tap again or Open to open the app")
-        sw(s, "Pop open for new messages and calls", Prefs.PEEK, true)
+        val s = hig.section(column, "Tap")
+        sw(s, "Tap to preview", Prefs.TAP_PREVIEW, true)
+        sw(s, "Pop open", Prefs.PEEK, true, "New messages and calls")
         slider(s, "Preview time", Prefs.PEEK_SECONDS, 2f, 10f, 5f, " s")
-        listOf("Off", "Soft", "Normal", "Strong").forEachIndexed { level, label ->
-            s.add(hig.row("Haptics · $label", if (level == 2) "Default" else null,
-                trailing = if (prefs.hapticIntensity == level) check() else null,
-                onClick = {
-                    prefs.setHapticIntensity(level)
-                    Haptics.play(a, Haptics.Moment.TAP, level)
-                    build(PAGE_BEHAVIOUR)
-                }).apply {
-                contentDescription = "Haptic intensity $label" + if (prefs.hapticIntensity == level) ", selected" else ""
-            })
-        }
-        val sh = hig.section(column, "Shake for volume",
-            "Shake the phone to show Android's volume panel — no need for the volume buttons. " +
-                "Only while the screen is on and unlocked, so a pocket can't trigger it.")
-        sw(sh, "Shake to show volume", Prefs.SHAKE_VOLUME, true)
-        listOf(1 to "Hard shake", 2 to "Normal", 3 to "Light shake").forEach { (level, label) ->
-            sh.add(hig.row("Sensitivity · $label", if (level == 2) "Default" else null,
-                trailing = if (prefs.shakeSensitivity == level) check() else null,
-                onClick = {
-                    prefs.setInt(Prefs.SHAKE_SENSITIVITY, level)
-                    build(PAGE_BEHAVIOUR)
-                }).apply {
-                contentDescription = "Shake sensitivity $label" + if (prefs.shakeSensitivity == level) ", selected" else ""
-            })
-        }
-        val h = hig.section(column, "Hide", "Accessibility: if Android's \"Time to take action\" is set longer, previews stay open at least that long.")
-        sw(h, "Hide message text on the lock screen", Prefs.PRIVACY_LOCK, true)
-        sw(h, "Hide an app's activity while it's open", Prefs.HIDE_FG_APP, true)
-        sw(h, "Hide in landscape", Prefs.HIDE_LANDSCAPE, true)
-        sw(h, "Hide in full-screen apps", Prefs.HIDE_FULLSCREEN, false, "Experimental")
+        s.add(hig.segmented("Haptics", listOf("Off", "Soft", "Normal", "Strong"), prefs.hapticIntensity) { level ->
+            prefs.setHapticIntensity(level)
+            Haptics.play(a, Haptics.Moment.TAP, level)
+            build(PAGE_BEHAVIOUR)
+        })
+        val sh = hig.section(column, "Shake", "One sideways flick. Screen on and unlocked only.")
+        sw(sh, "Shake for volume", Prefs.SHAKE_VOLUME, true)
+        sh.add(hig.segmented("Sensitivity", listOf("Hard", "Normal", "Light"),
+            (prefs.shakeSensitivity - 1).coerceIn(0, 2)) {
+            prefs.setInt(Prefs.SHAKE_SENSITIVITY, it + 1); build(PAGE_BEHAVIOUR)
+        })
+        val h = hig.section(column, "Hide")
+        sw(h, "Message text on lock screen", Prefs.PRIVACY_LOCK, true)
+        sw(h, "While its app is open", Prefs.HIDE_FG_APP, true)
+        sw(h, "In landscape", Prefs.HIDE_LANDSCAPE, true)
+        sw(h, "In full-screen apps", Prefs.HIDE_FULLSCREEN, false, "Experimental")
     }
 
     // ---- Apps ----
     private fun apps() {
         val pkgs = prefs.seenApps().toList().map { it to NotificationParser.appLabel(a, it) }.sortedBy { it.second.lowercase() }
-        if (pkgs.isEmpty()) { hig.note(column, "Apps appear here after they post their first notification."); return }
+        if (pkgs.isEmpty()) { hig.note(column, "Apps appear after their first notification."); return }
         val blocked = prefs.blockedApps().toMutableSet()
-        val s = hig.section(column, "Allowed in the island", "Turn an app off to keep it out of the island. It still notifies as usual.")
+        val s = hig.section(column, "Allowed")
         pkgs.forEach { (pkg, label) ->
             s.add(hig.row(label, leading = hig.iconView(NotificationParser.appIcon(a, pkg), 30),
-                trailing = com.google.android.material.materialswitch.MaterialSwitch(a).apply {
-                    isChecked = pkg !in blocked; contentDescription = label
-                    setOnCheckedChangeListener { _, on -> if (on) blocked -= pkg else blocked += pkg; prefs.setBlocked(blocked) }
+                trailing = hig.switch(pkg !in blocked, label) { on ->
+                    if (on) blocked -= pkg else blocked += pkg; prefs.setBlocked(blocked)
                 }))
         }
     }
@@ -193,11 +170,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     // provide (max ToolLayout.MAX, so it always fits one screen).
     private fun tools() {
         val ids = prefs.tools
-        val s = hig.section(column, "One page",
-            "Long-press the empty island: weather and your next agenda are always there, " +
-                "with these tools underneath — no sideways pages. Tools that duplicate the " +
-                "control panel (Wi-Fi, Bluetooth, volume, Do Not Disturb, flashlight, timers…) " +
-                "were removed. At most ${ToolLayout.MAX} tools fit the page.")
+        val s = hig.section(column, "Panel", "Weather and agenda are always shown. Max ${ToolLayout.MAX} tools.")
         if (ids.isEmpty()) s.add(hig.row("No tools", titleColor = hig.secondary))
         ids.forEachIndexed { i, id ->
             val (label, icon, tint) = toolLabelIcon(id)
@@ -213,9 +186,9 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             s.add(hig.row(label, leading = lead, trailing = btns))
         }
         val add = hig.section(column)
-        add.add(hig.action("Add tools…") { addToolDialog() })
-        add.add(hig.action("Add an app…") { addAppDialog() })
-        add.add(hig.action("Reset to default", destructive = true) { prefs.sp.edit().remove(Prefs.TOOLS).apply(); build(PAGE_TOOLS) })
+        add.add(hig.action("Add Tool") { addToolDialog() })
+        add.add(hig.action("Add App") { addAppDialog() })
+        add.add(hig.action("Reset", destructive = true) { prefs.sp.edit().remove(Prefs.TOOLS).apply(); build(PAGE_TOOLS) })
     }
 
     private fun iconRes(id: String) = ToolCatalog.def(id)?.icon ?: R.drawable.ic_apps
@@ -227,36 +200,36 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         } else Triple(ToolCatalog.def(id)?.label ?: id, null, true)
 
     private fun addToolDialog() {
-        if (prefs.tools.size >= ToolLayout.MAX) { toast("The page is full (${ToolLayout.MAX} tools) — remove one first"); return }
+        if (prefs.tools.size >= ToolLayout.MAX) { toast("Panel full — remove a tool first"); return }
         val current = prefs.tools.toSet()
         val available = ToolCatalog.builtIn.filter { it.id !in current }
             .map { it.id to "${it.label}  ·  ${it.category}" }
-        if (available.isEmpty()) { toast("All tools are already added"); return }
+        if (available.isEmpty()) { toast("All tools added"); return }
         val checked = BooleanArray(available.size)
-        MaterialAlertDialogBuilder(a).setTitle("Add tools")
-            .setMultiChoiceItems(available.map { it.second }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
-            .setPositiveButton("Add") { _, _ -> prefs.tools = prefs.tools + available.filterIndexed { i, _ -> checked[i] }.map { it.first }; build(PAGE_TOOLS) }
-            .setNegativeButton("Cancel", null).show()
+        Sheet.multiChoices(a, "Add Tools", available.map { it.second }, checked, doneLabel = "Add") { result ->
+            prefs.tools = prefs.tools + available.filterIndexed { i, _ -> result[i] }.map { it.first }
+            build(PAGE_TOOLS)
+        }
     }
 
     private fun addAppDialog() {
-        if (prefs.tools.size >= ToolLayout.MAX) { toast("The page is full (${ToolLayout.MAX} tools) — remove one first"); return }
+        if (prefs.tools.size >= ToolLayout.MAX) { toast("Panel full — remove a tool first"); return }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = a.packageManager.queryIntentActivities(intent, 0)
             .map { it.activityInfo.packageName to it.loadLabel(a.packageManager).toString() }
             .filter { it.first != a.packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
-        MaterialAlertDialogBuilder(a).setTitle("Add an app")
-            .setItems(apps.map { it.second }.toTypedArray()) { _, i -> prefs.tools = prefs.tools + (ToolCatalog.APP_PREFIX + apps[i].first); build(PAGE_TOOLS) }
-            .setNegativeButton("Cancel", null).show()
+        Sheet.choices(a, "Add App", apps.map { it.second }) { i ->
+            prefs.tools = prefs.tools + (ToolCatalog.APP_PREFIX + apps[i].first); build(PAGE_TOOLS)
+        }
     }
 
     // ---- Inbox ----
     private fun inbox() {
-        val s = hig.section(column, footer = "Every notification is kept here, encrypted on your phone, until you clear it. Open it from the Island tab, by swiping down on the empty island, or with the Inbox tool.")
-        sw(s, "Keep notifications in the Inbox", Prefs.INBOX_ENABLED, true)
+        val s = hig.section(column, footer = "Encrypted on this phone.")
+        sw(s, "Keep notifications", Prefs.INBOX_ENABLED, true)
         slider(s, "Keep for", Prefs.INBOX_DAYS, 1f, 30f, 7f, " days")
         val o = hig.section(column)
-        o.add(hig.action("Open the Inbox") { a.startActivity(Intent(a, com.mahdiwafy.capsule.InboxActivity::class.java)) })
+        o.add(hig.action("Open Inbox") { a.startActivity(Intent(a, com.mahdiwafy.capsule.InboxActivity::class.java)) })
     }
 
     // ---- Smart Inbox ----
@@ -265,25 +238,24 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         // build (poni26), so the toggles stay but nothing runs until an internal AI plugin lands.
         // No live-looking toggles for a feature that cannot run: they used to
         // flip, persist, and do nothing.
-        val s = hig.section(column, footer = "This build ships Calendar and Weather as built-in plugins. Smart Inbox will appear here if an on-device AI plugin is added.")
-        s.add(hig.row("Not in this build", "Smart Inbox needs an on-device AI plugin, which isn't included yet",
+        val s = hig.section(column)
+        s.add(hig.row("Unavailable", "Needs an on-device AI plugin",
             hig.tile(R.drawable.ic_spark, Hig.Tile.PURPLE)))
     }
 
     // ---- Duplicate pop-ups ----
     private fun popups() {
-        val rec = hig.section(column, "Recommended",
-            "Android doesn't let any app hide another app's pop-up banner. Turn off \"Pop-up\" (on Xiaomi/POCO \"Floating notifications\") for an app: it still notifies, and the island replaces the banner.")
-        rec.add(hig.action("Turn off pop-ups for an app…") { popupSettingsDialog() })
-        rec.add(hig.action("Copy ADB command for all apps") {
+        val rec = hig.section(column, "Banners", "Turn off \"Pop-up\" per app; Capsule replaces it.")
+        rec.add(hig.action("Per App…") { popupSettingsDialog() })
+        rec.add(hig.action("Copy ADB: All Apps") {
             a.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
                 android.content.ClipData.newPlainText("adb", "adb shell settings put global heads_up_notifications_enabled 0"))
-            toast("Copied. Run it from a computer with USB debugging on.")
+            toast("Copied — run via ADB")
         })
-        rec.add(hig.action("Copy ADB command to restore pop-ups") {
+        rec.add(hig.action("Copy ADB: Restore") {
             a.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
                 android.content.ClipData.newPlainText("adb", "adb shell settings put global heads_up_notifications_enabled 1"))
-            toast("Copied. Run it from a computer with USB debugging on to bring pop-up banners back.")
+            toast("Copied — run via ADB")
         })
         // Built-in live activities (Samsung Now Bar / ongoing chip) duplicate the island,
         // and the call chip has no Settings toggle on One UI 8, so offer ADB commands.
@@ -305,12 +277,12 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
                     android.content.ClipData.newPlainText("adb", commands.joinToString("; ")))
                 toast(toastMsg)
             }
-        val nb = hig.section(column, "Turn off built-in live activities (Samsung Now Bar)",
-            "The green call chip and other Now Bar chips in the status bar duplicate the island, and the call chip has no toggle in Settings. These ADB commands turn the built-in ones off, including Samsung edge lighting, whose brief pop-up can keep appearing even after heads-up banners are disabled. Note: icon_blacklist replaces your current hidden-icon list — run the check command first and append ongoing_activity to your list if you already have one. A restart (or force-stopping System UI) may be needed before the chip disappears, and the media player may vanish from the notification shade (it stays in quick settings).")
-        nb.add(copyAdb("Copy ADB command: check current icon_blacklist",
+        val nb = hig.section(column, "Samsung Now Bar",
+            "Check icon_blacklist first — replacing it drops your hidden icons. Restart after.")
+        nb.add(copyAdb("Copy ADB: Check icon_blacklist",
             listOf("adb shell settings get secure icon_blacklist"),
             "Copied. If it prints a list (not none/null), append ,ongoing_activity to that list instead of replacing it."))
-        nb.add(copyAdb("Copy ADB command: turn off ALL built-in live activities + pop-ups",
+        nb.add(copyAdb("Copy ADB: Turn Off All",
             listOf(
                 "adb shell settings put global heads_up_notifications_enabled 0",
                 "adb shell settings put system edge_lighting 0",
@@ -319,8 +291,8 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
                 "adb shell settings put system now_bar_aod_enabled 0",
                 "adb shell settings put secure enable_notification_nowbar_test 0",
             ) + nowBarKeys("0"),
-            "Copied one combined command. Run it from a computer with USB debugging on, then restart the phone."))
-        nb.add(copyAdb("Copy ADB command: restore built-in live activities + pop-ups",
+            "Copied — run via ADB, then restart"))
+        nb.add(copyAdb("Copy ADB: Restore All",
             listOf(
                 "adb shell settings put global heads_up_notifications_enabled 1",
                 "adb shell settings put system edge_lighting 1",
@@ -329,54 +301,50 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
                 "adb shell settings put system now_bar_aod_enabled 1",
             ) + nowBarKeys(null),
             "Copied. Run it from a computer with USB debugging on, then restart the phone."))
-        nb.add(copyAdb("Copy ADB command: turn off call chip only (experimental)",
+        nb.add(copyAdb("Copy ADB: Call Chip Only",
             listOf("com_samsung_android_incallui", "com_samsung_android_dialer", "com_whatsapp").flatMap { app ->
                 listOf("secure", "system").map { ns -> "adb shell settings put $ns key_now_bar_$app 0" }
             },
             "Copied (experimental: Samsung does not document this key; if the chip stays, use the all-off command above)."))
-        nb.add(copyAdb("Copy ADB command: restore call chip (experimental)",
+        nb.add(copyAdb("Copy ADB: Restore Call Chip",
             listOf("com_samsung_android_incallui", "com_samsung_android_dialer", "com_whatsapp").flatMap { app ->
                 listOf("secure", "system").map { ns -> "adb shell settings delete $ns key_now_bar_$app" }
             },
             "Copied. Run it from a computer with USB debugging on."))
-        val adv = hig.section(column, "Advanced",
-            "For the apps you pick, the island takes the notification out of the shade, so it lives only in the island and the Inbox. Replies and Open still work. Calls and ongoing notifications are never moved.")
-        adv.add(hig.action("Move notifications into the island…") { moveAppsDialog() })
+        val adv = hig.section(column, "Advanced", "Chosen apps leave the shade. Calls never move.")
+        adv.add(hig.action("Move into Capsule…") { moveAppsDialog() })
     }
 
     private fun seenAppsSorted() = prefs.seenApps().toList().map { it to NotificationParser.appLabel(a, it) }.sortedBy { it.second.lowercase() }
 
     private fun popupSettingsDialog() {
         val apps = seenAppsSorted()
-        if (apps.isEmpty()) { toast("No apps yet: wait for a few notifications to arrive"); return }
-        MaterialAlertDialogBuilder(a).setTitle("Turn off pop-ups for…")
-            .setItems(apps.map { it.second }.toTypedArray()) { _, i ->
-                toast("Turn off \"Pop-up\" / \"Floating notifications\" on the next screen")
-                Setup.tryStart(a, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, apps[i].first),
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${apps[i].first}")))
-            }.setNegativeButton("Close", null).show()
+        if (apps.isEmpty()) { toast("No apps yet"); return }
+        Sheet.choices(a, "Turn Off Pop-ups", apps.map { it.second }) { i ->
+            toast("Turn off Pop-up on the next screen")
+            Setup.tryStart(a, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, apps[i].first),
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${apps[i].first}")))
+        }
     }
 
     private fun moveAppsDialog() {
         val apps = seenAppsSorted()
-        if (apps.isEmpty()) { toast("No apps yet: wait for a few notifications to arrive"); return }
-        val chosen = prefs.moveApps().toMutableSet()
+        if (apps.isEmpty()) { toast("No apps yet"); return }
+        val chosen = prefs.moveApps()
         val checked = BooleanArray(apps.size) { apps[it].first in chosen }
-        MaterialAlertDialogBuilder(a).setTitle("Move into the island")
-            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), checked) { _, i, on -> if (on) chosen += apps[i].first else chosen -= apps[i].first }
-            .setPositiveButton("Save") { _, _ -> prefs.setMoveApps(chosen) }
-            .setNegativeButton("Cancel", null).show()
+        Sheet.multiChoices(a, "Move into Capsule", apps.map { it.second }, checked, doneLabel = "Save") { result ->
+            prefs.setMoveApps(apps.filterIndexed { i, _ -> result[i] }.map { it.first }.toSet())
+        }
     }
 
     // ---- Gestures ----
     private fun gestures() {
-        val s = hig.section(column, "On an activity")
-        listOf("Tap" to "Preview it (or open the app, see Behaviour)", "Long-press or swipe down" to "Expand, music controls",
-            "Swipe up or sideways" to "Shrink back to the pill", "Tap the side bubble" to "Switch between two activities")
+        val s = hig.section(column, "Activity")
+        listOf("Tap" to "Preview", "Long-press / swipe down" to "Expand",
+            "Swipe up / sideways" to "Shrink", "Tap side bubble" to "Switch activity")
             .forEach { (g, d) -> s.add(hig.row(g, d)) }
-        val e = hig.section(column, "On the empty island")
-        listOf("Long-press" to "Weather, agenda and your tools (one page)", "Swipe down" to "Inbox",
-            "Tap" to "Bring back shrunk activities")
+        val e = hig.section(column, "Empty Capsule")
+        listOf("Long-press" to "Tools panel", "Swipe down" to "Inbox", "Tap" to "Restore activities")
             .forEach { (g, d) -> e.add(hig.row(g, d)) }
     }
 
@@ -395,10 +363,10 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             "Activities (${acts.size})" to acts.joinToString { it.kind.name + ":" + it.title }.ifEmpty { "none" },
             "Phone" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}",
         )
-        val s = hig.section(column, footer = "If something doesn't appear, take a screenshot of this page and attach it to a GitHub issue.")
+        val s = hig.section(column)
         rows.forEach { (k, v) -> s.add(hig.row(k, v.toString())) }
         val c = hig.section(column)
-        c.add(hig.action("Copy all") {
+        c.add(hig.action("Copy") {
             a.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
                 android.content.ClipData.newPlainText("diagnostics", rows.joinToString("\n") { "${it.first}: ${it.second}" }))
             toast("Copied")
@@ -410,8 +378,8 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         const val PAGE_LOOK = "look"; const val PAGE_SHOWS = "shows"; const val PAGE_BEHAVIOUR = "behaviour"; const val PAGE_APPS = "apps"
         const val PAGE_TOOLS = "tools"; const val PAGE_INBOX = "inbox"; const val PAGE_SMART = "smart"; const val PAGE_POPUPS = "popups"
         const val PAGE_GESTURES = "gestures"; const val PAGE_DIAGNOSTICS = "diagnostics"
-        val TITLES = mapOf(PAGE_LOOK to "Look and fit", PAGE_SHOWS to "What shows", PAGE_BEHAVIOUR to "Behaviour", PAGE_APPS to "Apps",
-            PAGE_TOOLS to "Capsule tools", PAGE_INBOX to "Inbox", PAGE_SMART to "Smart Inbox", PAGE_POPUPS to "Duplicate pop-ups",
+        val TITLES = mapOf(PAGE_LOOK to "Look", PAGE_SHOWS to "Content", PAGE_BEHAVIOUR to "Behaviour", PAGE_APPS to "Apps",
+            PAGE_TOOLS to "Tools", PAGE_INBOX to "Inbox", PAGE_SMART to "Smart Inbox", PAGE_POPUPS to "Pop-ups",
             PAGE_GESTURES to "Gestures", PAGE_DIAGNOSTICS to "Diagnostics")
     }
 }

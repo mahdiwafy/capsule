@@ -20,6 +20,7 @@ import com.mahdiwafy.capsule.core.inbox.InboxStore
 import com.mahdiwafy.capsule.core.modules.ModuleRegistry
 import com.mahdiwafy.capsule.service.IslandAccessibilityService
 import com.mahdiwafy.capsule.ui.hig.Hig
+import com.mahdiwafy.capsule.ui.hig.Sheet
 
 /** Tab 1: what the island is doing, whether it's working, the Inbox, plugin tiles, tools and Try it. */
 class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
@@ -56,13 +57,13 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
     private fun status() {
         val s = hig.section(dynamic)
         when {
-            !Setup.ready(a) -> s.add(hig.row("Finish setup",
-                listOfNotNull(if (!Setup.notificationAccess(a)) "Notification access" else null, if (!Setup.accessibility(a)) "Accessibility service" else null)
-                    .joinToString(" and ") + " still off",
+            !Setup.ready(a) -> s.add(hig.row("Finish Setup",
+                listOfNotNull(if (!Setup.notificationAccess(a)) "Notifications" else null, if (!Setup.accessibility(a)) "Accessibility" else null)
+                    .joinToString(" + ") + " off",
                 hig.tile(R.drawable.ic_info, Hig.Tile.ORANGE), chevron = true,
                 onClick = { a.startActivity(Intent(a, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, 1)) }))
-            !IslandAccessibilityService.running -> s.add(hig.row("The island isn't running",
-                "Your phone may have stopped it. Check Keep it running.", hig.tile(R.drawable.ic_battery, Hig.Tile.ORANGE), chevron = true,
+            !IslandAccessibilityService.running -> s.add(hig.row("Not running",
+                "Check Background settings", hig.tile(R.drawable.ic_battery, Hig.Tile.ORANGE), chevron = true,
                 onClick = { a.startActivity(Intent(a, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, 2)) }))
             else -> {
                 s.add(onOffToggle(a, hig, prefs) { refresh() })
@@ -73,7 +74,7 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
     private fun inbox() {
         val s = hig.section(dynamic, "Inbox", action = "See all" to { a.startActivity(Intent(a, InboxActivity::class.java)) })
         if (!prefs.inboxEnabled) {
-            s.add(hig.toggle("Keep notifications in the Inbox", false, "Encrypted on this phone until you clear them") { on -> prefs.set(Prefs.INBOX_ENABLED, on); refresh() })
+            s.add(hig.toggle("Keep notifications", false, "Encrypted on this phone") { on -> prefs.set(Prefs.INBOX_ENABLED, on); refresh() })
             return
         }
         val placeholder = hig.row("Loading…", titleColor = hig.secondary)
@@ -88,7 +89,7 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
                 if (false)
                     s.add(hig.row("Catch me up", "A short summary of what's unread, made on this phone", hig.tile(R.drawable.ic_spark, Hig.Tile.PURPLE), chevron = true,
                         onClick = { a.startActivity(Intent(a, InboxActivity::class.java).putExtra(InboxActivity.EXTRA_CATCH_UP, true)) }))
-                if (items.isEmpty()) s.add(hig.row("No unread notifications", leading = hig.tile(R.drawable.ic_inbox, Hig.Tile.BLUE)))
+                if (items.isEmpty()) s.add(hig.row("No unread", leading = hig.tile(R.drawable.ic_inbox, Hig.Tile.BLUE)))
                 items.forEach { e -> s.add(entryRow(e)) }
                 if (unread > items.size) s.add(hig.action("Show all $unread unread") { a.startActivity(Intent(a, InboxActivity::class.java)) })
                 (a as? com.mahdiwafy.capsule.MainActivity)?.setIslandBadge(unread)
@@ -109,7 +110,7 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
         if (tiles.isEmpty()) { lastTileSig = ""; return }
         val sig = tiles.joinToString("|") { "${it.pkg}:${it.title}:${it.text}" }
         val changed = sig != lastTileSig; lastTileSig = sig
-        val s = hig.section(dynamic, "From your plugins")
+        val s = hig.section(dynamic, "Plugins")
         if (changed) {
             // Tile content changed (new meeting / weather): settle in instead
             // of the whole section teleporting on refresh.
@@ -127,25 +128,25 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
 
     private fun tools() {
         val ids = prefs.tools
-        val s = hig.section(dynamic, "Capsule tools", "Long-press the empty island: weather, agenda and tools on one page.")
-        s.add(hig.nav("Your tools", R.drawable.ic_apps, Hig.Tile.INDIGO, value = "${ids.size} tools") {
+        val s = hig.section(dynamic, "Tools")
+        s.add(hig.nav("Panel", R.drawable.ic_apps, Hig.Tile.INDIGO, value = ids.size.toString()) {
             PageActivity.open(a, PageActivity.TOOLS)
         })
-        s.add(hig.nav("Pinned note", R.drawable.ic_note, Hig.Tile.YELLOW, value = prefs.note.ifBlank { "None" }) { pinNote() })
+        s.add(hig.nav("Pinned Note", R.drawable.ic_note, Hig.Tile.YELLOW, value = prefs.note.ifBlank { "None" }) { pinNote() })
     }
 
     private fun pinNote() {
         val til = com.google.android.material.textfield.TextInputLayout(a, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "e.g. Gate B12 · Boarding 18:40" }
         val et = com.google.android.material.textfield.TextInputEditText(til.context).apply { setText(prefs.note) }
-        til.addView(et); til.setPadding(hig.dp(20), hig.dp(8), hig.dp(20), 0)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(a).setTitle("Pin a note to the island").setView(til)
-            .setPositiveButton("Pin") { _, _ -> IslandTools.pinNote(a, et.text?.toString().orEmpty()); refresh() }
-            .setNeutralButton("Unpin") { _, _ -> IslandTools.pinNote(a, ""); refresh() }
-            .setNegativeButton("Cancel", null).show()
+        til.addView(et)
+        Sheet.show(a, "Pinned Note", content = til, actions = listOf(
+            Sheet.Action("Unpin", Sheet.Kind.DESTRUCTIVE) { IslandTools.pinNote(a, ""); refresh() },
+            Sheet.Action("Pin", Sheet.Kind.PRIMARY) { IslandTools.pinNote(a, et.text?.toString().orEmpty()); refresh() },
+        ))
     }
 
     private fun tryIt() {
-        val s = hig.section(dynamic, "Try it", when { !IslandAccessibilityService.running -> "Turn on the island first to see these."; !prefs.islandOn -> "Capsule is off. Turn it on above to see these."; else -> "Watch the top of the screen." })
+        val s = hig.section(dynamic, "Try It", when { !IslandAccessibilityService.running -> "Turn Capsule on first."; !prefs.islandOn -> "Capsule is off."; else -> null })
         fun p(t: String, f: () -> Unit) = hig.pill(t) { f() }
         s.add(hig.flow(listOf(
             p("Message") { Demo.message(a) }, p("Incoming call") { Demo.incomingCall(a) }, p("Download") { Demo.download(a) },
@@ -168,6 +169,5 @@ interface Tab {
  */
 internal fun onOffToggle(a: android.app.Activity, hig: Hig, prefs: Prefs, after: () -> Unit) =
     hig.toggle("Capsule", prefs.islandOn,
-        if (prefs.islandOn) "Long-press the empty island for tools; swipe down for the Inbox"
-        else "Off. Your Inbox keeps collecting notifications. Also in Quick Settings.",
+        if (prefs.islandOn) "Long-press for tools" else "Off — Inbox still collects",
         R.drawable.ic_tab_island, Hig.Tile.BLACK) { on -> prefs.set(Prefs.ISLAND_ON, on); after() }

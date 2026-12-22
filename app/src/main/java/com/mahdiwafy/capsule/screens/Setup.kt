@@ -86,15 +86,15 @@ object Setup {
     fun disclose(a: Activity, then: () -> Unit) {
         val prefs = Prefs(a)
         if (prefs.sp.getBoolean("disclosure_ok", false)) { then(); return }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
-            .setTitle("How Capsule uses this access")
-            .setMessage(
+        com.mahdiwafy.capsule.ui.hig.Sheet.show(a, "How Capsule Uses This Access",
+            message =
                 "• Notification access: reads notifications and media sessions on this phone only, to show them in the island and let you reply or control playback.\n\n" +
                     "• Accessibility service: used only to draw the island above the status bar and lock screen, and to know which app is open so it can hide that app's own activity. It does not read text on your screen.\n\n" +
                     "• Nothing leaves your phone, except the weather plugin asking Open-Meteo for a forecast for your chosen place (about 1 km accuracy) when weather is on. No ads, no analytics."
-            )
-            .setPositiveButton("Agree and continue") { _, _ -> prefs.set("disclosure_ok", true); then() }
-            .setNegativeButton("Not now", null)
-            .show()
+            ,
+            actions = listOf(com.mahdiwafy.capsule.ui.hig.Sheet.Action(
+                "Agree and Continue", com.mahdiwafy.capsule.ui.hig.Sheet.Kind.PRIMARY) {
+                prefs.set("disclosure_ok", true); then()
+            }), cancelLabel = "Not Now")
     }
 }

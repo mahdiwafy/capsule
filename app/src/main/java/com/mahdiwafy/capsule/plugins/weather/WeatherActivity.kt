@@ -21,7 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mahdiwafy.capsule.core.modules.ModuleRegistry
 import com.mahdiwafy.capsule.ui.hig.Hig
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.mahdiwafy.capsule.ui.hig.Sheet
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -42,13 +42,14 @@ class WeatherActivity : AppCompatActivity() {
             // Denied for good: asking again is a no-op, so point at Settings
             // (choosing a city still works without any permission).
             !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) ->
-                MaterialAlertDialogBuilder(this).setTitle("Location is off")
-                    .setMessage("Android won't ask again. Allow approximate location in system Settings, or just choose a city — that needs no permission.")
-                    .setPositiveButton("Open Settings") { _, _ ->
-                        startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.parse("package:$packageName")))
-                    }.setNegativeButton("Choose City") { _, _ -> search() }.show()
-            else -> Toast.makeText(this, "Without location, choose a city instead.", Toast.LENGTH_LONG).show()
+                Sheet.show(this, "Location Off", "Allow Location in Settings, or choose a city.",
+                    actions = listOf(
+                        Sheet.Action("Choose City") { search() },
+                        Sheet.Action("Open Settings", Sheet.Kind.PRIMARY) {
+                            startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:$packageName")))
+                        }))
+            else -> Toast.makeText(this, "Choose a city instead", Toast.LENGTH_LONG).show()
         }
     }
     private var lastQuietLocateMs = 0L
@@ -57,7 +58,7 @@ class WeatherActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hig = Hig(this)
-        val page = hig.page(null, topPad = 4)
+        val page = hig.page(null, topPad = 4, bottomPad = 40)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.column.addView(content, hig.mp())
         setContentView(page.root)
@@ -88,14 +89,14 @@ class WeatherActivity : AppCompatActivity() {
         if (!ModuleRegistry.isEnabled("weather")) {
             // Settings below would otherwise look live while nothing publishes
             // to the island and the 30-minute job stays cancelled.
-            val s = hig.section(content, footer = "Weather is built into Capsule; turning it on adds its tile, tools and alerts.")
-            s.add(hig.row("Weather plugin is off", "The island won't show weather or alerts",
+            val s = hig.section(content)
+            s.add(hig.row("Weather is off", null,
                 hig.tile(R.drawable.ic_info, Hig.Tile.ORANGE)))
-            s.add(hig.action("Turn on Weather") { ModuleRegistry.setApproved("weather", true); UpdateJob.schedule(this); render() })
+            s.add(hig.action("Turn On") { ModuleRegistry.setApproved("weather", true); UpdateJob.schedule(this); render() })
         }
         if (!WPrefs.hasPlace(this)) {
             content.addView(hig.text("Weather & AQI", Hig.Style.LARGE_TITLE).apply { setPadding(hig.dp(4), hig.dp(8), 0, hig.dp(4)); isAccessibilityHeading = true })
-            content.addView(hig.text("The weather and India's air quality index in your island, with alerts before rain and when the air turns poor.", Hig.Style.SUBHEAD, hig.secondary).apply { setPadding(hig.dp(4), 0, hig.dp(4), 0) })
+            content.addView(hig.text("Choose a place.", Hig.Style.SUBHEAD, hig.secondary).apply { setPadding(hig.dp(4), 0, hig.dp(4), 0) })
             place()
             footer()
             return
@@ -104,12 +105,12 @@ class WeatherActivity : AppCompatActivity() {
         hero(s)
         if (s != null) {
             Weather.rainText(s.rainInMin)?.let { r ->
-                hig.section(content).add(hig.row(r, "Within the next two hours", hig.tile(R.drawable.ic_rain, Hig.Tile.BLUE)))
+                hig.section(content).add(hig.row(r, null, hig.tile(R.drawable.ic_rain, Hig.Tile.BLUE)))
             }
             air(s)
             hours(s)
         } else if (Weather.refreshing) {
-            hig.section(content).add(hig.row("Getting the weather…"))
+            hig.section(content).add(hig.row("Loading…"))
         }
         Weather.lastError?.let { e -> hig.section(content).add(hig.row(e, null, hig.tile(R.drawable.ic_info, Hig.Tile.GRAY), onClick = { Weather.refresh(this) })) }
         place()
@@ -133,10 +134,9 @@ class WeatherActivity : AppCompatActivity() {
     }
 
     private fun air(s: Snapshot) {
-        val sec = hig.section(content, "Air Quality",
-            footer = "India's AQI (CPCB scale), estimated from Copernicus CAMS model data for this area (about 45 km), not read from a monitoring station.")
+        val sec = hig.section(content, "Air Quality", footer = "India AQI · model estimate.")
         val a = s.aqi
-        if (a == null) { sec.add(hig.row("Not available right now", "Air quality data couldn't be loaded")); return }
+        if (a == null) { sec.add(hig.row("Unavailable")); return }
         val dot = FrameLayout(this).apply {
             background = hig.rounded(a.category.color, 15)
             addView(hig.text(a.aqi.toString(), Hig.Style.CAPTION_BOLD, if (a.category.ordinal in 1..2) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()).apply { gravity = Gravity.CENTER },
@@ -145,11 +145,11 @@ class WeatherActivity : AppCompatActivity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         sec.add(hig.row("${a.aqi} · ${a.category.label}", a.category.advice, dot))
-        sec.add(hig.row("Main pollutant", null, value = a.main.label))
+        sec.add(hig.row("Main Pollutant", null, value = a.main.label))
     }
 
     private fun hours(s: Snapshot) {
-        val sec = hig.section(content, "Next 12 Hours")
+        val sec = hig.section(content, "Hourly")
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(hig.dp(8), hig.dp(12), hig.dp(8), hig.dp(12)) }
         val fmt = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH" else "ha", Locale.getDefault())
         s.hours.take(12).forEachIndexed { i, h ->
@@ -172,9 +172,8 @@ class WeatherActivity : AppCompatActivity() {
     private fun place() {
         val here = WPrefs.useLocation(this)
         val has = WPrefs.hasPlace(this)
-        val sec = hig.section(content, "Place",
-            footer = "Current location is checked only while this screen is open, rounded to about 1 km. The 30-minute updates use the saved place; nothing tracks you in the background.")
-        sec.add(hig.row(if (locating) "Finding You…" else "Current Location", if (here && has) WPrefs.placeName(this) else "Approximate location",
+        val sec = hig.section(content, "Place", footer = "Location checked only here, ~1 km.")
+        sec.add(hig.row(if (locating) "Finding You…" else "Current Location", if (here && has) WPrefs.placeName(this) else null,
             hig.tile(R.drawable.ic_location, Hig.Tile.BLUE), trailing = if (here && has) check() else null, onClick = {
                 if (Here.allowed(this)) useCurrentLocation() else askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             }))
@@ -183,9 +182,8 @@ class WeatherActivity : AppCompatActivity() {
     }
 
     private fun island() {
-        val sec = hig.section(content, "In the Island",
-            footer = "Alerts pop up once when rain is due within ${Alerts.RAIN_WINDOW_MIN} minutes, and when the air turns Poor (AQI ${Alerts.AQI_ALERT}+) or gets worse. Checked every 30 minutes.")
-        sec.add(hig.toggle("Keep in the Island", WPrefs.keepInIsland(this), "Temperature and AQI beside the camera", R.drawable.ic_island, Hig.Tile.BLACK) {
+        val sec = hig.section(content, "Capsule")
+        sec.add(hig.toggle("Keep in Capsule", WPrefs.keepInIsland(this), "Temperature and AQI", R.drawable.ic_island, Hig.Tile.BLACK) {
             WPrefs.setKeepInIsland(this, it); Weather.publish(this)
         })
         sec.add(hig.toggle("Rain Alerts", WPrefs.rainAlerts(this), null, R.drawable.ic_rain, Hig.Tile.BLUE) { WPrefs.setRainAlerts(this, it) })
@@ -203,7 +201,7 @@ class WeatherActivity : AppCompatActivity() {
             "Updated " + DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) + ". "
         } ?: ""
         if (WPrefs.hasPlace(this)) hig.section(content).add(hig.action(if (Weather.refreshing) "Updating…" else "Update Now") { Weather.refresh(this) })
-        hig.note(content, age + "Weather and air-quality data from Open-Meteo.com (CC BY 4.0); air quality from the Copernicus Atmosphere Monitoring Service. Only the rounded position is sent, with no account or ID.")
+        hig.note(content, age + "Data: Open-Meteo · Copernicus CAMS.")
     }
 
     private fun check() = ImageView(this).apply {
@@ -220,7 +218,7 @@ class WeatherActivity : AppCompatActivity() {
         Here.locate(this) { l ->
             if (l == null) {
                 locating = false; render()
-                if (!quiet) Toast.makeText(this, "Couldn't find your location. Turn on Location, or choose a city.", Toast.LENGTH_LONG).show()
+                if (!quiet) Toast.makeText(this, "Location unavailable — choose a city", Toast.LENGTH_LONG).show()
                 else if (Weather.ageMs(this) > 10 * 60_000L) Weather.refresh(this)
                 return@locate
             }
@@ -243,12 +241,10 @@ class WeatherActivity : AppCompatActivity() {
             hint = "City or town"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             imeOptions = EditorInfo.IME_ACTION_SEARCH; isSingleLine = true
         }
-        val box = FrameLayout(this).apply { setPadding(hig.dp(20), hig.dp(8), hig.dp(20), 0); addView(input) }
-        val dlg = MaterialAlertDialogBuilder(this).setTitle("Choose City").setView(box)
-            .setPositiveButton("Search") { _, _ -> find(input.text.toString()) }
-            .setNegativeButton("Cancel", null).create()
+        val box = FrameLayout(this).apply { addView(input) }
+        val dlg = Sheet.show(this, "Choose City", content = box,
+            actions = listOf(Sheet.Action("Search", Sheet.Kind.PRIMARY) { find(input.text.toString()) }))
         input.setOnEditorActionListener { _, _, _ -> dlg.dismiss(); find(input.text.toString()); true }
-        dlg.show()
         input.requestFocus()
         input.postDelayed({
             (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
@@ -270,12 +266,12 @@ class WeatherActivity : AppCompatActivity() {
                 when {
                     places == null -> Toast.makeText(this, "Couldn't search. Check your connection.", Toast.LENGTH_LONG).show()
                     places.isEmpty() -> Toast.makeText(this, "No place called \"$q\" found", Toast.LENGTH_LONG).show()
-                    else -> MaterialAlertDialogBuilder(this).setTitle("Results")
-                        .setItems(places.map { if (it.detail.isBlank()) it.name else "${it.name} — ${it.detail}" }.toTypedArray()) { _, i ->
-                            val p = places[i]
-                            WPrefs.setPlace(this, p.name, p.lat, p.lon, fromLocation = false)
-                            UpdateJob.schedule(this); render(); Weather.refresh(this)
-                        }.setNegativeButton("Cancel", null).show()
+                    else -> Sheet.choices(this, "Results",
+                        places.map { if (it.detail.isBlank()) it.name else "${it.name} — ${it.detail}" }) { i ->
+                        val p = places[i]
+                        WPrefs.setPlace(this, p.name, p.lat, p.lon, fromLocation = false)
+                        UpdateJob.schedule(this); render(); Weather.refresh(this)
+                    }
                 }
             }
         }.start()

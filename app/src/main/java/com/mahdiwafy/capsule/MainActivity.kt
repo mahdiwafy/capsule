@@ -12,6 +12,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.mahdiwafy.capsule.core.IslandRepository
 import com.mahdiwafy.capsule.core.Prefs
+import com.mahdiwafy.capsule.core.UpdateChecker
+import com.mahdiwafy.capsule.screens.UpdateUi
 import com.mahdiwafy.capsule.core.modules.ModuleRegistry
 import com.mahdiwafy.capsule.screens.IslandTab
 import com.mahdiwafy.capsule.screens.ModulesTab
@@ -27,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_TAB = "tab"
         const val EXTRA_MODULE = "module"
+        const val EXTRA_UPDATE = "update"
         const val TAB_ISLAND = 0; const val TAB_MODULES = 1; const val TAB_SETTINGS = 2
     }
 
@@ -51,15 +54,21 @@ class MainActivity : AppCompatActivity() {
         island = IslandTab(this, hig); modules = ModulesTab(this, hig); settings = SettingsTab(this, hig)
         tabs += listOf(island, modules, settings)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(hig.bg) }
+        // Floating pill navbar over full-height content (1.1.0).
+        val root = FrameLayout(this).apply { setBackgroundColor(hig.bg) }
         content = FrameLayout(this)
-        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         bar = TabBar(hig, listOf("Island" to R.drawable.ic_tab_island, "Plugins" to R.drawable.ic_tab_modules, "Settings" to R.drawable.ic_tab_settings)) { show(it) }
-        root.addView(bar, hig.mp())
+        root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM).apply {
+            leftMargin = hig.dp(20); rightMargin = hig.dp(20); bottomMargin = hig.dp(14)
+        })
         setContentView(root)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v, i ->
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, i ->
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars())
-            content.setPadding(0, b.top, 0, 0); bar.setPadding(0, 0, 0, b.bottom); i
+            content.setPadding(0, b.top, 0, 0)
+            (bar.layoutParams as FrameLayout.LayoutParams).bottomMargin = hig.dp(14) + b.bottom
+            bar.requestLayout(); i
         }
         current = savedInstanceState?.getInt(EXTRA_TAB) ?: intent.getIntExtra(EXTRA_TAB, TAB_ISLAND)
         intent.getStringExtra(EXTRA_MODULE)?.let { modules.focusPkg = it }
@@ -71,6 +80,29 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { ModuleRegistry.modules.collect { if (current == TAB_MODULES) refreshSoon() } }
         lifecycleScope.launch { ModuleRegistry.tools.collect { if (current == TAB_MODULES) refreshSoon() } }
         lifecycleScope.launch { ModuleRegistry.tiles.collect { if (current == TAB_ISLAND) refreshSoon() } }
+        maybeCheckForUpdate()
+        if (intent.getBooleanExtra(EXTRA_UPDATE, false)) showUpdateNotice()
+    }
+
+    /** Once a day on open (battery-first, no background work); silent unless newer. */
+    private fun maybeCheckForUpdate() {
+        if (android.os.Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return
+        UpdateChecker.pending(this)?.let { bar.badge(TAB_SETTINGS, "1") }
+        UpdateChecker.checkAsync(this, force = false) { r ->
+            if (isFinishing) return@checkAsync
+            if (r is UpdateChecker.Result.Available) {
+                bar.badge(TAB_SETTINGS, "1")
+                UpdateChecker.notifyIfNew(this, r.release)
+                UpdateUi.showAvailable(this, r.release)
+                if (current == TAB_SETTINGS) settings.refresh()
+            } else if (UpdateChecker.pending(this) == null) {
+                bar.badge(TAB_SETTINGS, null)
+            }
+        }
+    }
+
+    private fun showUpdateNotice() {
+        UpdateChecker.pending(this)?.let { UpdateUi.showAvailable(this, it) }
     }
 
     private var refreshPending = false
@@ -84,6 +116,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_MODULE)?.let { modules.focusPkg = it }
         if (intent.hasExtra(EXTRA_TAB)) show(intent.getIntExtra(EXTRA_TAB, current))
+        if (intent.getBooleanExtra(EXTRA_UPDATE, false)) showUpdateNotice()
     }
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putInt(EXTRA_TAB, current) }
@@ -93,15 +126,19 @@ class MainActivity : AppCompatActivity() {
         // Pick up plugin/permission changes made while we were away.
         ModuleRegistry.rescan()
         tabs[current].refresh()
-        if (!Setup.ready(this)) bar.badge(TAB_ISLAND, "!")
+        bar.badge(TAB_ISLAND, if (!Setup.ready(this)) "!" else null)
+        if (UpdateChecker.pending(this) != null) bar.badge(TAB_SETTINGS, "1")
     }
 
     private fun show(i: Int) {
-        current = i.coerceIn(0, 2)
+        val target = i.coerceIn(0, 2)
+        val changed = target != current || content.childCount == 0
+        current = target
         content.removeAllViews()
         content.addView(tabs[current].root)
         bar.select(current)
         tabs[current].refresh()
+        if (changed) hig.settle(tabs[current].root, fromY = 8)
     }
 
     /** Called by the Island tab once it knows the unread count. */

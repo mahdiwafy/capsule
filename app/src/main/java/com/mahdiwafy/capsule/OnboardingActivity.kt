@@ -53,7 +53,7 @@ class OnboardingActivity : AppCompatActivity() {
         bottom.addView(dots, hig.mp())
         primaryBtn = hig.primary("Continue") { next() }
         bottom.addView(primaryBtn, hig.mp())
-        secondaryBtn = hig.link("Set up later") { finishOnboarding() }
+        secondaryBtn = hig.link("Later") { finishOnboarding() }
         bottom.addView(secondaryBtn, hig.mp())
         root.addView(bottom, hig.mp())
         setContentView(root)
@@ -94,44 +94,44 @@ class OnboardingActivity : AppCompatActivity() {
     }
 
     private fun welcome(): Hig.Page {
-        val p = hig.page(null, topPad = 24)
+        val p = hig.page(null, topPad = 24, bottomPad = 24)
         p.column.addView(IslandPreview(this, demo = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hig.dp(220)))
         p.column.addView(hig.text("Capsule", Hig.Style.LARGE_TITLE).apply { gravity = Gravity.CENTER; setPadding(0, hig.dp(24), 0, hig.dp(8)); isAccessibilityHeading = true }, hig.mp())
-        p.column.addView(hig.text("Music, calls, timers, messages and quick tools, live around your camera. At rest it hides inside the camera hole.",
+        p.column.addView(hig.text("Live activities around your camera.",
             Hig.Style.CALLOUT, hig.secondary).apply { gravity = Gravity.CENTER; setPadding(hig.dp(12), 0, hig.dp(12), 0) }, hig.mp())
-        val s = hig.section(p.column, footer = "Nothing leaves your phone: no internet permission, no ads, no analytics.")
-        s.add(hig.row("Private", "Everything is processed on this phone", hig.tile(R.drawable.ic_shield, Hig.Tile.GREEN)))
-        s.add(hig.row("Yours", "Themes, size, tools and built-in plugins (Calendar, Weather)", hig.tile(R.drawable.ic_palette, Hig.Tile.PURPLE)))
-        s.add(hig.row("Open source", "Read every line on GitHub", hig.tile(R.drawable.ic_code, Hig.Tile.GRAY)))
+        val s = hig.section(p.column)
+        s.add(hig.row("Private", "On-device only", hig.tile(R.drawable.ic_shield, Hig.Tile.GREEN)))
+        s.add(hig.row("Yours", "Themes, tools, plugins", hig.tile(R.drawable.ic_palette, Hig.Tile.PURPLE)))
+        s.add(hig.row("Open Source", "MIT · GitHub", hig.tile(R.drawable.ic_code, Hig.Tile.GRAY)))
         return p
     }
 
     private fun permissions(): Hig.Page {
-        val p = hig.page("Turn it on", "Two switches let the island show what your phone is doing. You'll come straight back here.")
-        val s = hig.section(p.column, footer = "Notification access reads notifications on this phone only. The accessibility service only draws the island and knows which app is open; it can't read your screen.")
-        s.add(hig.row("Notification access", "Messages, calls, timers, music", hig.tile(R.drawable.ic_bell, Hig.Tile.RED),
+        val p = hig.page("Turn It On", null, bottomPad = 24)
+        val s = hig.section(p.column, footer = "On-device only. Your screen is never read.")
+        s.add(hig.row("Notifications", "Messages, calls, music", hig.tile(R.drawable.ic_bell, Hig.Tile.RED),
             trailing = hig.status(Setup.notificationAccess(this)), onClick = { Setup.openNotificationAccess(this) }))
-        s.add(hig.row("Accessibility service", "Draws the island over the status bar", hig.tile(R.drawable.ic_tab_island, Hig.Tile.BLUE),
+        s.add(hig.row("Accessibility", "Draws Capsule", hig.tile(R.drawable.ic_tab_island, Hig.Tile.BLUE),
             trailing = hig.status(Setup.accessibility(this)), onClick = { Setup.openAccessibility(this) }))
-        s.add(hig.row("Nearby devices", "Optional: shows your earbuds' name", hig.tile(R.drawable.ic_bluetooth, Hig.Tile.BLUE),
+        s.add(hig.row("Nearby Devices", "Optional · earbuds", hig.tile(R.drawable.ic_bluetooth, Hig.Tile.BLUE),
             trailing = hig.status(Setup.bluetooth(this), "Allowed", "Allow"), onClick = { btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) }))
         if (!Setup.ready(this)) {
-            val h = hig.section(p.column, "Switch greyed out?",
-                "Android 13+ blocks these switches for apps installed from a file. In App info, tap ⋮ (top right) → Allow restricted settings, confirm, then come back and try again.")
-            h.add(hig.action("Open App info") { Setup.openAppInfo(this) })
+            val h = hig.section(p.column, "Switch Greyed Out?",
+                "App info → ⋮ → Allow restricted settings.")
+            h.add(hig.action("Open App Info") { Setup.openAppInfo(this) })
         }
         return p
     }
 
     private fun keepRunning(): Hig.Page {
         val brand = Brand.detect()
-        val p = hig.page("Keep it running", "${brand.label} can stop apps in the background to save battery. These switches keep the island alive.")
-        val s = hig.section(p.column, footer = "Tip: in Recents, long-press Capsule and lock it.")
+        val p = hig.page("Background", brand.label, bottomPad = 24)
+        val s = hig.section(p.column, footer = "Tip: lock Capsule in Recents.")
         Setup.keepAliveSteps(brand).forEach { st -> s.add(hig.nav(st.title, R.drawable.ic_battery, Hig.Tile.GREEN, subtitle = st.subtitle) { st.run(this) }) }
-        s.add(hig.nav("Guide for your phone", R.drawable.ic_info, Hig.Tile.GRAY, subtitle = "dontkillmyapp.com") {
+        s.add(hig.nav("Guide", R.drawable.ic_info, Hig.Tile.GRAY, subtitle = "dontkillmyapp.com") {
             Setup.tryStart(this, Intent(Intent.ACTION_VIEW, Uri.parse(Setup.guideUrl(brand))))
         })
-        val t = hig.section(p.column, "Try it", if (IslandAccessibilityService.running) null else "Turn on the accessibility service first to see these.")
+        val t = hig.section(p.column, "Try It", if (IslandAccessibilityService.running) null else "Turn Accessibility on first.")
         t.add(hig.flow(listOf(
             hig.pill("Message") { Demo.message(this) },
             hig.pill("Incoming call") { Demo.incomingCall(this) },

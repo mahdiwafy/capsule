@@ -32,21 +32,23 @@ class PageActivity : AppCompatActivity() {
         key = intent.getStringExtra(EXTRA_KEY) ?: SettingsPages.PAGE_LOOK
         val hig = Hig(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(hig.bg) }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = hig.dp(48); setPadding(hig.dp(4), 0, 0, 0) }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = hig.dp(52); setPadding(hig.dp(16), hig.dp(6), hig.dp(16), 0) }
         val back = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = hig.dp(48); setPadding(hig.dp(4), 0, hig.dp(12), 0)
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = hig.dp(40)
+            setPadding(hig.dp(10), 0, hig.dp(14), 0); background = hig.rounded(hig.fill, 20)
             addView(ImageView(this@PageActivity).apply { setImageResource(R.drawable.ic_back); setColorFilter(hig.blue) }, LinearLayout.LayoutParams(hig.dp(22), hig.dp(22)))
             addView(hig.text("Settings", Hig.Style.BODY, hig.blue))
             isClickable = true; contentDescription = "Back"; setOnClickListener { finish() }
         }
         bar.addView(back)
         root.addView(bar, hig.mp())
-        val page = hig.page(SettingsPages.TITLES[key] ?: "Settings", topPad = 0)
+        val page = hig.page(SettingsPages.TITLES[key] ?: "Settings", topPad = 0, bottomPad = 40)
         root.addView(page.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         pages = SettingsPages(this, hig, LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { page.column.addView(it, hig.mp()) })
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, i -> val b = i.getInsets(WindowInsetsCompat.Type.systemBars()); v.setPadding(0, b.top, 0, b.bottom); i }
         pages.build(key)
+        hig.settle(page.root, fromY = 8)
     }
 
     override fun onResume() {

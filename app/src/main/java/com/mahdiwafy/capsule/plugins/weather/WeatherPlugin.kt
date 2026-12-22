@@ -27,14 +27,12 @@ class WeatherPlugin : IslandPlugin {
 
     override val id = "weather"
     override val name = "Weather & AQI"
-    override val description = "The weather and air quality index in your island: a tile, an optional always-on " +
-        "temperature, and alerts before rain and when the air turns poor. Data from Open-Meteo, no account or key."
+    override val description = "Weather, AQI and rain alerts."
     override val iconRes = R.drawable.ic_partly
     override val accent = 0xFF0A84FF.toInt()
     override val permissions = listOf(
-        PluginPermission(Manifest.permission.ACCESS_COARSE_LOCATION, "Approximate location",
-            "Optional: only to set your place to where you are, checked while the Weather screen is open. " +
-                "You can also just choose a city. Never tracked in the background.", optional = true),
+        PluginPermission(Manifest.permission.ACCESS_COARSE_LOCATION, "Location",
+            "Optional · while Weather is open.", optional = true),
     )
     // poni34: no panel tools — weather is a card on the one-page panel itself.
 
@@ -42,15 +40,15 @@ class WeatherPlugin : IslandPlugin {
     private val ctx: Context get() = host!!.context
 
     override fun settings(ctx: Context): List<PluginSetting> = listOf(
-        PluginSetting.Action("place", "Place & forecast",
-            subtitle = when { !WPrefs.hasPlace(ctx) -> "Choose your location or a city"; WPrefs.useLocation(ctx) -> "Current Location · ${WPrefs.placeName(ctx)}"; else -> WPrefs.placeName(ctx) },
+        PluginSetting.Action("place", "Place",
+            subtitle = when { !WPrefs.hasPlace(ctx) -> "Not set"; WPrefs.useLocation(ctx) -> "Current Location · ${WPrefs.placeName(ctx)}"; else -> WPrefs.placeName(ctx) },
             iconRes = R.drawable.ic_location) { c ->
             c.startActivity(Intent(c, WeatherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
-        PluginSetting.Toggle("keep", "Keep in the island", false,
-            subtitle = "Temperature and AQI beside the camera", iconRes = R.drawable.ic_island),
-        PluginSetting.Toggle("alert_rain", "Rain alerts", true, iconRes = R.drawable.ic_rain),
-        PluginSetting.Toggle("alert_air", "Poor air alerts", true, iconRes = R.drawable.ic_leaf),
+        PluginSetting.Toggle("keep", "Keep in Capsule", false,
+            subtitle = "Temperature and AQI", iconRes = R.drawable.ic_island),
+        PluginSetting.Toggle("alert_rain", "Rain Alerts", true, iconRes = R.drawable.ic_rain),
+        PluginSetting.Toggle("alert_air", "Poor Air Alerts", true, iconRes = R.drawable.ic_leaf),
         PluginSetting.Toggle("fahrenheit", "Fahrenheit",
             java.util.Locale.getDefault().country in setOf("US", "LR", "MM"), iconRes = R.drawable.ic_thermo),
     )
@@ -89,7 +87,7 @@ class WeatherPlugin : IslandPlugin {
         val h = host ?: return
         h.postTile(
             if (s == null || !WPrefs.hasPlace(ctx))
-                PluginTileData("Weather & AQI", "Choose a place to see the weather and air quality.",
+                PluginTileData("Weather & AQI", "Choose a place.",
                     R.drawable.ic_partly, tapActivity = WeatherActivity::class.java)
             else PluginTileData(
                 "${Weather.temp(ctx, s.tempC)} · ${s.condition.text}",

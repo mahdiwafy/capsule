@@ -14,9 +14,11 @@ import com.mahdiwafy.capsule.R
 import com.mahdiwafy.capsule.core.Backup
 import com.mahdiwafy.capsule.core.IslandTools
 import com.mahdiwafy.capsule.core.Prefs
+import com.mahdiwafy.capsule.core.UpdateChecker
 import com.mahdiwafy.capsule.core.modules.ModuleRegistry
 import com.mahdiwafy.capsule.ui.Themes
 import com.mahdiwafy.capsule.ui.hig.Hig
+import com.mahdiwafy.capsule.ui.hig.Sheet
 
 /** Tab 3: every setting, grouped like iPhone Settings; each row opens its own page. */
 class SettingsTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
@@ -48,14 +50,11 @@ class SettingsTab(private val a: AppCompatActivity, private val hig: Hig) : Tab 
             val json = a.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
                 ?: throw IllegalStateException("could not read that file")
             val data = Backup.decode(json)
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
-                .setTitle("Restore this backup?")
-                .setMessage("Settings from Capsule ${data.appVersion.ifBlank { "?" }}" +
-                    (if (data.exportedAt > 0) ", exported ${android.text.format.DateFormat.getDateFormat(a).format(java.util.Date(data.exportedAt))}" else "") +
-                    " will replace your current settings. Permissions are not in the backup and stay as they are on this phone.")
-                .setPositiveButton("Restore") { _, _ -> restore(data) }
-                .setNegativeButton("Cancel", null)
-                .show()
+            Sheet.show(a, "Restore Backup?",
+                "Capsule ${data.appVersion.ifBlank { "?" }}" +
+                    (if (data.exportedAt > 0) " · ${android.text.format.DateFormat.getDateFormat(a).format(java.util.Date(data.exportedAt))}" else "") +
+                    "\nThis replaces your current settings.",
+                actions = listOf(Sheet.Action("Restore", Sheet.Kind.PRIMARY) { restore(data) }))
         } catch (e: Backup.BackupException) {
             toast(e.message ?: "Not a Capsule backup")
         } catch (e: Exception) {
@@ -73,15 +72,11 @@ class SettingsTab(private val a: AppCompatActivity, private val hig: Hig) : Tab 
         if (missing.isEmpty()) {
             toast("Settings restored")
         } else {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
-                .setTitle("Settings restored")
-                .setMessage("Android doesn't let backups carry permissions. Still to grant:\n\n" +
-                    missing.joinToString("\n") { "• $it" })
-                .setPositiveButton("Open setup") { _, _ ->
+            Sheet.show(a, "Settings Restored",
+                "Still to grant:\n" + missing.joinToString("\n") { "• $it" },
+                actions = listOf(Sheet.Action("Open Setup", Sheet.Kind.PRIMARY) {
                     a.startActivity(Intent(a, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, 1))
-                }
-                .setNegativeButton("Later", null)
-                .show()
+                }), cancelLabel = "Later")
         }
     }
 
@@ -91,52 +86,92 @@ class SettingsTab(private val a: AppCompatActivity, private val hig: Hig) : Tab 
     private fun web(url: String) = Setup.tryStart(a, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
 
+    private var checking = false
+
     override fun refresh() {
         dynamic.removeAllViews()
-        if (Setup.ready(a)) hig.section(dynamic, footer = "Add the Capsule tile to Quick Settings to turn it on or off from anywhere.")
-            .add(onOffToggle(a, hig, prefs) { refresh() })
+        UpdateChecker.pending(a)?.let { rel ->
+            val s = hig.section(dynamic)
+            s.add(hig.row("Capsule ${rel.version} available", "Tap to download and install",
+                hig.tile(R.drawable.ic_download, Hig.Tile.BLUE), chevron = true,
+                onClick = { UpdateUi.showAvailable(a, rel) }))
+        }
+        if (Setup.ready(a)) hig.section(dynamic).add(onOffToggle(a, hig, prefs) { refresh() })
+
         val island = hig.section(dynamic, "Capsule")
-        island.add(hig.nav("Look and fit", R.drawable.ic_palette, Hig.Tile.PURPLE, value = Themes.byId(prefs.theme).name) { open(PageActivity.LOOK) })
-        island.add(hig.nav("What shows", R.drawable.ic_eye, Hig.Tile.BLUE) { open(PageActivity.SHOWS) })
+        island.add(hig.nav("Look", R.drawable.ic_palette, Hig.Tile.PURPLE, value = Themes.byId(prefs.theme).name) { open(PageActivity.LOOK) })
+        island.add(hig.nav("Content", R.drawable.ic_eye, Hig.Tile.BLUE) { open(PageActivity.SHOWS) })
         island.add(hig.nav("Behaviour", R.drawable.ic_hand, Hig.Tile.ORANGE) { open(PageActivity.BEHAVIOUR) })
         island.add(hig.nav("Apps", R.drawable.ic_apps, Hig.Tile.INDIGO, value = appsValue()) { open(PageActivity.APPS) })
-        island.add(hig.nav("Capsule tools", R.drawable.ic_tab_modules, Hig.Tile.TEAL, value = prefs.tools.size.toString()) { open(PageActivity.TOOLS) })
+        island.add(hig.nav("Tools", R.drawable.ic_tab_modules, Hig.Tile.TEAL, value = prefs.tools.size.toString()) { open(PageActivity.TOOLS) })
 
         val notif = hig.section(dynamic, "Notifications")
         notif.add(hig.nav("Inbox", R.drawable.ic_inbox, Hig.Tile.BLUE, value = if (prefs.inboxEnabled) "${prefs.inboxDays} days" else "Off") { open(PageActivity.INBOX) })
-        notif.add(hig.nav("Smart Inbox", R.drawable.ic_spark, Hig.Tile.PURPLE, value = "Not in this build") { open(PageActivity.SMART) })
-        notif.add(hig.nav("Duplicate pop-ups", R.drawable.ic_bell_off, Hig.Tile.RED) { open(PageActivity.POPUPS) })
+        notif.add(hig.nav("Smart Inbox", R.drawable.ic_spark, Hig.Tile.PURPLE, value = "Unavailable") { open(PageActivity.SMART) })
+        notif.add(hig.nav("Pop-ups", R.drawable.ic_bell_off, Hig.Tile.RED) { open(PageActivity.POPUPS) })
 
-        val help = hig.section(dynamic, "Setup and help")
-        help.add(hig.nav("Permissions", R.drawable.ic_shield, Hig.Tile.GREEN, value = if (Setup.ready(a)) "On" else "Needs setup") {
+        val help = hig.section(dynamic, "Help")
+        help.add(hig.nav("Permissions", R.drawable.ic_shield, Hig.Tile.GREEN, value = if (Setup.ready(a)) "On" else "Set up") {
             a.startActivity(Intent(a, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, 1))
         })
-        help.add(hig.nav("Keep it running", R.drawable.ic_battery, Hig.Tile.GREEN) {
+        help.add(hig.nav("Background", R.drawable.ic_battery, Hig.Tile.GREEN) {
             a.startActivity(Intent(a, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, 2))
         })
         help.add(hig.nav("Gestures", R.drawable.ic_hand, Hig.Tile.GRAY) { open(PageActivity.GESTURES) })
         help.add(hig.nav("Diagnostics", R.drawable.ic_info, Hig.Tile.GRAY) { open(PageActivity.DIAGNOSTICS) })
 
-        val backup = hig.section(dynamic, "Backup",
-            "One JSON file with all settings: look, behaviour, haptics, shake, tools layout, " +
-                "plugin settings and your weather place. Permissions can't be backed up — " +
-                "after a restore, Capsule lists what still needs granting.")
-        backup.add(hig.nav("Back up settings", R.drawable.ic_download, Hig.Tile.GREEN) {
+        val backup = hig.section(dynamic, "Backup", "Permissions are not included.")
+        backup.add(hig.nav("Back Up", R.drawable.ic_download, Hig.Tile.GREEN) {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
             exportLauncher.launch("capsule-backup-$stamp.json")
         })
-        backup.add(hig.nav("Restore settings", R.drawable.ic_stack, Hig.Tile.ORANGE) {
+        backup.add(hig.nav("Restore", R.drawable.ic_stack, Hig.Tile.ORANGE) {
             importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
         })
 
-        val about = hig.section(dynamic, "About",
-            "Capsule v${a.packageManager.getPackageInfo(a.packageName, 0).versionName} · Open source (MIT) · " +
-                "Android 12+ phones with a punch-hole or notch. Based on Dynamic Island by Ajit Kumar Pal (MIT).")
-        about.add(hig.nav("Software Update", R.drawable.ic_download, Hig.Tile.GRAY) {
-            web("https://github.com/mahdiwafy/dynamic-island-android/releases/latest")
+        val about = hig.section(dynamic, "About")
+        about.add(hig.row("Version", leading = hig.tile(R.drawable.ic_info, Hig.Tile.GRAY),
+            value = UpdateChecker.currentVersion(a)))
+        about.add(hig.toggle("Automatic Updates", prefs.autoUpdate, "Check daily on open",
+            R.drawable.ic_download, Hig.Tile.BLUE) { on ->
+            UpdateChecker.setAutoEnabled(a, on)
+            if (on) requestNotificationPermission()
         })
-        about.add(hig.nav("Privacy", R.drawable.ic_shield, Hig.Tile.BLUE) { web("https://github.com/mahdiwafy/dynamic-island-android/blob/custom-poni/PRIVACY.md") })
-        about.add(hig.nav("Source code and help", R.drawable.ic_code, Hig.Tile.BLACK) { web("https://github.com/mahdiwafy/dynamic-island-android") })
+        about.add(hig.nav("Check for Updates", R.drawable.ic_download, Hig.Tile.GRAY,
+            value = if (checking) "Checking…" else null) { checkNow() })
+        about.add(hig.nav("Privacy", R.drawable.ic_shield, Hig.Tile.BLUE) {
+            web("https://github.com/${UpdateChecker.REPO}/blob/custom-poni/PRIVACY.md")
+        })
+        about.add(hig.nav("Source Code", R.drawable.ic_code, Hig.Tile.BLACK) {
+            web("https://github.com/${UpdateChecker.REPO}")
+        })
+    }
+
+    private fun requestNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED)
+            a.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1101)
+    }
+
+    private fun checkNow() {
+        if (checking) return
+        checking = true; refresh()
+        requestNotificationPermission()
+        UpdateChecker.checkAsync(a, force = true) { r ->
+            checking = false
+            if (a.isFinishing) return@checkAsync
+            when (r) {
+                is UpdateChecker.Result.Available -> {
+                    UpdateChecker.notifyIfNew(a, r.release)
+                    refresh(); UpdateUi.showAvailable(a, r.release)
+                }
+                UpdateChecker.Result.UpToDate -> { refresh(); toast("Capsule is up to date") }
+                UpdateChecker.Result.NoRelease -> { refresh(); toast("No releases yet") }
+                is UpdateChecker.Result.Failed -> { refresh(); toast("Couldn't check: ${r.message}") }
+                UpdateChecker.Result.Skipped -> refresh()
+            }
+        }
     }
 
     private fun appsValue(): String {

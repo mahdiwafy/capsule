@@ -32,7 +32,7 @@ import com.mahdiwafy.capsule.ui.dp
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.mahdiwafy.capsule.ui.hig.Sheet
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.Dispatchers
@@ -52,16 +52,16 @@ class InboxActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), 0) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(getColor(R.color.hig_bg)); setPadding(dp(20), dp(12), dp(20), 0) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(dp(16), bars.top + dp(12), dp(16), bars.bottom); insets
+            v.setPadding(dp(20), bars.top + dp(12), dp(20), bars.bottom); insets
         }
-        root.addView(TextView(this).apply { text = "Inbox"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f); setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        root.addView(TextView(this).apply { text = "Inbox"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = -0.02f; isAccessibilityHeading = true })
         count = TextView(this).apply { alpha = 0.7f; setPadding(0, dp(2), 0, dp(10)) }
         root.addView(count)
 
-        val til = TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "Search notifications" }
+        val til = TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "Search"; setBoxCornerRadii(dp(12).toFloat(), dp(12).toFloat(), dp(12).toFloat(), dp(12).toFloat()) }
         val et = TextInputEditText(til.context)
         til.addView(et); root.addView(til)
         et.addTextChangedListener(object : TextWatcher {
@@ -81,15 +81,15 @@ class InboxActivity : AppCompatActivity() {
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Mark all read"; setOnClickListener { InboxStore.markAllRead(this@InboxActivity) }
+            text = "Mark Read"; cornerRadius = dp(19); setOnClickListener { InboxStore.markAllRead(this@InboxActivity) }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Clear all"
+            text = "Clear"; cornerRadius = dp(19)
             setOnClickListener {
-                MaterialAlertDialogBuilder(this@InboxActivity).setTitle("Clear the whole inbox?")
-                    .setMessage("This deletes every saved notification from Capsule. Your apps' own notifications are not affected.")
-                    .setPositiveButton("Clear") { _, _ -> InboxStore.clearAll(this@InboxActivity) }
-                    .setNegativeButton("Cancel", null).show()
+                Sheet.show(this@InboxActivity, "Clear Inbox?", "Saved notifications will be deleted.",
+                    actions = listOf(Sheet.Action("Clear", Sheet.Kind.DESTRUCTIVE) {
+                        InboxStore.clearAll(this@InboxActivity)
+                    }))
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(actions)
@@ -101,7 +101,7 @@ class InboxActivity : AppCompatActivity() {
         }
 
         empty = TextView(this).apply {
-            text = "Nothing here yet.\nNotifications you receive will be kept here until you clear them."
+            text = "Nothing here yet."
             gravity = Gravity.CENTER; alpha = 0.6f; setPadding(0, dp(60), 0, 0); visibility = View.GONE
         }
         root.addView(empty)

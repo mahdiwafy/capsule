@@ -12,7 +12,7 @@ import com.mahdiwafy.capsule.ui.hig.Hig
  * and a tap through to its host-rendered settings page. No separate apps to install.
  */
 class ModulesTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
-    private val page = hig.page("Plugins", "Built into this app. Each one adds cards and shortcuts to your island.")
+    private val page = hig.page("Plugins")
     override val root: View get() = page.root
     private val dynamic = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     /** When set, scroll to this plugin's card on the next refresh. */
@@ -26,8 +26,7 @@ class ModulesTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
         ModuleRegistry.modules.value.forEach { m ->
             val v = card(m); if (m.pkg == focusPkg) focusView = v
         }
-        hig.note(dynamic, "Plugins are part of Capsule — nothing extra to install. " +
-            "Calendar reads the calendars already on this phone; Weather uses Open-Meteo with no account or key.")
+        hig.note(dynamic, "Built in — nothing to install.")
         focusView?.let { v -> page.scroll.post { page.scroll.smoothScrollTo(0, v.top) } }
         focusPkg = null
     }
@@ -43,7 +42,7 @@ class ModulesTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
         s.add(hig.row(m.label, status, hig.iconView(m.icon, 40), chevron = true,
             onClick = { ModuleRegistry.openModule(a, m) }))
         if (m.description.isNotBlank())
-            s.add(hig.text(m.description, Hig.Style.SUBHEAD, hig.secondary)
+            s.add(hig.text(m.description, Hig.Style.FOOTNOTE, hig.secondary, lines = 1)
                 .apply { setPadding(hig.dp(16), hig.dp(10), hig.dp(16), hig.dp(10)) })
         if (m.approved) {
             val tools = ModuleRegistry.tools.value.filter { it.pkg == m.pkg }

@@ -27,13 +27,11 @@ import java.util.Date
 class CalendarPlugin : IslandPlugin {
     override val id = "calendar"
     override val name = "Calendar"
-    override val description = "Counts down to your next meeting from the calendars on this phone (Google Calendar included), " +
-        "pops up a few minutes before with a one-tap Join for Meet/Zoom/Teams/Webex, and shows progress while it runs."
+    override val description = "Next meeting, countdown and Join."
     override val iconRes = R.drawable.ic_event
     override val accent = 0xFF0A84FF.toInt()
     override val permissions = listOf(
-        PluginPermission(Manifest.permission.READ_CALENDAR, "Calendar",
-            "Reads the calendars already on this phone (including your Google Calendar) to show your next meeting. Nothing leaves the phone."),
+        PluginPermission(Manifest.permission.READ_CALENDAR, "Calendar", "On-device only."),
     )
     // poni34: no panel tools — the next agenda item is a card on the one-page panel itself.
 
@@ -58,14 +56,14 @@ class CalendarPlugin : IslandPlugin {
     override fun settings(ctx: Context): List<PluginSetting> {
         val cals = Calendars.list(ctx)
         return listOf(
-            PluginSetting.Slider("lead", "Show the next meeting this many minutes before", 5f, 60f, 5f, 15f,
-                format = { "${it.toInt()} minutes" }),
-            PluginSetting.Toggle("popup", "Pop the island open 5 minutes before", true),
-            PluginSetting.Toggle("hide_title_locked", "Hide meeting title while phone is locked", false,
-                subtitle = "Shows just “Meeting” on the lock screen island"),
-            PluginSetting.MultiChoice("calendars", "Calendars to watch",
+            PluginSetting.Slider("lead", "Show before", 5f, 60f, 5f, 15f,
+                format = { "${it.toInt()} min" }),
+            PluginSetting.Toggle("popup", "Pop open", true, subtitle = "5 minutes before"),
+            PluginSetting.Toggle("hide_title_locked", "Hide title when locked", false,
+                subtitle = "Shows “Meeting”"),
+            PluginSetting.MultiChoice("calendars", "Calendars",
                 options = cals.map { it.first.toString() to it.second },
-                subtitle = if (cals.isEmpty()) "Allow calendar access above to choose" else "None selected = all calendars"),
+                subtitle = if (cals.isEmpty()) "Allow Calendar above" else "None = all"),
         )
     }
 
@@ -138,8 +136,8 @@ class CalendarPlugin : IslandPlugin {
         if (key == lastTile) return
         lastTile = key
         h.postTile(when {
-            !perm -> PluginTileData("Calendar", "Allow calendar access to see your next meeting", R.drawable.ic_event)
-            next == null -> PluginTileData("Calendar", "No meetings in the next 24 hours", R.drawable.ic_event)
+            !perm -> PluginTileData("Calendar", "Allow Calendar access", R.drawable.ic_event)
+            next == null -> PluginTileData("Calendar", "No meetings in 24 hours", R.drawable.ic_event)
             else -> PluginTileData(displayTitle(next), "${dayPrefix(ctx, next.begin)}${tf.format(Date(next.begin))}" +
                 (next.provider?.let { " · $it" } ?: ""), R.drawable.ic_event,
                 actions = listOfNotNull(
