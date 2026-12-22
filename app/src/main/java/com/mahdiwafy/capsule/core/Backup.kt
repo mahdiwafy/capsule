@@ -42,6 +42,9 @@ object Backup {
     /** Cache/alert-memory keys in plugin_weather that are not settings. */
     private val EXCLUDED = mapOf(
         "plugin_weather" to setOf("forecast", "air", "fetched", "rain_at", "air_cat", "air_day"),
+        // Update-check cache is not a setting (the on/off toggle is, and stays).
+        "island" to setOf("update_last_check", "update_etag", "update_latest_version",
+            "update_latest_url", "update_latest_name", "update_notified_version"),
     )
 
     class BackupException(message: String) : Exception(message)

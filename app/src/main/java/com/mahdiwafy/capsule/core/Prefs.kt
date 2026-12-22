@@ -110,6 +110,7 @@ class Prefs(context: Context) {
     val smartReplies get() = b(SMART_REPLIES, false)
 
     // Pop-up duplicates: apps whose notifications are moved out of the shade into the island
+    val autoUpdate get() = b(AUTO_UPDATE, true)
     fun moveApps(): Set<String> = sp.getStringSet(MOVE_APPS, emptySet()) ?: emptySet()
     fun setMoveApps(pkgs: Set<String>) = sp.edit().putStringSet(MOVE_APPS, pkgs).apply()
 
@@ -186,5 +187,6 @@ class Prefs(context: Context) {
         const val SMART_DIGEST = "smart_digest"
         const val SMART_REPLIES = "smart_replies"
         const val MOVE_APPS = "move_apps"
+        const val AUTO_UPDATE = "auto_update_check"
     }
 }
