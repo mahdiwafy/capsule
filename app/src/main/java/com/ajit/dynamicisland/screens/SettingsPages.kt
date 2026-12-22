@@ -243,18 +243,11 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
 
     // ---- Smart Inbox ----
     private fun smart() {
-        val ai = com.ajit.dynamicisland.sdk.ai.AiClient
-        val footer = when {
-            !ai.isInstalled(a) -> "Install the AI Engine module to use these. Everything runs on your phone."
-            !ai.isTrusted(a) -> "⚠ The installed AI Engine isn't signed by the same developer as this app, so Smart Inbox won't use it."
-            else -> "Uses the AI Engine module on this phone. When a feature is on, the text of the notifications involved goes to that module only, never to the internet. One-time codes are masked first."
-        }
-        val s = hig.section(column, footer = footer)
+        // Smart Inbox needs an on-device AI plugin; external modules are retired in this
+        // build (poni26), so the toggles stay but nothing runs until an internal AI plugin lands.
+        val s = hig.section(column, footer = "Not available in this build yet: Smart Inbox needs an on-device AI plugin, and this build only ships internal plugins (Calendar, Weather).")
         sw(s, "Catch me up", Prefs.SMART_DIGEST, false, "A summary of what's unread, in the Inbox and as an island tool")
         sw(s, "Suggest replies", Prefs.SMART_REPLIES, false, "✨ next to Reply in the island")
-        if (!ai.isInstalled(a)) hig.section(column).add(hig.action("Get the AI Engine") {
-            Setup.tryStart(a, Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ajitpal/dynamic-island-android/releases/latest")))
-        })
     }
 
     // ---- Duplicate pop-ups ----
@@ -363,7 +356,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             .forEach { (g, d) -> s.add(hig.row(g, d)) }
         val e = hig.section(column, "On the empty island")
         listOf("Long-press" to "Your tools (swipe sideways for more pages)", "Swipe down" to "Inbox",
-            "Long-press a module tool" to "Shortcuts and options for that module", "Tap" to "Bring back shrunk activities")
+            "Long-press a plugin tool" to "Shortcuts and options for that plugin", "Tap" to "Bring back shrunk activities")
             .forEach { (g, d) -> e.add(hig.row(g, d)) }
     }
 
@@ -378,7 +371,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             "Island mode" to d.mode, "Hidden because" to d.hiddenReason,
             "Status bar (overlay)" to d.statusBarReported.toString(), "Foreground app" to d.foreground,
             "Last peek" to d.lastPeek, "Last notification" to d.lastNotification, "Geometry" to d.geometry,
-            "Modules" to ModuleRegistry.summary(),
+            "Plugins" to ModuleRegistry.summary(),
             "Activities (${acts.size})" to acts.joinToString { it.kind.name + ":" + it.title }.ifEmpty { "none" },
             "Phone" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}",
         )

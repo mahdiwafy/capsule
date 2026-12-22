@@ -9,8 +9,6 @@ import com.ajit.dynamicisland.core.Prefs
 import com.ajit.dynamicisland.core.inbox.InboxEntry
 import com.ajit.dynamicisland.core.inbox.InboxFilter
 import com.ajit.dynamicisland.core.inbox.InboxStore
-import com.ajit.dynamicisland.sdk.ai.AiClient
-import com.ajit.dynamicisland.sdk.ai.AiContract
 
 /**
  * One AI request at a time for the whole app. Catch me up and reply suggestions both take the gate;
@@ -64,20 +62,21 @@ object CatchUp {
         fun cancel(id: String)
     }
 
-    private class EngineRunner(ctx: Context) : Runner {
-        private val client = AiClient(ctx)
+    /** No AI engine in this build (external modules retired); always unavailable. */
+    private class EngineRunner : Runner {
         override fun generate(system: String, prompt: String, maxTokens: Int, temperature: Float,
-                              onProgress: (Bundle) -> Unit, onPartial: (String) -> Unit, onDone: (String) -> Unit, onError: (Int, String) -> Unit) =
-            client.generate(system, prompt, maxTokens, temperature, onPartial = onPartial, onDone = onDone, onError = onError,
-                wait = false, onProgress = onProgress)
-        override fun cancel(id: String) = client.cancel(id)
+                              onProgress: (Bundle) -> Unit, onPartial: (String) -> Unit, onDone: (String) -> Unit, onError: (Int, String) -> Unit): String {
+            onError(AiContract.E_UNAVAILABLE, "Smart Inbox isn't part of this build yet.")
+            return ""
+        }
+        override fun cancel(id: String) {}
     }
 
     fun interface Listener { fun onState(s: State) }
 
     /** Tests replace these. */
-    @Volatile var runnerFactory: (Context) -> Runner = { EngineRunner(it) }
-    @Volatile var engineAvailable: (Context) -> Boolean = { AiClient.isTrusted(it) }
+    @Volatile var runnerFactory: (Context) -> Runner = { EngineRunner() }
+    @Volatile var engineAvailable: (Context) -> Boolean = { false }
     @Volatile var loadEntries: (Context) -> List<InboxEntry> = { ctx ->
         val dayAgo = System.currentTimeMillis() - 24 * 3600_000L
         InboxStore.query(ctx, InboxFilter.UNREAD, null, 80).ifEmpty {
@@ -122,7 +121,7 @@ object CatchUp {
             return Start.STARTED
         }
         if (!engineAvailable(app)) {
-            set(State.Failed(Reason.NO_ENGINE, "AI Engine Needed", "Install the AI Engine module to summarise your notifications on this phone."))
+            set(State.Failed(Reason.NO_ENGINE, "Not in This Build", "Smart Inbox needs an on-device AI plugin, which this build doesn't include yet."))
             return Start.STARTED
         }
         if (!AiGate.tryAcquire(LABEL)) {

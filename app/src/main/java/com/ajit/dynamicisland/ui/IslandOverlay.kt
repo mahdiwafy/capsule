@@ -2475,7 +2475,7 @@ class IslandOverlay(
                 com.ajit.dynamicisland.core.ai.CatchUp.Reason.BUSY, com.ajit.dynamicisland.core.ai.CatchUp.Reason.ERROR ->
                     listOf(IslandAction("Try Again", onClick = { cu.dismiss(); catchUp() }))
                 com.ajit.dynamicisland.core.ai.CatchUp.Reason.OFF -> listOf(IslandAction("Settings", onClick = { closeDigest(); launchIntent(Intent(ctx, com.ajit.dynamicisland.MainActivity::class.java).putExtra(com.ajit.dynamicisland.MainActivity.EXTRA_TAB, com.ajit.dynamicisland.MainActivity.TAB_SETTINGS)) }))
-                else -> listOf(IslandAction("Open AI Engine", onClick = { closeDigest(); com.ajit.dynamicisland.sdk.ai.AiClient.openEngineApp(ctx) }))
+                else -> listOf(IslandAction("Settings", onClick = { closeDigest(); launchIntent(Intent(ctx, com.ajit.dynamicisland.MainActivity::class.java).putExtra(com.ajit.dynamicisland.MainActivity.EXTRA_TAB, com.ajit.dynamicisland.MainActivity.TAB_SETTINGS)) }))
             }, true)
             com.ajit.dynamicisland.core.ai.CatchUp.State.Idle -> { closeDigest(); return }
         }
@@ -2501,46 +2501,18 @@ class IslandOverlay(
         expand(DIGEST_ID)
     }
 
-    // ---- Smart replies (optional, on-device AI Engine) ----
+    // ---- Smart replies (needs an internal AI plugin; not in this build) ----
 
-    private var ai: com.ajit.dynamicisland.sdk.ai.AiClient? = null
-
-    override val smartReplies: Boolean
-        get() = prefs.smartReplies && com.ajit.dynamicisland.sdk.ai.AiClient.isTrusted(ctx)
+    // Smart replies need an on-device AI plugin, not in this build (external modules retired).
+    override val smartReplies: Boolean get() = false
 
     override fun suggestReplies(input: ContentBinder.InputState) {
-        val (from, msg) = input.replyTo ?: return
-        if (input.loading) return
-        // One AI request at a time: say what's running instead of queueing behind it.
-        if (!com.ajit.dynamicisland.core.ai.AiGate.tryAcquire(REPLY_LABEL)) {
-            android.widget.Toast.makeText(ctx, com.ajit.dynamicisland.core.ai.AiGate.busyMessage(), android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        input.loading = true; input.suggestions = null
-        binder.fillReplyChips(input, primary?.accent ?: com.ajit.dynamicisland.core.Colors.BLUE)
-        val client = ai ?: com.ajit.dynamicisland.sdk.ai.AiClient(ctx).also { ai = it }
-        input.requestId = client.generate(
-            system = com.ajit.dynamicisland.core.ai.SmartInbox.REPLY_SYSTEM,
-            prompt = com.ajit.dynamicisland.core.ai.SmartInbox.replyPrompt(from, msg),
-            maxTokens = com.ajit.dynamicisland.core.ai.SmartInbox.REPLY_TOKENS, temperature = 0.7f,
-            wait = false,
-            onDone = { text ->
-                com.ajit.dynamicisland.core.ai.AiGate.release(REPLY_LABEL)
-                input.loading = false; input.suggestions = com.ajit.dynamicisland.core.ai.SmartInbox.parseReplies(text)
-                if (this.input === input) binder.fillReplyChips(input, primary?.accent ?: com.ajit.dynamicisland.core.Colors.BLUE)
-            },
-            onError = { _, msg2 ->
-                com.ajit.dynamicisland.core.ai.AiGate.release(REPLY_LABEL)
-                input.loading = false; input.suggestions = emptyList()
-                if (this.input === input) { binder.fillReplyChips(input, primary?.accent ?: com.ajit.dynamicisland.core.Colors.BLUE); android.widget.Toast.makeText(ctx, msg2, android.widget.Toast.LENGTH_SHORT).show() }
-            },
-        )
-        // Keep the island open while the model thinks.
-        handler.removeCallbacks(collapseRunnable)
+        // No AI engine in this build (smartReplies is false); nothing to suggest.
+        input.loading = false; input.suggestions = emptyList()
     }
 
     private fun endInput() {
-        input?.let { i -> if (i.loading) { i.requestId?.let { id -> ai?.cancel(id) }; i.loading = false; com.ajit.dynamicisland.core.ai.AiGate.release(REPLY_LABEL) } }
+        input?.let { i -> if (i.loading) { i.loading = false; com.ajit.dynamicisland.core.ai.AiGate.release(REPLY_LABEL) } }
         input?.editText?.let { et ->
             ctx.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(et.windowToken, 0)
         }

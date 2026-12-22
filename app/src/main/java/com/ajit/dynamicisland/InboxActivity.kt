@@ -94,7 +94,7 @@ class InboxActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(actions)
         val prefs = com.ajit.dynamicisland.core.Prefs(this)
-        if (prefs.smartDigest && com.ajit.dynamicisland.sdk.ai.AiClient.isTrusted(this)) {
+        if (false) {
             root.addView(MaterialButton(this).apply {
                 text = "✨ Catch Me Up"; setOnClickListener { catchUp() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -119,7 +119,7 @@ class InboxActivity : AppCompatActivity() {
 
         setContentView(root)
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CATCH_UP, false) &&
-            com.ajit.dynamicisland.core.Prefs(this).smartDigest && com.ajit.dynamicisland.sdk.ai.AiClient.isTrusted(this)) root.post { catchUp() }
+            false) root.post { catchUp() }
         lifecycleScope.launch { InboxStore.version.collect { reload() } }
     }
 
@@ -139,7 +139,7 @@ class InboxActivity : AppCompatActivity() {
             onDone = { sheet?.dismiss() },
             onRetry = { cu.dismiss(); cu.start(this) },
             onMarkRead = { InboxStore.markAllRead(this); Toast.makeText(this, "Marked all as read", Toast.LENGTH_SHORT).show(); sheet?.dismiss() },
-            onOpenEngine = { sheet?.dismiss(); com.ajit.dynamicisland.sdk.ai.AiClient.openEngineApp(this) },
+            onOpenEngine = { sheet?.dismiss() },
             onOpenSettings = { sheet?.dismiss(); startActivity(Intent(this, PageActivity::class.java).putExtra(PageActivity.EXTRA_KEY, PageActivity.SMART)) },
         )
         val d = com.google.android.material.bottomsheet.BottomSheetDialog(this)

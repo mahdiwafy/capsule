@@ -12,40 +12,19 @@
 
     <!-- Narrow package visibility (instead of QUERY_ALL_PACKAGES): only launchable apps,
          so we can show their icon/name in the island and open them on tap. -->
-    <!-- Approved module developers: modules signed by these certificates are granted MODULE_API
-         automatically (Android 12+ knownSigner). Add a developer's SHA-256 cert digest to
-         res/values/modules.xml to approve them. -->
-    <permission
-        android:name="com.ajit.dynamicisland.permission.MODULE_API"
-        android:description="@string/perm_module_desc"
-        android:knownCerts="@array/approved_module_certs"
-        android:label="@string/perm_module_label"
-        android:protectionLevel="signature|knownSigner" />
-    <!-- Held only by the genuine Dynamic Island app. Modules put it on activities the island opens
-         (android:permission), so no other app can start them, e.g. to switch the microphone on. -->
-    <permission
-        android:name="com.ajit.dynamicisland.permission.HOST"
-        android:label="@string/perm_host_label"
-        android:description="@string/perm_host_desc"
-        android:protectionLevel="signature" />
-    <uses-permission android:name="com.ajit.dynamicisland.permission.HOST" />
-    <!-- "Uninstall" in Modules: without it Android ignores the request (Android 9+). Android still asks you to confirm. -->
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Internal plugins (poni26): Calendar reads the phone's Calendar Provider (Google Calendar
+         accounts synced on the phone included); Weather fetches Open-Meteo and optionally uses
+         approximate location while its screen is open. All optional, asked from the Plugins tab. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Keep the weather plugin's 30-minute update scheduled after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <intent>
-            <action android:name="com.ajit.dynamicisland.action.MODULE" />
-        </intent>
-        <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <!-- The signed module catalogue the Updater module downloaded (read-only, verified here). -->
-        <provider android:authorities="com.ajit.dynamicisland.module.updater.catalog" />
-        <!-- Uninstalling a module goes through Android's own confirmation. -->
-        <intent>
-            <action android:name="android.intent.action.DELETE" />
-            <data android:scheme="package" />
         </intent>
     </queries>
 
@@ -80,7 +59,22 @@
         <activity
             android:name=".ModulesActivity"
             android:exported="true"
-            android:label="Modules" />
+            android:label="Plugins" />
+
+        <activity
+            android:name=".PluginActivity"
+            android:exported="false"
+            android:label="Plugin" />
+
+        <activity
+            android:name=".plugins.weather.WeatherActivity"
+            android:exported="false"
+            android:label="Weather" />
+
+        <service
+            android:name=".plugins.weather.UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <activity
             android:name=".InboxActivity"

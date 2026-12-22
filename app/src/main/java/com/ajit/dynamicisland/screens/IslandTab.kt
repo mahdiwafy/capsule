@@ -86,7 +86,7 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
                 if (a.isFinishing) return@runOnUiThread
                 (placeholder.parent as? ViewGroup)?.removeView(placeholder)
                 s.clear()
-                if (prefs.smartDigest && com.ajit.dynamicisland.sdk.ai.AiClient.isTrusted(a))
+                if (false)
                     s.add(hig.row("Catch me up", "A short summary of what's unread, made on this phone", hig.tile(R.drawable.ic_spark, Hig.Tile.PURPLE), chevron = true,
                         onClick = { a.startActivity(Intent(a, InboxActivity::class.java).putExtra(InboxActivity.EXTRA_CATCH_UP, true)) }))
                 if (items.isEmpty()) s.add(hig.row("No unread notifications", leading = hig.tile(R.drawable.ic_inbox, Hig.Tile.BLUE)))
@@ -103,11 +103,11 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
         onClick = { a.startActivity(Intent(a, InboxActivity::class.java)) },
     )
 
-    /** Tiles that modules keep up to date (Meeting Notes: last meeting; AI Engine: model status…). */
+    /** Tiles that internal plugins keep up to date (next meeting, weather…). */
     private fun modules() {
         val tiles = ModuleRegistry.tiles.value
         if (tiles.isEmpty()) return
-        val s = hig.section(dynamic, "From your modules")
+        val s = hig.section(dynamic, "From your plugins")
         tiles.forEach { t ->
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             box.addView(hig.row(t.title, t.text, hig.iconView(t.icon, 30), chevron = t.onTap != null, onClick = t.onTap))

@@ -66,10 +66,6 @@ object NotificationParser {
         // banners disabled the island is the only incoming-call pop-up left.
         val looksLikeCall = cat == Notification.CATEGORY_CALL || callType != 0 || n.fullScreenIntent != null
         if (!looksLikeCall && (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
-        // A connected module shows its own card (REC timer, progress…); its ongoing notification would
-        // show the same thing a second time, now visible with the "+1" circle (2.1).
-        if (!looksLikeCall && (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE)) != 0 &&
-            com.ajit.dynamicisland.core.modules.ModuleRegistry.modules.value.any { it.pkg == pkg && it.connected }) return null
         // Music is handled through MediaSessions (richer + controllable).
         if (!looksLikeCall && ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null
 

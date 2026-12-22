@@ -64,36 +64,8 @@ class ScreenshotTest {
     private fun onboarding(step: Int) = Intent(ApplicationProvider.getApplicationContext(), OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, step)
     private fun page(key: String) = Intent(ApplicationProvider.getApplicationContext(), PageActivity::class.java).putExtra(PageActivity.EXTRA_KEY, key)
 
-    private fun sampleModules() {
-        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        fun d(res: Int) = androidx.core.content.ContextCompat.getDrawable(ctx, res)
-        fun icon(color: Int, res: Int) = android.graphics.drawable.LayerDrawable(arrayOf(
-            android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = 22f },
-            d(res)!!.mutate().apply { setTint(android.graphics.Color.WHITE) })).apply { setLayerInset(1, 18, 18, 18, 18) }
-        val cn = android.content.ComponentName("x", "y")
-        val voice = com.ajit.dynamicisland.core.modules.ModuleInfo("com.ajit.dynamicisland.module.voice", cn, "Meeting Notes",
-            "Record meetings from the island and get an on-device transcript, AI notes and answers.", "Ajit Kumar Pal", cn,
-            com.ajit.dynamicisland.core.modules.Trust.SAME_DEVELOPER, "12178c6a", true, true, emptyList(), "1.3.0",
-            icon(0xFFFF3B30.toInt(), com.ajit.dynamicisland.R.drawable.ic_record), "x", true, true)
-        val ai = voice.copy(pkg = "com.ajit.dynamicisland.module.ai", label = "AI Engine", version = "1.2.0",
-            description = "A small language model on your phone for notes, Catch me up and reply suggestions.",
-            icon = icon(0xFF5856D6.toInt(), com.ajit.dynamicisland.R.drawable.ic_spark))
-        val tools = listOf(
-            com.ajit.dynamicisland.core.modules.ModuleTool("mod:v/record", voice.pkg, "record", "Record meeting", d(com.ajit.dynamicisland.R.drawable.ic_record)),
-            com.ajit.dynamicisland.core.modules.ModuleTool("mod:v/recordings", voice.pkg, "recordings", "Recordings", null, "x"),
-            com.ajit.dynamicisland.core.modules.ModuleTool("mod:v/ask", voice.pkg, "ask", "Ask last meeting", null),
-            com.ajit.dynamicisland.core.modules.ModuleTool("mod:a/open", ai.pkg, "open", "AI Engine", null, "x"),
-            com.ajit.dynamicisland.core.modules.ModuleTool("mod:a/try", ai.pkg, "try", "Try AI", null),
-        )
-        val tiles = listOf(
-            com.ajit.dynamicisland.core.modules.ModuleTile(voice.pkg, "Weekly product sync", "2 hours ago · notes ready · 3 action items", voice.icon, {}, listOf("Record" to {}, "Recordings" to {})),
-            com.ajit.dynamicisland.core.modules.ModuleTile(ai.pkg, "AI Engine", "Qwen3 1.7B ready · works offline", ai.icon, {}, listOf("Open" to {})),
-        )
-        com.ajit.dynamicisland.core.modules.ModuleRegistry.showPreview(listOf(voice, ai), tools, tiles)
-    }
 
     @Test fun appScreens() {
-        sampleModules()
         Demo.message(ApplicationProvider.getApplicationContext())
         shoot(main(MainActivity.TAB_ISLAND), "app-01-island")
         shoot(main(MainActivity.TAB_MODULES), "app-02-modules")
@@ -106,7 +78,6 @@ class ScreenshotTest {
     }
 
     @Test fun appScreensDark() {
-        sampleModules()
         shoot(main(MainActivity.TAB_MODULES), "app-10-modules-dark", night = true)
         shoot(main(MainActivity.TAB_SETTINGS), "app-09-settings-dark", night = true)
     }

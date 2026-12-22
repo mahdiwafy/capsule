@@ -1,22 +1,12 @@
 package com.ajit.dynamicisland.core.modules
 
-import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.Icon
-import android.os.Binder
-import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import androidx.core.content.ContextCompat
-import com.ajit.dynamicisland.R
-import com.ajit.dynamicisland.core.ActionStyle
+import com.ajit.dynamicisland.PluginActivity
 import com.ajit.dynamicisland.core.Colors
 import com.ajit.dynamicisland.core.IslandAction
 import com.ajit.dynamicisland.core.IslandActivity
@@ -24,59 +14,52 @@ import com.ajit.dynamicisland.core.IslandRepository
 import com.ajit.dynamicisland.core.Kind
 import com.ajit.dynamicisland.core.Launcher
 import com.ajit.dynamicisland.core.Prefs
-import com.ajit.dynamicisland.sdk.IIslandHost
-import com.ajit.dynamicisland.sdk.IIslandModule
+import com.ajit.dynamicisland.core.plugins.InternalPlugins
+import com.ajit.dynamicisland.core.plugins.IslandPlugin
+import com.ajit.dynamicisland.core.plugins.PluginCard
+import com.ajit.dynamicisland.core.plugins.PluginCardStyle
+import com.ajit.dynamicisland.core.plugins.PluginHost
+import com.ajit.dynamicisland.core.plugins.PluginPrefs
+import com.ajit.dynamicisland.core.plugins.PluginTileData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.security.MessageDigest
 import java.util.Objects
-import com.ajit.dynamicisland.sdk.IslandContract as C
 
-/** How much we trust a module, decided by its signing certificate. */
-enum class Trust(val label: String) {
-    SAME_DEVELOPER("Verified · same developer as Dynamic Island"),
-    APPROVED_DEVELOPER("Verified · approved developer"),
-    UNVERIFIED("Unverified developer"),
-}
-
+/**
+ * One internal plugin as the UI sees it. [pkg] is the plugin id ("calendar", "weather") —
+ * plugins are part of this app now (poni26), there are no external module APKs anymore.
+ */
 data class ModuleInfo(
     val pkg: String,
-    val service: ComponentName,
     val label: String,
     val description: String,
-    val developer: String?,
-    val settings: ComponentName?,
-    val trust: Trust,
-    val certSha256: String,
-    val approved: Boolean,
-    val connected: Boolean,
-    val permissions: List<Pair<String, Boolean>>,
-    val version: String = "",
+    val approved: Boolean,   // enabled by the user
+    val connected: Boolean,  // running right now
     val icon: Drawable? = null,
-    /** From the module's describe() (API 2), once connected. */
-    val mainActivity: String? = null,
-    val launcherToggle: Boolean = false,
-    val launcherVisible: Boolean = true,
+    val permissions: List<Pair<String, Boolean>> = emptyList(),
 )
 
-/** A module's tile on the Island tab (API 2). */
+/** A plugin's tile on the Island tab. */
 class ModuleTile(val pkg: String, val title: String, val text: String?, val icon: Drawable?,
                  val onTap: (() -> Unit)?, val actions: List<Pair<String, () -> Unit>>)
 
-data class ModuleTool(val fullId: String, val pkg: String, val toolId: String, val label: String, val icon: Drawable?, val activity: String? = null)
+data class ModuleTool(val fullId: String, val pkg: String, val toolId: String, val label: String,
+                      val icon: Drawable?, val activity: Class<*>? = null)
 
 /**
- * Finds installed modules, checks who signed them, connects to the ones the user approved,
- * and turns their cards into island activities. Cards are templates: modules never draw UI.
+ * Host for the internal plugins ([InternalPlugins]): starts the enabled ones, turns their
+ * cards into island activities (same priority ladder as everything else), and publishes
+ * their tools and tiles. Kept under the old name/API so the overlay and screens don't change.
  */
 object ModuleRegistry {
     const val TOOL_PREFIX = "mod:"
+    private const val MAX_CARDS_PER_PLUGIN = 3
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var app: Context
     private lateinit var prefs: Prefs
     private var started = false
-    private val conns = HashMap<String, Conn>()
+    private val running = HashMap<String, Running>()
 
     private val _modules = MutableStateFlow<List<ModuleInfo>>(emptyList())
     val modules: StateFlow<List<ModuleInfo>> = _modules
@@ -87,25 +70,17 @@ object ModuleRegistry {
     private val _tools = MutableStateFlow<List<ModuleTool>>(emptyList())
     val tools: StateFlow<List<ModuleTool>> = _tools
 
-    private val packageReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            // An updated or removed module: drop the old connection first. Its binder is dead, and while the
-            // stale connection stayed in [conns] rescan() never bound the new version ("Connecting…" until
-            // the island restarted; fixed in 2.2.1).
-            val pkg = i.data?.schemeSpecificPart
-            if (pkg != null && (i.action == Intent.ACTION_PACKAGE_REPLACED || i.action == Intent.ACTION_PACKAGE_REMOVED ||
-                    i.getBooleanExtra(Intent.EXTRA_REPLACING, false)))
-                dropConnection(pkg)
-            main.postDelayed({ rescan() }, 500)
-        }
+    private class Running(val plugin: IslandPlugin) {
+        val cards = LinkedHashSet<String>()
+        var tile: ModuleTile? = null
     }
 
-    /** Forget a module's connection (cards and tile go with it) so the next rescan binds it fresh. */
-    private fun dropConnection(pkg: String) {
-        conns.remove(pkg)?.let { disconnect(it) }
-        ModuleUpdates.invalidate()
-        publish()
-    }
+    // Plugin on/off lives in its own prefs file so plugin code (e.g. the weather job,
+    // which can run before the host starts) can read it without the registry.
+    private fun pluginPrefs() = app.getSharedPreferences("plugins", Context.MODE_PRIVATE)
+    fun isEnabled(id: String) = pluginPrefs().getBoolean("enabled_$id", true)
+    private fun setEnabled(id: String, on: Boolean) =
+        pluginPrefs().edit().putBoolean("enabled_$id", on).apply()
 
     /** Idempotent. Called by the island service and by settings screens. */
     fun start(ctx: Context) {
@@ -113,446 +88,227 @@ object ModuleRegistry {
             app = ctx.applicationContext
             prefs = Prefs(app)
             started = true
-            val f = IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
-                addAction(Intent.ACTION_PACKAGE_REPLACED); addDataScheme("package")
-            }
-            ContextCompat.registerReceiver(app, packageReceiver, f, ContextCompat.RECEIVER_EXPORTED)
+            cleanStaleTools()
+            seedToolsOnce()
         }
-        rescan()
+        sync()
     }
 
     fun stop() {
         if (!started) return
-        conns.values.toList().forEach { disconnect(it) }
-        conns.clear()
+        running.values.toList().forEach { stopPlugin(it) }
+        running.clear()
         publish()
     }
 
-    // ------------------------------------------------------------------ discovery & trust
-
+    /** Start enabled plugins, stop disabled ones, refresh what the UI shows. */
     fun rescan() {
-        if (!started || preview) return
-        var found = discover()
-        if (autoEnable(found)) found = discover()
-        val wanted = found.filter { it.approved && (it.trust != Trust.UNVERIFIED || prefs.modulesDevMode) }.map { it.pkg }.toSet()
-        conns.keys.filter { it !in wanted }.forEach { pkg -> conns.remove(pkg)?.let { disconnect(it) } }
-        found.filter { it.pkg in wanted && it.pkg !in conns }.forEach { connect(it) }
-        publish(found)
+        if (!started) return
+        sync()
+        // Permission may have just been granted: let running plugins re-publish.
+        running.values.forEach { r -> runCatching { r.plugin.onRefresh() } }
     }
 
-    /**
-     * Icons are cached per install (package + last update time). A Drawable has no value equality, so a
-     * fresh icon on every scan made each rescan look like a change, and screens that refresh on change and
-     * rescan on refresh looped forever on the main thread (1.9.0 "isn't responding" on the Modules tab).
-     */
-    private val iconCache = HashMap<String, Pair<Long, android.graphics.drawable.Drawable?>>()
-
-    private fun iconOf(pm: PackageManager, pkg: String, updated: Long): android.graphics.drawable.Drawable? {
-        iconCache[pkg]?.let { (t, d) -> if (t == updated) return d }
-        val d = try { pm.getApplicationIcon(pkg) } catch (e: Exception) { null }
-        iconCache[pkg] = updated to d
-        return d
-    }
-
-    private fun discover(): List<ModuleInfo> {
-        val pm = app.packageManager
-        val services = pm.queryIntentServices(Intent(C.ACTION_MODULE), PackageManager.GET_META_DATA)
-        return services.mapNotNull { ri ->
-            val si = ri.serviceInfo ?: return@mapNotNull null
-            if (!si.exported || si.packageName == app.packageName) return@mapNotNull null
-            val meta = si.metaData
-            val settings = meta?.getString(C.META_SETTINGS_ACTIVITY)?.let {
-                ComponentName(si.packageName, if (it.startsWith(".")) si.packageName + it else it)
-            }
-            val cert = certSha256(si.packageName)
-            val pi = try { pm.getPackageInfo(si.packageName, 0) } catch (e: Exception) { null }
-            ModuleInfo(
-                pkg = si.packageName,
-                service = ComponentName(si.packageName, si.name),
-                label = si.loadLabel(pm).toString(),
-                description = meta?.getString(C.META_DESCRIPTION).orEmpty(),
-                developer = meta?.getString(C.META_DEVELOPER),
-                settings = settings,
-                trust = trustOf(si.packageName, cert),
-                certSha256 = cert,
-                approved = si.packageName in prefs.approvedModules(),
-                version = pi?.versionName.orEmpty(),
-                icon = iconOf(pm, si.packageName, pi?.lastUpdateTime ?: 0L),
-                connected = conns[si.packageName]?.module != null,
-                permissions = permissionsOf(si.packageName),
-            )
-        }.sortedBy { it.label.lowercase() }
-    }
-
-    private fun trustOf(pkg: String, cert: String): Trust {
-        val pm = app.packageManager
-        return when {
-            pm.checkSignatures(app.packageName, pkg) == PackageManager.SIGNATURE_MATCH -> Trust.SAME_DEVELOPER
-            // Platform-enforced allow-list: granted only to apps signed by a certificate in knownCerts.
-            pm.checkPermission(C.PERMISSION_MODULE_API, pkg) == PackageManager.PERMISSION_GRANTED -> Trust.APPROVED_DEVELOPER
-            // Same allow-list checked in code (also covers modules installed before the app),
-            // plus developers listed since this release in the signed catalogue (2.0).
-            cert in approvedCerts() || (cert.isNotEmpty() && cert in Catalog.certs(app)) -> Trust.APPROVED_DEVELOPER
-            else -> Trust.UNVERIFIED
+    private fun sync() {
+        InternalPlugins.all.forEach { p ->
+            val want = isEnabled(p.id)
+            val r = running[p.id]
+            if (want && r == null) startPlugin(p)
+            if (!want && r != null) { stopPlugin(r); running.remove(p.id) }
         }
+        publish()
     }
 
-    private fun approvedCerts(): Set<String> =
-        app.resources.getStringArray(R.array.approved_module_certs).map { it.replace(":", "").lowercase() }.toSet()
-
-    private fun certSha256(pkg: String): String = try {
-        val info = app.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
-        val signer = info.signingInfo?.apkContentsSigners?.firstOrNull() ?: return ""
-        MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).joinToString("") { "%02x".format(it) }
-    } catch (e: Exception) { "" }
-
-    private fun permissionsOf(pkg: String): List<Pair<String, Boolean>> = try {
-        val pm = app.packageManager
-        val info = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
-        val req = info.requestedPermissions ?: emptyArray()
-        val flags = info.requestedPermissionsFlags ?: IntArray(0)
-        req.indices.mapNotNull { i ->
-            val name = req[i]
-            if (name == C.PERMISSION_MODULE_API || name.endsWith("DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")) return@mapNotNull null
-            val granted = (flags.getOrNull(i) ?: 0) and android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED != 0
-            val label = try { pm.getPermissionInfo(name, 0).loadLabel(pm).toString() } catch (e: Exception) { name.substringAfterLast('.') }
-            label to granted
-        }
-    } catch (e: Exception) { emptyList() }
-
-    /**
-     * The first time a module appears: one from the same developer as this app (signed with the same
-     * key) is switched on automatically, and the user is told; any other module gets a "review" glimpse
-     * and stays off until approved. Returns true if something was approved.
-     */
-    private fun autoEnable(found: List<ModuleInfo>): Boolean {
-        val seen = prefs.seenModules()
-        val fresh = found.filter { it.pkg !in seen }
-        if (fresh.isEmpty()) return false
-        prefs.setSeenModules(seen + fresh.map { it.pkg })
-        var changed = false
-        fresh.forEach { m ->
-            val auto = prefs.modulesAuto && m.trust == Trust.SAME_DEVELOPER && !m.approved
-            if (auto) { prefs.setApprovedModules(prefs.approvedModules() + m.pkg); tellModule(m.pkg, true); changed = true }
-            if (!m.approved) announce(m, auto)
-        }
-        return changed
+    private fun startPlugin(p: IslandPlugin) {
+        val r = Running(p)
+        running[p.id] = r
+        runCatching { p.onStart(app, hostFor(r)) }
     }
 
-    private fun announce(m: ModuleInfo, enabled: Boolean) {
-        val open = { Launcher.start(app, Intent(app, com.ajit.dynamicisland.ModulesActivity::class.java)) }
-        IslandRepository.upsert(IslandActivity(
-            id = "sys:module:${m.pkg}", kind = Kind.SYSTEM, packageName = app.packageName,
-            title = if (enabled) "${m.label} added" else "New module: ${m.label}",
-            text = if (enabled) "Switched on. Its tools are in your island tools; turn it off in Modules." else "Review and approve it in Modules before it can show anything.",
-            icon = ContextCompat.getDrawable(app, R.drawable.ic_add), tintIcon = true, accent = if (enabled) Colors.GREEN else Colors.ORANGE,
-            compactText = if (enabled) "Added" else "Review", peek = true, peekMs = 5000,
-            onTap = open,
-            actions = listOf(IslandAction(if (enabled) "Manage" else "Review", onClick = { open() })),
-            expiresAt = System.currentTimeMillis() + 30_000, contentHash = m.pkg.hashCode(),
-        ))
+    private fun stopPlugin(r: Running) {
+        runCatching { r.plugin.onStop(app) }
+        r.tile = null
+        r.cards.toList().forEach { IslandRepository.remove(activityId(r.plugin.id, it)) }
+        r.cards.clear()
     }
 
-    /** Put a module's tools in the island tools the first time they appear (unless auto-add is off). */
-    private fun autoAddTools(tools: List<ModuleTool>) {
-        val seen = prefs.seenModuleTools()
-        val fresh = tools.filter { it.fullId !in seen }
-        if (fresh.isEmpty()) return
-        prefs.setSeenModuleTools(seen + fresh.map { it.fullId })
-        if (!prefs.modulesAuto) return
+    fun setApproved(id: String, approved: Boolean) {
+        setEnabled(id, approved)
+        sync()
+    }
+
+    fun plugin(id: String): IslandPlugin? = InternalPlugins.byId(id)
+
+    /** A schema setting was changed on the plugin page: tell the plugin, refresh tiles/tools. */
+    fun settingChanged(id: String, key: String) {
+        running[id]?.let { r -> runCatching { r.plugin.onSettingChanged(key) } }
+        publish()
+    }
+
+    // ------------------------------------------------------------------ tools layout
+
+    /** Drop tool ids from the old external-module era (mod:<package>/...) that no longer exist. */
+    private fun cleanStaleTools() {
+        val valid = InternalPlugins.all.flatMap { p -> p.tools.map { "$TOOL_PREFIX${p.id}/${it.id}" } }.toSet()
         val layout = prefs.tools
-        val add = fresh.map { it.fullId }.filter { it !in layout }
-        // Put new module tools first, so they're on the first page of the tools panel.
+        val cleaned = layout.filter { !it.startsWith(TOOL_PREFIX) || it in valid }
+        if (cleaned != layout) prefs.tools = cleaned
+    }
+
+    /** First run with internal plugins: put their tools in the island tools panel. */
+    private fun seedToolsOnce() {
+        val sp = pluginPrefs()
+        if (sp.getBoolean("tools_seeded", false)) return
+        sp.edit().putBoolean("tools_seeded", true).apply()
+        val ids = InternalPlugins.all.filter { isEnabled(it.id) }
+            .flatMap { p -> p.tools.map { "$TOOL_PREFIX${p.id}/${it.id}" } }
+        val layout = prefs.tools
+        val add = ids.filter { it !in layout }
         if (add.isNotEmpty()) prefs.tools = add + layout
     }
 
-    /** Is this module tool in the island tools panel? */
     fun isToolShown(fullId: String) = fullId in prefs.tools
     fun setToolShown(fullId: String, shown: Boolean) {
         val layout = prefs.tools
         prefs.tools = if (shown) (if (fullId in layout) layout else layout + fullId) else layout - fullId
-        prefs.setSeenModuleTools(prefs.seenModuleTools() + fullId)
         publish()
-    }
-
-    fun setApproved(pkg: String, approved: Boolean) {
-        prefs.setApprovedModules(if (approved) prefs.approvedModules() + pkg else prefs.approvedModules() - pkg)
-        tellModule(pkg, approved)
-        rescan()
-    }
-
-    /** Let a module know it was turned on or off, so it can stop background work (e.g. the Updater's daily check). */
-    private fun tellModule(pkg: String, enabled: Boolean) = runCatching {
-        app.sendBroadcast(Intent(C.ACTION_MODULE_STATE).setPackage(pkg).putExtra(C.EXTRA_ENABLED, enabled)
-            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
-    }
-
-    // ------------------------------------------------------------------ connections
-
-    private class Conn(val info: ModuleInfo) : ServiceConnection {
-        var module: IIslandModule? = null
-        var uid: Int = -1
-        val cards = LinkedHashSet<String>()
-        var tools: List<ModuleTool> = emptyList()
-        var described: Bundle? = null
-        var tile: ModuleTile? = null
-        lateinit var host: IIslandHost.Stub
-
-        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            val m = IIslandModule.Stub.asInterface(binder) ?: return
-            module = m
-            uid = try { app.packageManager.getPackageUid(info.pkg, 0) } catch (e: Exception) { -1 }
-            Thread {
-                val described = try { m.describe() } catch (e: Exception) { null }
-                main.post {
-                    this.described = described
-                    tools = parseTools(info.pkg, described)
-                    autoAddTools(tools)
-                    try { m.attach(host) } catch (_: Exception) {}
-                    publish()
-                }
-            }.start()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            module = null
-            tile = null
-            clearCards(this)
-            publish()
-        }
-
-        override fun onBindingDied(name: ComponentName?) {
-            // Android won't reconnect a dead binding: remove it, or rescan() would think it's still connected.
-            if (conns[info.pkg] === this) dropConnection(info.pkg) else { module = null; clearCards(this) }
-            main.postDelayed({ rescan() }, 2000)
-        }
-
-        override fun onNullBinding(name: ComponentName?) {
-            if (conns[info.pkg] === this) dropConnection(info.pkg)
-        }
-    }
-
-    private fun connect(info: ModuleInfo) {
-        val c = Conn(info)
-        c.host = hostFor(c)
-        val ok = try {
-            app.bindService(Intent(C.ACTION_MODULE).setComponent(info.service), c, Context.BIND_AUTO_CREATE)
-        } catch (e: Exception) { false }
-        if (ok) conns[info.pkg] = c
-    }
-
-    private fun parseTile(pkg: String, b: Bundle): ModuleTile? {
-        val title = b.getCharSequence(C.T_TITLE)?.toString()?.take(C.MAX_TITLE) ?: return null
-        @Suppress("DEPRECATION") val icon = (b.getParcelable(C.T_ICON) as? Icon)?.let { try { it.loadDrawable(app) } catch (e: Exception) { null } }
-            ?: try { app.packageManager.getApplicationIcon(pkg) } catch (e: Exception) { null }
-        val tap = b.getString(C.T_TAP_ACTIVITY)?.let { cls -> { openModuleActivity(pkg, cls, b.getString(C.T_TAP_ARG)) } }
-        @Suppress("DEPRECATION") val acts = (b.getParcelableArrayList<Bundle>(C.T_ACTIONS) ?: arrayListOf()).take(2).mapNotNull { ab ->
-            val t = ab.getString(C.A_TITLE)?.take(20) ?: return@mapNotNull null
-            val id = ab.getString(C.A_ID) ?: return@mapNotNull null
-            val cls = ab.getString(C.A_ACTIVITY)
-            t to { if (cls != null) openModuleActivity(pkg, cls, ab.getString(C.A_ARG)) else sendAction(pkg, C.TILE_ID, id, null) }
-        }
-        return ModuleTile(pkg, title, b.getCharSequence(C.T_TEXT)?.toString()?.take(120), icon, tap, acts)
-    }
-
-    /** Open a module's main screen: its declared main activity, else its settings, else its launcher. */
-    fun openModule(ctx: Context, info: ModuleInfo) {
-        when {
-            info.mainActivity != null -> openModuleActivity(info.pkg, info.mainActivity, null)
-            info.settings != null -> openSettings(ctx, info)
-            else -> ctx.packageManager.getLaunchIntentForPackage(info.pkg)?.let { Launcher.start(app, it) }
-        }
-    }
-
-    /** Ask a module (API 2) to show or hide its app-drawer icon, then refresh what it reports. */
-    fun setLauncherVisible(pkg: String, visible: Boolean) {
-        val c = conns[pkg] ?: return
-        sendAction(pkg, C.MODULE_ID, if (visible) C.CMD_LAUNCHER_ON else C.CMD_LAUNCHER_OFF, null)
-        main.postDelayed({
-            Thread { val d = try { c.module?.describe() } catch (e: Exception) { null }; main.post { if (d != null) c.described = d; publish() } }.start()
-        }, 600)
-    }
-
-    private fun disconnect(c: Conn) {
-        try { c.module?.detach() } catch (_: Exception) {}
-        try { app.unbindService(c) } catch (_: Exception) {}
-        c.module = null
-        clearCards(c)
-    }
-
-    private fun clearCards(c: Conn) {
-        c.tile = null
-        c.cards.toList().forEach { IslandRepository.remove(activityId(c.info.pkg, it)) }
-        c.cards.clear()
-    }
-
-    /** The host object handed to one module. Every call is checked to come from that module. */
-    private fun hostFor(c: Conn) = object : IIslandHost.Stub() {
-        override fun apiVersion() = C.API_VERSION
-        override fun postCard(card: Bundle?) {
-            if (card == null || Binder.getCallingUid() != c.uid) return
-            main.post { onCard(c, card) }
-        }
-        override fun removeCard(cardId: String?) {
-            if (cardId == null || Binder.getCallingUid() != c.uid) return
-            main.post { c.cards.remove(cardId); IslandRepository.remove(activityId(c.info.pkg, cardId)) }
-        }
-        override fun postTile(tile: Bundle?) {
-            if (tile == null || Binder.getCallingUid() != c.uid) return
-            main.post { c.tile = parseTile(c.info.pkg, tile); publish() }
-        }
-        override fun removeTile() {
-            if (Binder.getCallingUid() != c.uid) return
-            main.post { c.tile = null; publish() }
-        }
-    }
-
-    private fun activityId(pkg: String, cardId: String) = "mod:$pkg:$cardId"
-
-    // ------------------------------------------------------------------ cards → island activities
-
-    private fun onCard(c: Conn, b: Bundle) {
-        if (c.module == null) return
-        val cardId = b.getString(C.K_ID)?.take(40) ?: return
-        val title = b.getCharSequence(C.K_TITLE)?.toString()?.take(C.MAX_TITLE) ?: return
-        // Cap how many cards one module can show at once.
-        if (cardId !in c.cards && c.cards.size >= C.MAX_CARDS_PER_MODULE) {
-            val oldest = c.cards.first(); c.cards.remove(oldest); IslandRepository.remove(activityId(c.info.pkg, oldest))
-        }
-        c.cards += cardId
-        val pkg = c.info.pkg
-        val text = b.getCharSequence(C.K_TEXT)?.toString()?.take(C.MAX_TEXT)
-        val style = b.getString(C.K_STYLE) ?: C.STYLE_LIVE
-        val kind = when (style) {
-            C.STYLE_TIMER -> Kind.TIMER
-            C.STYLE_PROGRESS -> Kind.PROGRESS
-            C.STYLE_ALERT -> Kind.SYSTEM
-            else -> Kind.LIVE
-        }
-        @Suppress("DEPRECATION") val icon = (b.getParcelable(C.K_ICON) as? Icon)?.let { try { it.loadDrawable(app) } catch (e: Exception) { null } }
-        val countdown = b.getLong(C.K_COUNTDOWN_TO, 0L)
-        val countUp = b.getLong(C.K_COUNT_UP_FROM, 0L)
-        val progress = if (b.containsKey(C.K_PROGRESS)) b.getFloat(C.K_PROGRESS).coerceIn(0f, 1f) else -1f
-        val tapUrl = b.getString(C.K_TAP_URL)
-        val tapCallback = b.getBoolean(C.K_TAP_CALLBACK, false)
-        val tapActivity = b.getString(C.K_TAP_ACTIVITY)
-        val tapArg = b.getString(C.K_TAP_ARG)
-        @Suppress("DEPRECATION") val actions = (b.getParcelableArrayList<Bundle>(C.K_ACTIONS) ?: arrayListOf()).take(3).mapNotNull { ab ->
-            val aid = ab.getString(C.A_ID) ?: return@mapNotNull null
-            val at = ab.getString(C.A_TITLE)?.take(20) ?: return@mapNotNull null
-            val st = when (ab.getInt(C.A_STYLE, 0)) { 1 -> ActionStyle.POSITIVE; 2 -> ActionStyle.NEGATIVE; else -> ActionStyle.NORMAL }
-            val url = ab.getString(C.A_URL)
-            val act = ab.getString(C.A_ACTIVITY)
-            val arg = ab.getString(C.A_ARG)
-            if (ab.getBoolean(C.A_INPUT, false)) {
-                IslandAction(at, style = st, inputHint = ab.getString(C.A_HINT) ?: "Type…", onInput = { txt -> sendAction(pkg, cardId, aid, txt) })
-            } else {
-                IslandAction(at, style = st, onClick = {
-                    when {
-                        act != null -> openModuleActivity(pkg, act, arg)
-                        url != null -> Launcher.openUrl(app, url)
-                        else -> sendAction(pkg, cardId, aid, null)
-                    }
-                })
-            }
-        }
-        val onTap: (() -> Unit)? = when {
-            tapActivity != null -> { { openModuleActivity(pkg, tapActivity, tapArg) } }
-            tapUrl != null -> { { Launcher.openUrl(app, tapUrl) } }
-            tapCallback -> { { sendAction(pkg, cardId, C.ACTION_TAP, null) } }
-            else -> null
-        }
-        val version = b.getInt(C.K_VERSION, 0)
-        IslandRepository.upsert(
-            IslandActivity(
-                id = activityId(pkg, cardId), kind = kind, packageName = pkg,
-                title = title, text = text, icon = icon,
-                tintIcon = b.getBoolean(C.K_TINT_ICON, true) && icon != null,
-                accent = b.getInt(C.K_ACCENT, Colors.BLUE) or 0xFF000000.toInt(),
-                compactText = b.getCharSequence(C.K_COMPACT)?.toString()?.take(24),
-                progress = progress,
-                chronoBase = if (countdown > 0) countdown else countUp,
-                countDown = countdown > 0,
-                onTap = onTap,
-                actions = actions,
-                appLabel = c.info.label,
-                peek = b.getBoolean(C.K_PEEK, false),
-                peekMs = b.getLong(C.K_PEEK_MS, 5000L).coerceIn(1500L, 15_000L),
-                expiresAt = b.getLong(C.K_EXPIRES_AT, 0L),
-                // Never outrank a call; module alerts sit just below system glimpses.
-                priority = kind.basePriority.coerceAtMost(Kind.SYSTEM.basePriority - 5),
-                contentHash = Objects.hash(title, text, style, version),
-            )
-        )
-    }
-
-    private fun sendAction(pkg: String, cardId: String, actionId: String, input: String?) {
-        try { conns[pkg]?.module?.onAction(cardId, actionId, input) } catch (_: Exception) {}
-    }
-
-    // ------------------------------------------------------------------ tools
-
-    private fun parseTools(pkg: String, b: Bundle?): List<ModuleTool> {
-        @Suppress("DEPRECATION") val list = b?.getParcelableArrayList<Bundle>(C.K_TOOLS) ?: return emptyList()
-        return list.take(8).mapNotNull { t ->
-            val id = t.getString(C.K_TOOL_ID) ?: return@mapNotNull null
-            val label = t.getString(C.K_TOOL_LABEL)?.take(18) ?: return@mapNotNull null
-            @Suppress("DEPRECATION") val icon = (t.getParcelable(C.K_TOOL_ICON) as? Icon)?.let { try { it.loadDrawable(app) } catch (e: Exception) { null } }
-            ModuleTool("$TOOL_PREFIX$pkg/$id", pkg, id, label, icon, t.getString(C.K_TOOL_ACTIVITY))
-        }
     }
 
     fun tool(fullId: String): ModuleTool? = _tools.value.firstOrNull { it.fullId == fullId }
 
     fun toolTapped(fullId: String) {
         val t = tool(fullId) ?: return
-        if (t.activity != null) { openModuleActivity(t.pkg, t.activity, null); return }
-        try { conns[t.pkg]?.module?.onToolTapped(t.toolId) } catch (_: Exception) {}
-    }
-
-    /** Open an exported activity that belongs to the module itself (never another app). */
-    private fun openModuleActivity(pkg: String, cls: String, arg: String?) {
-        val intent = Intent().setComponent(ComponentName(pkg, if (cls.startsWith(".")) pkg + cls else cls))
-        arg?.let { intent.putExtra(C.EXTRA_ARG, it.take(200)) }
-        Launcher.start(app, intent)
-    }
-
-    fun openSettings(ctx: Context, info: ModuleInfo) {
-        val comp = info.settings ?: return
-        try { ctx.startActivity(Intent().setComponent(comp).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-    }
-
-    private fun publish(found: List<ModuleInfo>? = null) {
-        val list = (found ?: _modules.value).map { m ->
-            val c = conns[m.pkg]; val d = c?.described
-            m.copy(connected = c?.module != null, approved = m.pkg in prefs.approvedModules(),
-                mainActivity = d?.getString(C.K_MAIN_ACTIVITY) ?: m.mainActivity,
-                launcherToggle = d?.getBoolean(C.K_LAUNCHER_TOGGLE, false) ?: m.launcherToggle,
-                launcherVisible = d?.getBoolean(C.K_LAUNCHER_VISIBLE, true) ?: m.launcherVisible)
+        if (t.activity != null) {
+            Launcher.start(app, Intent(app, t.activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
         }
-        _modules.value = list
-        _tiles.value = conns.values.mapNotNull { it.tile }
-        _tools.value = conns.values.flatMap { it.tools }
+        running[t.pkg]?.let { r -> runCatching { r.plugin.onToolTapped(t.toolId) } }
     }
 
-    @Volatile private var preview = false
-
-    /** Screenshot tests only: show sample modules instead of scanning the phone. */
-    @androidx.annotation.VisibleForTesting
-    fun showPreview(modules: List<ModuleInfo>, tools: List<ModuleTool>, tiles: List<ModuleTile>) {
-        preview = true
-        _modules.value = modules; _tools.value = tools; _tiles.value = tiles
+    /** Open the plugin's page (host-rendered settings from its schema). */
+    fun openModule(ctx: Context, info: ModuleInfo) {
+        ctx.startActivity(Intent(ctx, PluginActivity::class.java)
+            .putExtra(PluginActivity.EXTRA_PLUGIN, info.pkg)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Tests only: forget preview data and start from scratch. */
-    @androidx.annotation.VisibleForTesting
-    fun resetForTest() {
-        preview = false; started = false; conns.clear(); iconCache.clear()
-        _modules.value = emptyList(); _tools.value = emptyList(); _tiles.value = emptyList()
+    fun openSettings(ctx: Context, info: ModuleInfo) = openModule(ctx, info)
+
+    // ------------------------------------------------------------------ plugin host
+
+    private fun hostFor(r: Running) = object : PluginHost {
+        override val context: Context get() = app
+        override val prefs = PluginPrefs(app.getSharedPreferences("plugin_${r.plugin.id}", Context.MODE_PRIVATE))
+        override fun postCard(card: PluginCard) { main.post { if (running[r.plugin.id] === r) onCard(r, card) } }
+        override fun removeCard(cardId: String) {
+            main.post { r.cards.remove(cardId); IslandRepository.remove(activityId(r.plugin.id, cardId)) }
+        }
+        override fun postTile(tile: PluginTileData) { main.post { r.tile = tileOf(r.plugin, tile); publish() } }
+        override fun removeTile() { main.post { r.tile = null; publish() } }
+    }
+
+    private fun tileOf(p: IslandPlugin, t: PluginTileData): ModuleTile {
+        val tap = t.tapActivity?.let { cls -> { Launcher.start(app, Intent(app, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        val acts: List<Pair<String, () -> Unit>> = t.actions.take(2).map { a ->
+            a.title to {
+                when {
+                    a.activity != null -> Launcher.start(app, Intent(app, a.activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    a.url != null -> Launcher.openUrl(app, a.url)
+                    else -> running[p.id]?.let { r -> runCatching { r.plugin.onAction("__tile", a.id, null) } }
+                }
+            }
+        }
+        return ModuleTile(p.id, t.title.take(80), t.text?.take(120),
+            t.iconRes?.let { ContextCompat.getDrawable(app, it) }, tap, acts)
+    }
+
+    private fun activityId(pluginId: String, cardId: String) = "plugin:$pluginId:$cardId"
+
+    // ------------------------------------------------------------------ cards → island activities
+
+    private fun onCard(r: Running, card: PluginCard) {
+        val p = r.plugin
+        val cardId = card.id.take(40)
+        if (cardId !in r.cards && r.cards.size >= MAX_CARDS_PER_PLUGIN) {
+            val oldest = r.cards.first(); r.cards.remove(oldest)
+            IslandRepository.remove(activityId(p.id, oldest))
+        }
+        r.cards += cardId
+        val kind = when (card.style) {
+            PluginCardStyle.TIMER -> Kind.TIMER
+            PluginCardStyle.PROGRESS -> Kind.PROGRESS
+            PluginCardStyle.ALERT -> Kind.SYSTEM
+            PluginCardStyle.LIVE -> Kind.LIVE
+        }
+        val icon = card.iconRes?.let { ContextCompat.getDrawable(app, it) }
+        val actions = card.actions.take(3).map { a ->
+            if (a.inputHint != null) {
+                IslandAction(a.title.take(20), style = a.style, inputHint = a.inputHint,
+                    onInput = { txt -> runCatching { p.onAction(cardId, a.id, txt) } })
+            } else {
+                IslandAction(a.title.take(20), style = a.style, onClick = {
+                    when {
+                        a.activity != null -> Launcher.start(app, Intent(app, a.activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        a.url != null -> Launcher.openUrl(app, a.url)
+                        else -> runCatching { p.onAction(cardId, a.id, null) }
+                    }
+                })
+            }
+        }
+        val onTap: (() -> Unit)? = when {
+            card.tapActivity != null -> ({ Launcher.start(app, Intent(app, card.tapActivity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+            card.tapUrl != null -> ({ Launcher.openUrl(app, card.tapUrl) })
+            card.tapCallback -> ({ runCatching { p.onAction(cardId, "__tap", null) } })
+            else -> null
+        }
+        IslandRepository.upsert(
+            IslandActivity(
+                id = activityId(p.id, cardId), kind = kind, packageName = "plugin.${p.id}",
+                title = card.title.take(80), text = card.text?.take(400), icon = icon,
+                tintIcon = card.tintIcon && icon != null,
+                accent = (card.accent ?: p.accent) or 0xFF000000.toInt(),
+                compactText = card.compact?.take(24),
+                progress = card.progress?.coerceIn(0f, 1f) ?: -1f,
+                chronoBase = if (card.countdownTo > 0) card.countdownTo else card.countUpFrom,
+                countDown = card.countdownTo > 0,
+                onTap = onTap,
+                actions = actions,
+                appLabel = p.name,
+                peek = card.peek,
+                peekMs = card.peekMs.coerceIn(1500L, 15_000L),
+                expiresAt = card.expiresAt,
+                // Never outrank a call; plugin alerts sit just below system glimpses.
+                priority = kind.basePriority.coerceAtMost(Kind.SYSTEM.basePriority - 5),
+                contentHash = Objects.hash(card.title, card.text, card.style, card.version),
+            )
+        )
+    }
+
+    // ------------------------------------------------------------------ publish
+
+    private fun publish() {
+        if (!started) return
+        _modules.value = InternalPlugins.all.map { p ->
+            ModuleInfo(
+                pkg = p.id, label = p.name, description = p.description,
+                approved = isEnabled(p.id), connected = running.containsKey(p.id),
+                icon = ContextCompat.getDrawable(app, p.iconRes),
+                permissions = p.permissions.map { perm ->
+                    perm.label to (app.checkSelfPermission(perm.permission) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED)
+                },
+            )
+        }
+        _tiles.value = running.values.mapNotNull { it.tile }
+        _tools.value = running.values.flatMap { r ->
+            r.plugin.tools.map { t ->
+                ModuleTool("$TOOL_PREFIX${r.plugin.id}/${t.id}", r.plugin.id, t.id, t.label,
+                    ContextCompat.getDrawable(app, t.iconRes), t.activity)
+            }
+        }
     }
 
     /** For the Diagnostics card. */
     fun summary(): String = if (!started) "not started" else
-        _modules.value.joinToString { "${it.label}${if (it.connected) "✓" else if (it.approved) "…" else "✗"}" }.ifEmpty { "none installed" }
+        _modules.value.joinToString { "${it.label}${if (it.connected) "✓" else "✗"}" }.ifEmpty { "none" }
 }

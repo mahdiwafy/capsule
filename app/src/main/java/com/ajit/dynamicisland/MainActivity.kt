@@ -22,7 +22,7 @@ import com.ajit.dynamicisland.ui.hig.Hig
 import com.ajit.dynamicisland.ui.hig.TabBar
 import kotlinx.coroutines.launch
 
-/** Three tabs (Apple HIG): Island · Modules · Settings. First run goes through OnboardingActivity. */
+/** Three tabs (Apple HIG): Island · Plugins · Settings. First run goes through OnboardingActivity. */
 class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_TAB = "tab"
@@ -54,7 +54,7 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(hig.bg) }
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        bar = TabBar(hig, listOf("Island" to R.drawable.ic_tab_island, "Modules" to R.drawable.ic_tab_modules, "Settings" to R.drawable.ic_tab_settings)) { show(it) }
+        bar = TabBar(hig, listOf("Island" to R.drawable.ic_tab_island, "Plugins" to R.drawable.ic_tab_modules, "Settings" to R.drawable.ic_tab_settings)) { show(it) }
         root.addView(bar, hig.mp())
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, i ->
@@ -90,7 +90,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Pick up modules installed, removed or changed while we were away (publishes only real changes).
+        // Pick up plugin/permission changes made while we were away.
         ModuleRegistry.rescan()
         tabs[current].refresh()
         if (!Setup.ready(this)) bar.badge(TAB_ISLAND, "!")

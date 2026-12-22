@@ -4,10 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 
-/**
- * Kept for modules built with SDK 1 (HostVerifier.openHostModules opens this class by name):
- * it now opens the Modules tab of the main screen.
- */
+/** Deep link kept for old shortcuts: opens the Plugins tab of the main screen. */
 class ModulesActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
