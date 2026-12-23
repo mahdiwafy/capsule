@@ -1,5 +1,12 @@
 # Changelog
 
+## Capsule 1.3.0 (23 Dec 2026): Volume pill, your way — vertical, horizontal, or system
+- **Volume slider style (new setting):** **Settings → Behaviour → Shake → Volume slider style** now offers three choices — **Vertical pill** (new default), **Horizontal pill**, and **System slider**. Your choice is saved and included in backup/restore; if you had picked System slider in 1.2.0, that choice carries over.
+- **Vertical pill:** the flick springs a slim full-capsule pill in at the **right edge** of the screen, clear of the middle. The fill rises from the bottom as volume grows, the speaker sits inside the pill, a small percent sits at the top, and the whole right-edge column is touchable — drag up/down or tap a spot, with a haptic tick per step. It shrinks away after 4 untouched seconds (tap elsewhere to dismiss it sooner).
+- **Horizontal pill:** the same capsule, lying flat under the island, fill growing from the left — a cleaner take on the 1.2.0 island slider, which is gone.
+- **System slider** keeps Android's own volume panel, exactly as before.
+- Both pills control the media stream, or the call stream while you are in a call, follow hardware-button changes while open, and spring in/out with the same soft morph as the island. If a ringing call owns the island (or the island is off), the flick falls back to the system panel.
+
 ## Capsule 1.2.0 (23 Dec 2026): Island volume slider, one-sided flick, smoother settings
 - **Island volume slider (new, default):** the sideways flick now morphs the island open with its own volume slider — speaker icon, drag or tap to set the level, percent readout, a haptic tick per step, and it shrinks back after a few untouched seconds. It controls the media stream, or the call stream while you are in a call. Prefer the system panel? **Settings → Behaviour -> Shake → Volume style -> System slider** keeps the old behaviour. If a ringing call owns the island (or the island is off), the flick falls back to the system panel.
 - **Flick sideways, one hentakan:** detection now matches the MacroDroid gesture — phone upright, one fast tilt to ONE side (usually left, right-hand grip) and hold briefly. No wiggle back and forth: a quick roll past ~22 degrees on Light (28 Normal, 36 Hard) with a sharp lateral jerk fires it, and Light is truly light. Walking sway, bumps, slow tilts and pocket use still do not trigger; cooldown unchanged. The old flick-out-and-back still works too.
