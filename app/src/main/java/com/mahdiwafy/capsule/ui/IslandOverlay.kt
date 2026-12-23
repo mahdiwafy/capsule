@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.core.content.ContextCompat
 import com.mahdiwafy.capsule.core.Colors
+import com.mahdiwafy.capsule.core.CustomizePreview
+import com.mahdiwafy.capsule.core.CustomizePreviewLogic
 import com.mahdiwafy.capsule.core.Haptics
 import com.mahdiwafy.capsule.core.ThresholdHapticTracker
 import com.mahdiwafy.capsule.core.NotificationParser
@@ -194,6 +196,10 @@ class IslandOverlay(
         /** Long-press the circle: every running activity in a list. */
         const val STACK_ID = "__stack"
         const val SIDE_STACK_ID = "__side_stack"
+        /** 1.4.5 customization preview sample (never in the repository). */
+        const val PREVIEW_ID = "__preview"
+        const val PREVIEW_QUEUE_ID = "__preview_queue"
+        const val PREVIEW_SIDE_QUEUE_ID = "__preview_side_queue"
         /** Flick-opened panel shrinks back after this long untouched. */
         const val PANEL_SHAKE_MS = 6_000L
         /** Long-press panel shrink timer after touching the volume pill. */
@@ -282,7 +288,9 @@ class IslandOverlay(
     private val anchoredDotApplied = IntArray(5) { Int.MIN_VALUE }
     private fun updateAnchoredDot() {
         if (!anchoredDotAttached) return
-        val show = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
+        // 1.4.5: while customizing, the dot always shows at its real
+        // anchored position so its sliders can be judged on the phone.
+        val show = previewActive || com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
             prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
         val size = dp(prefs.privacyDotSizeDp)
         // 1.4.0: centre derived automatically from the cutout bounds
@@ -306,7 +314,9 @@ class IslandOverlay(
                 com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitRowCenterYPx(geo.top, geo.compactH), offY).toInt()
         }
         val x = cxPx - size / 2; val y = cyPx - size / 2
-        val color = com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value)
+        val color = if (previewActive && !IslandRepository.cameraInUse.value && !IslandRepository.micInUse.value)
+            com.mahdiwafy.capsule.core.PrivacyDotLogic.color(true)
+        else com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value)
         val key = intArrayOf(x, y, if (show) size else 1, color, if (geo.landscape) 1 else 0)
         if (key.contentEquals(anchoredDotApplied)) return
         key.copyInto(anchoredDotApplied)
@@ -634,6 +644,107 @@ class IslandOverlay(
     private var sidePrimary: IslandActivity? = null
     private var sidePreferredId: String? = null
     private var sideStack: com.mahdiwafy.capsule.core.IslandStack<IslandActivity> = com.mahdiwafy.capsule.core.IslandStack(null, null, 0, emptyList())
+    // ---- 1.4.5 customization preview in the real overlay ----
+    private var previewMode: CustomizePreview.Mode? = null
+    private var previewFocus: String? = null
+    private var previewSwapped = false
+    private var previewPlainIdle = false
+    /** Real peek currently owning the island over the preview. */
+    private var previewSuspendedFor: String? = null
+    /** Messages held so they cannot expire unseen behind the preview. */
+    private val previewHeldIds = mutableSetOf<String>()
+    private var previewSaved = false
+    private var savedExpandedId: String? = null
+    private var savedPreferredId: String? = null
+    private var savedSidePreferredId: String? = null
+    private val previewListener = { onCustomizePreviewChanged() }
+    private val previewMain: IslandActivity by lazy {
+        IslandActivity(
+            id = PREVIEW_ID, kind = Kind.MESSAGE, packageName = ctx.packageName,
+            title = "Priya", text = "Dinner at 7? I booked the table",
+            accent = Colors.GREEN, compactText = "WhatsApp", appLabel = "WhatsApp",
+            actions = listOf(
+                IslandAction("Reply", onClick = {}),
+                IslandAction("Mark read", onClick = {}),
+            ),
+            contentHash = 145,
+        )
+    }
+    private val previewQueue: IslandActivity by lazy {
+        IslandActivity(
+            id = PREVIEW_QUEUE_ID, kind = Kind.MEDIA, packageName = ctx.packageName,
+            title = "Song", text = "Artist",
+            icon = ContextCompat.getDrawable(ctx, R.drawable.ic_play), tintIcon = true,
+            accent = Colors.BLUE, compactText = "Song", isPlaying = true,
+            contentHash = 146,
+        )
+    }
+    private val previewSideQueue: IslandActivity by lazy {
+        IslandActivity(
+            id = PREVIEW_SIDE_QUEUE_ID, kind = Kind.TIMER, packageName = ctx.packageName,
+            title = "Timer", text = "1:05",
+            icon = ContextCompat.getDrawable(ctx, R.drawable.ic_stopwatch), tintIcon = true,
+            accent = Colors.ORANGE, compactText = "1:05",
+            chronoBase = System.currentTimeMillis() - 65_000L,
+            contentHash = 147,
+        )
+    }
+    private fun isPreviewId(id: String?) = id == PREVIEW_ID || id == PREVIEW_QUEUE_ID || id == PREVIEW_SIDE_QUEUE_ID
+    private val previewActive get() = previewMode != null
+
+    private fun onCustomizePreviewChanged() {
+        val newMode = CustomizePreview.mode
+        val newFocus = CustomizePreview.focusKey
+        val modeChanged = newMode != previewMode
+        if (newMode != null && !previewSaved) {
+            // Remember what the island was doing; restored on exit so a
+            // real expanded card / queue choice is not lost.
+            savedExpandedId = expandedId; savedPreferredId = preferredId
+            savedSidePreferredId = sidePreferredId; previewSaved = true
+            previewSwapped = false
+        }
+        if (modeChanged) previewSwapped = false
+        // Dragging a slider returns an expanded sample to the form the
+        // page previews (compact pill / poni / volume), live.
+        if (newFocus != null && expandedId == PREVIEW_ID &&
+            newMode != CustomizePreview.Mode.POPUP) expandedId = null
+        val enteringBehaviour = newMode == CustomizePreview.Mode.BEHAVIOUR &&
+            (modeChanged || newFocus == Prefs.VOLUME_SLIDER_STYLE)
+        previewMode = newMode; previewFocus = newFocus
+        if (newMode == null) {
+            previewSuspendedFor = null; previewPlainIdle = false
+            // Held messages get a fresh preview+pill grace on exit.
+            val held = previewHeldIds.toList(); previewHeldIds.clear()
+            held.forEach {
+                releaseNotificationHold(it,
+                    prefs.peekSeconds * 1000L + prefs.pillSeconds * 1000L)
+            }
+            if (previewSaved) {
+                expandedId = savedExpandedId?.takeIf {
+                    isPanel(it) || IslandRepository.get(it) != null }
+                preferredId = savedPreferredId; sidePreferredId = savedSidePreferredId
+                previewSaved = false
+            }
+            handler.removeCallbacks(collapseRunnable); collapseDeadlineUptime = 0L
+        }
+        if (!attached) return
+        lastSig = ""; sideSig = ""
+        refresh(force = true)
+        if (enteringBehaviour &&
+            prefs.volumeSliderStyle == com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM) {
+            // System style has no island form: show the real system
+            // volume panel once, without changing the volume.
+            try {
+                ctx.getSystemService(android.media.AudioManager::class.java)
+                    ?.adjustStreamVolume(
+                        android.media.AudioManager.STREAM_MUSIC,
+                        android.media.AudioManager.ADJUST_SAME,
+                        android.media.AudioManager.FLAG_SHOW_UI)
+            } catch (_: Exception) {}
+        }
+        if (newFocus == Prefs.ANIM_SPEED && newMode != null) bounce()
+    }
+
     private var sideAttached = false
     private var sideTouchAttached = false
     private var sideCurH = 0
@@ -676,6 +787,8 @@ class IslandOverlay(
 
     fun attach() {
         if (attached) return
+        CustomizePreview.addListener(previewListener)
+        previewMode = CustomizePreview.mode; previewFocus = CustomizePreview.focusKey
         geo = computeGeo()
         compactRow.addView(compactLeft, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         compactRow.addView(compactGap, LinearLayout.LayoutParams(geo.camGap, 1))
@@ -816,6 +929,7 @@ class IslandOverlay(
     }
 
     fun detach() {
+        CustomizePreview.removeListener(previewListener)
         handler.removeCallbacksAndMessages(null)
         collapseDeadlineUptime = 0L
         userExpandedNotificationId?.let { IslandRepository.release(it) }
@@ -844,7 +958,7 @@ class IslandOverlay(
         horizontalVolume = null; horizontalCallVolume = null; horizontalVolumeBox = null
         sideVolume = null; sideCallVolume = null; sideVolumeBox = null
         if (!attached) return
-        geo = computeGeo()
+        geo = computeGeo(previewMode == CustomizePreview.Mode.LANDSCAPE)
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap
         compactGap.requestLayout()
         (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camGap
@@ -893,7 +1007,11 @@ class IslandOverlay(
      * camera hole and the "Display size" setting. OEM cutout rects are sanity-checked: HyperOS
      * often pads the cutout to the full status-bar height, which made the old pill a big block.
      */
-    private fun computeGeo(): Geo {
+    /** [forceLandscape]: 1.4.5 Landscape customization preview while
+     *  the phone is portrait — real poni/side-pill geometry (flush top
+     *  poni, side pill at the edge) on the portrait screen, so poni
+     *  width/length can be judged without rotating the phone. */
+    private fun computeGeo(forceLandscape: Boolean = false): Geo {
         val bounds = wm.maximumWindowMetrics.bounds
         val sw = bounds.width(); val sh = bounds.height()
         val sbH = statusBarHeight()
@@ -911,7 +1029,8 @@ class IslandOverlay(
         // Orientation from the actual window bounds, not the service context configuration:
         // the latter can lag/stay stale after rotation, which leaked the landscape
         // no-auto-expand rule into portrait (poni14/15 regression).
-        val landscape = if (sw != sh) sw > sh else ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val actualLandscape = if (sw != sh) sw > sh else ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val landscape = forceLandscape || actualLandscape
         // Landscape poni: centred on the top edge, ignoring the side camera entirely.
         val cx = if (landscape) sw / 2 else cut?.centerX() ?: (sw / 2)
         val camCy = if (cut != null && cut.height() <= cut.width() * 1.3f) cut.centerY() else (cut?.let { it.top + camD / 2 } ?: (sbH / 2))
@@ -947,18 +1066,21 @@ class IslandOverlay(
         }
         // In landscape the punch-hole sits on a side edge: find its rect there so ongoing
         // activities can stay at the camera, exactly where portrait puts them.
-        val sideCut = if (landscape) try {
+        val sideCut = if (actualLandscape) try {
             display?.cutout?.boundingRects
                 ?.filter { it.width() in 1 until sw / 4 && it.height() in 1 until sh / 2 }
                 ?.minByOrNull { minOf(it.left, sw - it.right) }
         } catch (e: Exception) { null } else null
         val camSideLeft = sideCut?.let { it.centerX() < sw / 2 }
-            ?: (display?.rotation == android.view.Surface.ROTATION_270)
+            ?: if (forceLandscape && !actualLandscape) true
+            else (display?.rotation == android.view.Surface.ROTATION_270)
         // 1.4.0: geo always carries the real cutout centre + diameter
         // (portrait: top punch-hole; landscape: side punch-hole), so
         // the privacy dot and camera gap derive from the cutout bounds
         // automatically on every phone — no per-device dp offsets.
         val camCenterY = if (landscape) sideCut?.centerY() ?: (sh / 2) else camCy
+        // Forced-landscape preview: the side camera sits mid-left edge;
+        // the anchored dot then lands above the side pill's hole.
         val camCenterX = if (landscape) sideCut?.centerX() ?: if (camSideLeft) sbH / 2 else sw - sbH / 2 else cx
         val sideCamD = if (landscape)
             (sideCut?.let { minOf(it.width(), it.height()) }?.takeIf { it >= dp(5) } ?: camD)
@@ -1003,8 +1125,13 @@ class IslandOverlay(
     private fun syncOrientation() {
         val b = wm.maximumWindowMetrics.bounds
         val landscapeNow = if (b.width() != b.height()) b.width() > b.height() else geo.landscape
-        if (landscapeNow != geo.landscape || b.width() != geo.screenW || b.height() != geo.screenH) {
-            geo = computeGeo()
+        // 1.4.5: Landscape preview forces landscape geometry on a
+        // portrait screen; only a real size change recomputes it.
+        val forceLandscape = previewMode == CustomizePreview.Mode.LANDSCAPE
+        if (b.width() != geo.screenW || b.height() != geo.screenH ||
+            (!forceLandscape && landscapeNow != geo.landscape) ||
+            (forceLandscape && !geo.landscape)) {
+            geo = computeGeo(forceLandscape)
             (compactGap.layoutParams as? LinearLayout.LayoutParams)?.width = geo.camGap
             compactGap.requestLayout()
             (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camGap
@@ -1107,7 +1234,7 @@ class IslandOverlay(
         }
         val exp = expandedId
         val expActivity = if (exp != null && !isPanel(exp)) visible.firstOrNull { it.id == exp } else null
-        if (exp != null && !isPanel(exp) && expActivity == null) expandedId = null
+        if (exp != null && !isPanel(exp) && expActivity == null && exp != PREVIEW_ID) expandedId = null
         // Drop interaction holds for notifications that are gone or no longer
         // expanded (e.g. a call took the island), so expiry cannot leak and a
         // later re-post with the same id is not born timer-proof.
@@ -1127,6 +1254,30 @@ class IslandOverlay(
             }
         }
 
+        // 1.4.5 customization preview: the sample activity takes the
+        // island with real geometry while a customization page is open.
+        // A ringing call always wins; a real peek that already took the
+        // island keeps it until it collapses (previewSuspendedFor), then
+        // the preview returns. Real activities stay in the repository
+        // untouched, so nothing is lost behind the preview.
+        val pm = previewMode
+        if (pm != null) {
+            val suspended = previewSuspendedFor
+            if (suspended != null && IslandRepository.get(suspended) == null)
+                previewSuspendedFor = null
+            if (!CustomizePreviewLogic.previewYields(
+                    ringingCall = call?.incoming == true,
+                    suspendedForRealPeek = previewSuspendedFor != null &&
+                        (expandedId == previewSuspendedFor ||
+                            (geo.landscape && primary?.id == previewSuspendedFor)))) {
+                previewSuspendedFor = null
+                val (target, act) = applyPreviewState(pm)
+                render(target, act)
+                renderSide()
+                return
+            }
+        }
+
         // Landscape poni: a peek expands from the top edge, then shrinks back to a small
         // compact notch that stays while the notification/activity is still active, so it
         // can be tapped open again. Only the idle pill stays hidden in landscape.
@@ -1142,6 +1293,73 @@ class IslandOverlay(
         }
         render(target, if (target == Mode.EXPANDED) expActivity else primary)
         renderSide()
+    }
+
+    /** Point the island at the preview sample; returns render target. */
+    private fun applyPreviewState(pm: CustomizePreview.Mode): Pair<Mode, IslandActivity?> {
+        val form = CustomizePreviewLogic.form(
+            pm, previewFocus, prefs.volumeSliderStyle.ordinal)
+        previewPlainIdle = form == CustomizePreviewLogic.Form.PLAIN_IDLE
+        activeCall = null
+        val main = if (previewSwapped) previewQueue else previewMain
+        val queue = if (previewSwapped) previewMain else previewQueue
+        // Landscape (real or forced): ongoing sample at the side
+        // camera with its own queue circle, poni sample on top.
+        if (geo.landscape) {
+            sideStack = com.mahdiwafy.capsule.core.IslandStack(
+                previewQueue, previewSideQueue, 0,
+                listOf(previewQueue, previewSideQueue))
+            sidePrimary = previewQueue
+            shownSideId = previewQueue.id
+        } else {
+            sidePrimary = null; shownSideId = null
+        }
+        return when (form) {
+            CustomizePreviewLogic.Form.IDLE,
+            CustomizePreviewLogic.Form.PLAIN_IDLE -> {
+                expandedId = null; primary = null; secondary = null
+                stack = com.mahdiwafy.capsule.core.IslandStack(null, null, 0, emptyList())
+                shownPrimaryId = null
+                Mode.IDLE to null
+            }
+            CustomizePreviewLogic.Form.EXPANDED -> {
+                expandedId = PREVIEW_ID
+                primary = main; secondary = queue
+                stack = com.mahdiwafy.capsule.core.IslandStack(
+                    main, queue, 0, listOf(main, queue))
+                shownPrimaryId = main.id
+                Mode.EXPANDED to main
+            }
+            CustomizePreviewLogic.Form.VOLUME -> {
+                expandedId = VOLUME_ID
+                primary = main; secondary = queue
+                stack = com.mahdiwafy.capsule.core.IslandStack(
+                    main, queue, 0, listOf(main, queue))
+                shownPrimaryId = main.id
+                // Real landscape volume lives in the side pill; the
+                // poni stays hidden (renderSide draws the sliders).
+                if (geo.landscape) Mode.HIDDEN to null else Mode.EXPANDED to main
+            }
+            CustomizePreviewLogic.Form.PANEL -> {
+                expandedId = TOOLS_ID
+                primary = main; secondary = queue
+                stack = com.mahdiwafy.capsule.core.IslandStack(
+                    main, queue, 0, listOf(main, queue))
+                shownPrimaryId = main.id
+                Mode.EXPANDED to main
+            }
+            CustomizePreviewLogic.Form.COMPACT -> {
+                // User tapped the sample open: stay expanded until the
+                // collapse timer / a slider drag returns it to compact.
+                val userExpanded = expandedId == PREVIEW_ID
+                if (!userExpanded && isPanel(expandedId)) expandedId = null
+                primary = main; secondary = queue
+                stack = com.mahdiwafy.capsule.core.IslandStack(
+                    main, queue, 0, listOf(main, queue))
+                shownPrimaryId = main.id
+                if (userExpanded) Mode.EXPANDED to main else Mode.COMPACT to main
+            }
+        }
     }
 
     private fun bubbleShownValues(): FloatArray {
@@ -1452,7 +1670,7 @@ class IslandOverlay(
             } else hideNow()
             return
         }
-        val size = minOf(geo.compactH, dp(38))
+        val size = MorphLogic.circleSizePx(minOf(geo.compactH, dp(38)), prefs.circleSizeScale)
         val sideChanged = sideBubble.tag != a.id
         if (sideChanged) {
             sideBubbleCircle.removeAllViews()
@@ -1477,7 +1695,7 @@ class IslandOverlay(
 
     private fun positionSideBubble() {
         if (!sideBubbleAttached || sideQueueNext == null) return
-        val size = minOf(geo.compactH, dp(38))
+        val size = MorphLogic.circleSizePx(minOf(geo.compactH, dp(38)), prefs.circleSizeScale)
         sideBubbleBelow = geo.camCenterY < geo.screenH / 2
         val bx = (geo.camCenterX - size / 2).coerceIn(0, max(0, geo.screenW - size))
         val morphBottom = geo.camCenterY + sideCurH / 2
@@ -1500,6 +1718,7 @@ class IslandOverlay(
 
     /** Swap the side pill with its queue circle (tap circle / swipe toward it). */
     private fun swapSideTo(a: IslandActivity) {
+        if (isPreviewId(a.id)) { haptic(Haptics.Moment.SWAP); return }
         sidePreferredId = a.id; preferredId = a.id; haptic(Haptics.Moment.SWAP); refresh()
     }
 
@@ -1565,7 +1784,8 @@ class IslandOverlay(
     }
 
     private fun render(target: Mode, a: IslandActivity?) {
-        val privacyNow = prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value)
+        val privacyNow = previewActive ||
+            (prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value))
         // Queue circles around the displayed activity: next on the right, previous on
         // the left. A ringing call never has a queue beside it; an active
         // call does (1.3.4) so waiting notifications stay visible/tappable,
@@ -1592,6 +1812,7 @@ class IslandOverlay(
             queueNext = queue.firstOrNull { it.id != a!!.id && it.id != activeCall!!.id }
         }
         val sig = listOf(target, geo.landscape, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
+            previewMode, previewFocus, previewSwapped,
             if (target == Mode.EXPANDED && expandedId == TOOLS_ID)
                 panelInfoAt else 0).joinToString("|")
         if (sig == lastSig && target != Mode.HIDDEN) return
@@ -1605,13 +1826,13 @@ class IslandOverlay(
         // plain idle camera dot and hidden get none.
         shadowTo = when (target) {
             Mode.COMPACT, Mode.EXPANDED -> 1f
-            Mode.IDLE -> if (prefs.idleStyle == com.mahdiwafy.capsule.core.IdleInfo.Style.INFO && !prefs.calibrate) 1f else 0f
+            Mode.IDLE -> if (!previewPlainIdle && prefs.idleStyle == com.mahdiwafy.capsule.core.IdleInfo.Style.INFO && !prefs.calibrate) 1f else 0f
             Mode.HIDDEN -> 0f
         }
         IslandDebug.mode = "$target ${a?.kind ?: ""} ${a?.title ?: ""}".trim()
         tickers.clear()
         val g = geo
-        val privacyAll = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
+        val privacyAll = previewActive || com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
             prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
         // Single dot (1.3.7): in landscape it lives on the side pill at
         // the camera while that shows; the poni dot is only for when no
@@ -1720,7 +1941,7 @@ class IslandOverlay(
         pill.contentDescription = a?.let { "${it.title}. ${it.text ?: ""}" } ?: "Capsule"
 
         when (target) {
-            Mode.IDLE -> if (prefs.idleStyle == com.mahdiwafy.capsule.core.IdleInfo.Style.INFO && !prefs.calibrate) {
+            Mode.IDLE -> if (!previewPlainIdle && prefs.idleStyle == com.mahdiwafy.capsule.core.IdleInfo.Style.INFO && !prefs.calibrate) {
                 // Info pill (2.4): one item left and one right of the camera, kept current every second.
                 expandedHost.isVisible = morphOutHost === expandedHost || (!swap && morphOut === expandedHost)
                 compactRow.isVisible = true
@@ -1753,7 +1974,8 @@ class IslandOverlay(
                 if (morphOutHost !== compactRow) { compactLeft.removeAllViews(); compactRight.removeAllViews() }
                 compactRow.isVisible = morphOutHost === compactRow
                 // Grows out of the camera hole only when there's a camera/mic dot to show.
-                if (privacy) animateTo(g.compactH * 2, g.compactH, pillRadius(g.compactH))
+                // Preview plain-idle stays exactly hole-sized (dot beside it).
+                if (privacy && !previewPlainIdle) animateTo(g.compactH * 2, g.compactH, pillRadius(g.compactH))
                 else animateTo(g.idleW, g.idleH, g.idleH / 2f)
                 if (swap && morphOutHost != null) fadeOut(morphOutHost)
             }
@@ -1838,7 +2060,10 @@ class IslandOverlay(
                         g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
                     val poniFloor = max(dp(150),
                         if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0)
-                    val w = MorphLogic.poniWidthPx(
+                    val exactPoniW = if (isPreviewId(act.id))
+                        CustomizePreviewLogic.exactPoniWidthPx(previewFocus, poniFloor, poniCap)
+                    else null
+                    val w = exactPoniW ?: MorphLogic.poniWidthPx(
                         leftNeed + rightNeed + dp(16), prefs.poniWidthScale, poniFloor, poniCap)
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
@@ -1855,7 +2080,13 @@ class IslandOverlay(
                         g.compactW, dp(prefs.pillMaxWidthDp),
                         g.screenW - dp(24) - bubbleW * 2)
                     val maxW = cappedW.coerceAtLeast(g.camGap + dp(40))
-                    val w = MorphLogic.compactWidthPx(
+                    // 1.4.5 preview: width sliders show their exact
+                    // dimension on the real pill (decoy semantics).
+                    val exactW = if (isPreviewId(act.id)) CustomizePreviewLogic.exactWidthPx(
+                        previewFocus,
+                        if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0,
+                        g.compactW, dp(prefs.pillMaxWidthDp), g.compactW, dp(28)) else null
+                    val w = exactW ?: MorphLogic.compactWidthPx(
                         leftNeed, rightNeed, g.camGap, minOf(minW, maxW), maxW)
                     lockHost(compactRow, w, g.compactH)
                     animateTo(w, g.compactH, pillRadius(g.compactH))
@@ -2084,7 +2315,8 @@ class IslandOverlay(
             height = if (geo.landscape) size else geo.compactH
             // Circle centre on the camera row (portrait) / poni row
             // (landscape), independent of expanded card height.
-            topMargin = if (geo.landscape) max(0, ((geo.compactH * 0.82f).roundToInt() - size) / 2)
+            topMargin = if (geo.landscape) max(0,
+                (MorphLogic.poniHeightPx(geo.compactH, prefs.poniLengthScale) - size) / 2)
                         else max(0, (geo.compactH - size) / 2)
             this.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
@@ -2156,6 +2388,10 @@ class IslandOverlay(
 
     /** Swap the displayed activity with a queue circle (tap circle / swipe sideways). */
     private fun swapTo(a: IslandActivity) {
+        if (isPreviewId(a.id)) {
+            previewSwapped = !previewSwapped
+            haptic(Haptics.Moment.SWAP); lastSig = ""; refresh(force = true); return
+        }
         if (stickyPeekId != null) return // ringing call owns the island
         if (geo.landscape && a.kind == Kind.CALL && !a.incoming) { expand(a.id); return }
         preferredId = a.id
@@ -3330,6 +3566,7 @@ class IslandOverlay(
 
     /** Hide a notification island now (shade notification untouched, like portrait dismiss). */
     private fun dismissIsland(a: IslandActivity) {
+        if (isPreviewId(a.id)) { haptic(Haptics.Moment.TAP); refresh(force = true); return }
         IslandRepository.dismiss(a.id, a.contentHash)
         if (expandedId == a.id) expandedId = null
         if (userExpandedNotificationId == a.id) userExpandedNotificationId = null
@@ -3345,7 +3582,7 @@ class IslandOverlay(
     private fun poniActivity(): IslandActivity? {
         if (!geo.landscape || input != null) return null
         return when (mode) {
-            Mode.COMPACT -> primary?.takeIf { isNotification(it) }
+            Mode.COMPACT -> primary?.takeIf { isNotification(it) && !isPreviewId(it.id) }
             Mode.EXPANDED -> expandedId?.let { IslandRepository.get(it) }?.takeIf { isNotification(it) }
             else -> null
         }
@@ -3503,7 +3740,7 @@ class IslandOverlay(
     /** Notification currently shown in the main island/poni, compact or expanded. */
     private fun shownNotification(): IslandActivity? = when (mode) {
         Mode.EXPANDED -> expandedId?.let { IslandRepository.get(it) }?.takeIf { isNotification(it) }
-        Mode.COMPACT -> primary?.takeIf { isNotification(it) }
+        Mode.COMPACT -> primary?.takeIf { isNotification(it) && !isPreviewId(it.id) }
         else -> null
     }
 
@@ -3683,6 +3920,12 @@ class IslandOverlay(
         IslandDebug.lastPeek = "$id (blocked)"
         if (input != null) return
         val a = IslandRepository.get(id) ?: return
+        // 1.4.5: messages arriving during customization preview are
+        // held so they cannot expire unseen behind it (released with
+        // a fresh grace when the page closes).
+        if (previewActive && (a.kind == Kind.MESSAGE || a.kind == Kind.GENERIC)) {
+            previewHeldIds += id; IslandRepository.hold(id)
+        }
         // Ringing calls pop even when preview peeks are turned off.
         // 1.3.6 poni restore: a landscape notification's compact poni is
         // its resting surface (tap to expand), not an auto-peek, so the
@@ -3703,6 +3946,13 @@ class IslandOverlay(
         val activeCall = calls.firstOrNull { !it.incoming }
         if (!com.mahdiwafy.capsule.core.CallPeekLogic.canPeek(
                 a.kind, calls.any { it.incoming }, activeCall != null)) return
+        // 1.4.5: a real peek takes the island from the customization
+        // preview (ringing already yields in refresh); the preview
+        // returns when the peek collapses/expires. Nothing is dropped.
+        if (previewActive && !(a.kind == Kind.CALL && a.incoming)) {
+            previewSuspendedFor = id
+            if (isPreviewId(expandedId) || isPanel(expandedId)) expandedId = null
+        }
         IslandDebug.lastPeek = "$id ${a.kind}"
         // Landscape: ongoing activities peek at the side camera only; the poni is for
         // app notifications (and incoming calls, which need their buttons).

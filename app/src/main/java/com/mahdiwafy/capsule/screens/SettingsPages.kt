@@ -28,8 +28,8 @@ import com.mahdiwafy.capsule.ui.hig.Sheet
 /** The pages behind each Settings row. Each builds into [column]; [refresh] rebuilds it. */
 class SettingsPages(
     private val a: AppCompatActivity, private val hig: Hig, private val column: LinearLayout,
-    /** 1.4.4: called with the prefs key that just changed so the pinned
-     *  decoy preview follows the slider being dragged, live. */
+    /** Called with the prefs key that just changed so the real-overlay
+     *  preview at the punch hole follows the slider being dragged. */
     private val onPreviewChange: (String?) -> Unit = {},
 ) {
     private val prefs = Prefs(a)
@@ -66,8 +66,8 @@ class SettingsPages(
             format = format ?: { "${it.toInt()}$unit" }) { prefs.setInt(key, it.toInt()); onPreviewChange(key) })
 
     // ---- Look: hub + one customization page per topic (1.4.4).
-    // Every page gets the pinned decoy preview (PageActivity), which
-    // follows the slider being dragged live. ----
+    // Every page previews in the real overlay at the punch hole
+    // (1.4.5, PageActivity/CustomizePreview), live while dragging. ----
     private fun look() {
         val s = hig.section(column)
         s.add(hig.nav("Theme", R.drawable.ic_palette, Hig.Tile.PURPLE, value = Themes.byId(prefs.theme).name) {
@@ -101,8 +101,8 @@ class SettingsPages(
         val size = hig.section(column, "Pill")
         slider(size, "Width", Prefs.WIDTH_SCALE, 60f, 180f, 100f, "%")
         // Pill min/max width (1.4.3). Minimum 0 = Auto (the automatic
-        // floor); maximum defaults to 340 dp. The decoy shows the exact
-        // minimum/maximum while these sliders move.
+        // floor); maximum defaults to 340 dp. The overlay preview
+        // shows the exact minimum/maximum while these sliders move.
         slider(size, "Minimum width", Prefs.PILL_MIN_WIDTH, 0f,
             Prefs.PILL_MIN_WIDTH_MAX_DP.toFloat(), 0f, step = 10f,
             format = { if (it.toInt() == 0) "Auto" else "${it.toInt()} dp" })

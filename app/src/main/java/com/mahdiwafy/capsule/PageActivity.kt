@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.mahdiwafy.capsule.screens.IslandPreview
+import com.mahdiwafy.capsule.core.CustomizePreview
 import com.mahdiwafy.capsule.screens.SettingsPages
 import com.mahdiwafy.capsule.ui.hig.Hig
 
@@ -27,19 +27,18 @@ class PageActivity : AppCompatActivity() {
 
     private lateinit var pages: SettingsPages
     private lateinit var key: String
-    private var preview: IslandPreview? = null
 
-    /** 1.4.4: every customization page pins a decoy island preview above
-     *  the scrolling settings, so it stays visible and follows the slider
-     *  being dragged live. Null = not a customization page. */
-    private fun previewMode(key: String): IslandPreview.Mode? = when (key) {
+    /** 1.4.5: every customization page previews in the REAL island
+     *  overlay at the phone's punch hole (no in-page drawing — it
+     *  differed from the real phone). Null = not a customization page. */
+    private fun previewMode(key: String): CustomizePreview.Mode? = when (key) {
         SettingsPages.PAGE_LOOK, SettingsPages.PAGE_LOOK_THEME, SettingsPages.PAGE_LOOK_SIZE ->
-            IslandPreview.Mode.PORTRAIT
-        SettingsPages.PAGE_LOOK_IDLE -> IslandPreview.Mode.IDLE
-        SettingsPages.PAGE_LOOK_LANDSCAPE -> IslandPreview.Mode.LANDSCAPE
-        SettingsPages.PAGE_LOOK_POPUPS -> IslandPreview.Mode.POPUP
-        SettingsPages.PAGE_LOOK_FIT -> IslandPreview.Mode.FIT
-        SettingsPages.PAGE_BEHAVIOUR -> IslandPreview.Mode.BEHAVIOUR
+            CustomizePreview.Mode.PORTRAIT
+        SettingsPages.PAGE_LOOK_IDLE -> CustomizePreview.Mode.IDLE
+        SettingsPages.PAGE_LOOK_LANDSCAPE -> CustomizePreview.Mode.LANDSCAPE
+        SettingsPages.PAGE_LOOK_POPUPS -> CustomizePreview.Mode.POPUP
+        SettingsPages.PAGE_LOOK_FIT -> CustomizePreview.Mode.FIT
+        SettingsPages.PAGE_BEHAVIOUR -> CustomizePreview.Mode.BEHAVIOUR
         else -> null
     }
 
@@ -59,22 +58,9 @@ class PageActivity : AppCompatActivity() {
         bar.addView(back)
         root.addView(bar, hig.mp())
         val page = hig.page(SettingsPages.TITLES[key] ?: "Settings", topPad = 0, bottomPad = 40)
-        previewMode(key)?.let { mode ->
-            val pv = IslandPreview(this, mode = mode)
-            preview = pv
-            val h = when (mode) {
-                IslandPreview.Mode.LANDSCAPE -> 168
-                IslandPreview.Mode.POPUP -> 148
-                IslandPreview.Mode.BEHAVIOUR -> 168
-                else -> 120
-            }
-            root.addView(pv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hig.dp(h)).apply {
-                leftMargin = hig.dp(16); rightMargin = hig.dp(16); topMargin = hig.dp(6)
-            })
-        }
         root.addView(page.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         pages = SettingsPages(this, hig, LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { page.column.addView(it, hig.mp()) }) { focus ->
-            preview?.render(focus)
+            CustomizePreview.update(focus)
         }
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, i -> val b = i.getInsets(WindowInsetsCompat.Type.systemBars()); v.setPadding(0, b.top, 0, b.bottom); i }
@@ -86,6 +72,14 @@ class PageActivity : AppCompatActivity() {
         super.onResume()
         if (key == SettingsPages.PAGE_TOOLS || key == SettingsPages.PAGE_DIAGNOSTICS || key == SettingsPages.PAGE_SMART ||
             key == SettingsPages.PAGE_LOOK) pages.build(key)
-        preview?.render()
+        // Preview in the real overlay while this page is in front.
+        previewMode(key)?.let { CustomizePreview.start(it) }
+    }
+
+    override fun onPause() {
+        // Leaving the page / app background: preview disappears and
+        // the real island state is restored by the overlay.
+        if (previewMode(key) != null) CustomizePreview.stop()
+        super.onPause()
     }
 }
