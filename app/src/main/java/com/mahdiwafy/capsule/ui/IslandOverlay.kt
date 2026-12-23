@@ -290,13 +290,20 @@ class IslandOverlay(
         // the hole in portrait with centre Y exactly on the camera
         // axis, snug above it in landscape. No manual dp nudges.
         val gap = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP)
+        // 1.4.3: user offset (Settings -> Look -> Fit), default 0,0 keeps
+        // the automatic 1.4.2 position. One anchored dot, no blink.
+        val offX = dp(prefs.privacyDotOffsetXDp); val offY = dp(prefs.privacyDotOffsetYDp)
         val cxPx: Int; val cyPx: Int
         if (geo.landscape) {
-            cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterXPx(geo.camCenterX).toInt()
-            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterYPx(geo.camCenterY, geo.camD, size, gap).toInt()
+            cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.userOffsetCenterPx(
+                com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterXPx(geo.camCenterX), offX).toInt()
+            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.userOffsetCenterPx(
+                com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterYPx(geo.camCenterY, geo.camD, size, gap), offY).toInt()
         } else {
-            cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterXPx(geo.camCenterX, geo.camD, size, gap).toInt()
-            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitRowCenterYPx(geo.top, geo.compactH).toInt()
+            cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.userOffsetCenterPx(
+                com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterXPx(geo.camCenterX, geo.camD, size, gap), offX).toInt()
+            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.userOffsetCenterPx(
+                com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitRowCenterYPx(geo.top, geo.compactH), offY).toInt()
         }
         val x = cxPx - size / 2; val y = cyPx - size / 2
         val color = com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value)
@@ -1726,7 +1733,11 @@ class IslandOverlay(
                 tickers += { bindInfoPill() }
                 applyLook(null)
                 val extra = (g.compactH * 3.4f * prefs.widthScale).roundToInt()
-                val tw = (g.compactW + extra).coerceAtMost(g.screenW - dp(24))
+                // 1.4.3: same user min/max bounds as the compact pill.
+                val (infoMinW, infoMaxW) = MorphLogic.pillBoundsPx(
+                    if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0,
+                    g.compactW, dp(prefs.pillMaxWidthDp), g.screenW - dp(24))
+                val tw = MorphLogic.clampPillWidthPx(g.compactW + extra, infoMinW, infoMaxW)
                 lockHost(compactRow, tw, g.compactH)
                 animateTo(tw, g.compactH, pillRadius(g.compactH))
                 if (swap) fadeIn(compactRow, morphOutHost)
@@ -1820,21 +1831,32 @@ class IslandOverlay(
                     val cap = if (act.kind == Kind.CALL && act.incoming) dp(340) else dp(300)
                     // Poni stays centred; circles clamp beside it, and
                     // the width cap leaves room for them when present.
-                    val w = (leftNeed + rightNeed + dp(16)).coerceIn(dp(150),
-                        minOf(cap, g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160)))
+                    // 1.4.3: user min/max are hard bounds here too (the
+                    // poni design floor/cap still apply inside them, so
+                    // defaults keep the 1.4.2 poni width exactly).
+                    val poniCap = minOf(cap, dp(prefs.pillMaxWidthDp),
+                        g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
+                    val poniFloor = max(dp(150),
+                        if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0)
+                    val w = MorphLogic.clampPillWidthPx(
+                        leftNeed + rightNeed + dp(16), poniFloor, poniCap)
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
                 } else {
                     // Symmetric around the camera (MorphLogic): slot
-                    // width from measured content, old factor width as
-                    // the floor, screen minus queue circles as the cap.
-                    // 1.4.2 min/max: floor = geo.compactW (Discord was
-                    // too short in 1.4.1), cap 340dp (Telegram filled the
-                    // screen); circles still reserve their room.
-                    val maxW = minOf(dp(340), g.screenW - dp(24) - bubbleW * 2)
-                        .coerceAtLeast(g.camGap + dp(40))
+                    // width from measured content; circles still reserve
+                    // their room. 1.4.3: floor/cap are user settings —
+                    // defaults are the 1.4.2 values (floor geo.compactW,
+                    // cap 340dp), so initial behaviour is unchanged.
+                    // Past the cap the content ellipsizes inside its
+                    // slot instead of widening the pill.
+                    val (minW, cappedW) = MorphLogic.pillBoundsPx(
+                        if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0,
+                        g.compactW, dp(prefs.pillMaxWidthDp),
+                        g.screenW - dp(24) - bubbleW * 2)
+                    val maxW = cappedW.coerceAtLeast(g.camGap + dp(40))
                     val w = MorphLogic.compactWidthPx(
-                        leftNeed, rightNeed, g.camGap, g.compactW, maxW)
+                        leftNeed, rightNeed, g.camGap, minOf(minW, maxW), maxW)
                     lockHost(compactRow, w, g.compactH)
                     animateTo(w, g.compactH, pillRadius(g.compactH))
                 }

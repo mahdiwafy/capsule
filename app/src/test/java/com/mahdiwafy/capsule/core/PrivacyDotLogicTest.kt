@@ -39,6 +39,15 @@ class PrivacyDotLogicTest {
         assertEquals(487.5f, PrivacyDotLogic.landscapeCenterYPx(540, 72, 21, 6), 0.001f)
     }
 
+    @Test fun userOffsetShiftsTheOneDotFromAutomaticCentre() {
+        // 1.4.3: default offset 0 = 1.4.2 position exactly.
+        assertEquals(487.5f, PrivacyDotLogic.userOffsetCenterPx(487.5f, 0), 0.001f)
+        assertEquals(517.5f, PrivacyDotLogic.userOffsetCenterPx(487.5f, 30), 0.001f)
+        assertEquals(457.5f, PrivacyDotLogic.userOffsetCenterPx(487.5f, -30), 0.001f)
+        assertEquals(-40, PrivacyDotLogic.OFFSET_MIN_DP)
+        assertEquals(40, PrivacyDotLogic.OFFSET_MAX_DP)
+    }
+
     @Test fun landscapeDotTowardCameraSide() {
         assertEquals(-44f, PrivacyDotLogic.poniOffsetXPx(camSideLeft = true, dp44Px = 44), 0.001f)
         assertEquals(44f, PrivacyDotLogic.poniOffsetXPx(camSideLeft = false, dp44Px = 44), 0.001f)

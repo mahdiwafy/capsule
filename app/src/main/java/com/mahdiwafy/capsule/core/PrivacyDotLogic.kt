@@ -16,6 +16,15 @@ package com.mahdiwafy.capsule.core
  */
 object PrivacyDotLogic {
     const val SIZE_DP = 7
+    /** User position offset range in dp (1.4.3); 0 = automatic position. */
+    const val OFFSET_MIN_DP = -40
+    const val OFFSET_MAX_DP = 40
+
+    /** 1.4.3: the user may shift the one dot from its automatic centre.
+     *  Default offset 0 keeps the 1.4.2 position exactly; still one dot,
+     *  still anchored, alpha never animated (no blink). */
+    fun userOffsetCenterPx(baseCenterPx: Float, offsetPx: Int): Float =
+        baseCenterPx + offsetPx
     const val CAMERA_COLOR = 0xFF30D158.toInt()
     const val MIC_COLOR = 0xFFFF9F0A.toInt()
 

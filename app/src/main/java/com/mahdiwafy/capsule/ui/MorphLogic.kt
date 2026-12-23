@@ -71,6 +71,25 @@ object MorphLogic {
         return (slot * 2 + camGapPx).coerceIn(camGapPx + 2, max(maxWPx, camGapPx + 2))
     }
 
+    /**
+     * User pill width bounds (1.4.3), resolved against the screen.
+     * [userMinPx] 0 = Auto: the 1.4.2 floor [autoMinPx] (geo.compactW).
+     * [userMaxPx] defaults to 340dp, the 1.4.2 cap. The screen cap
+     * (screen minus queue circles) always wins over the user maximum,
+     * and the maximum wins over a larger minimum — content ellipsizes
+     * inside the bound instead of the pill growing past it.
+     * Returns (minPx, maxPx) with minPx <= maxPx.
+     */
+    fun pillBoundsPx(userMinPx: Int, autoMinPx: Int, userMaxPx: Int, screenCapPx: Int): Pair<Int, Int> {
+        val maxPx = min(userMaxPx, screenCapPx)
+        val minPx = if (userMinPx > 0) userMinPx else autoMinPx
+        return min(minPx, maxPx) to maxPx
+    }
+
+    /** Clamp a content-sized width into resolved [pillBoundsPx]. */
+    fun clampPillWidthPx(wPx: Int, minPx: Int, maxPx: Int): Int =
+        wPx.coerceIn(min(minPx, maxPx), maxPx)
+
     /** Left edge of the right content slot, from the pill's left edge.
      *  Trailing text lives in [this, pillW] and stops before the camera. */
     fun rightSlotLeftPx(pillWPx: Int, camGapPx: Int): Int = (pillWPx + camGapPx) / 2

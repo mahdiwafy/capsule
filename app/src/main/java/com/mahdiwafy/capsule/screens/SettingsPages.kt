@@ -48,8 +48,10 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     private fun sw(s: Hig.Section, title: String, key: String, def: Boolean, subtitle: String? = null) =
         s.add(hig.toggle(title, prefs.sp.getBoolean(key, def), subtitle) { prefs.set(key, it) })
 
-    private fun slider(s: Hig.Section, title: String, key: String, from: Float, to: Float, def: Float, unit: String = "") =
-        s.add(hig.slider(title, from, to, prefs.sp.getInt(key, def.toInt()).toFloat(), format = { "${it.toInt()}$unit" }) { prefs.setInt(key, it.toInt()) })
+    private fun slider(s: Hig.Section, title: String, key: String, from: Float, to: Float, def: Float, unit: String = "",
+                       step: Float = 1f, format: ((Float) -> String)? = null) =
+        s.add(hig.slider(title, from, to, prefs.sp.getInt(key, def.toInt()).toFloat(), step = step,
+            format = format ?: { "${it.toInt()}$unit" }) { prefs.setInt(key, it.toInt()) })
 
     // ---- Look and fit ----
     private fun look() {
@@ -62,6 +64,14 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         idle()
         val size = hig.section(column, "Size")
         slider(size, "Width", Prefs.WIDTH_SCALE, 60f, 180f, 100f, "%")
+        // 1.4.3: pill min/max width. Minimum 0 = Auto (the automatic
+        // floor); maximum defaults to 340 dp. Content ellipsizes inside.
+        slider(size, "Minimum width", Prefs.PILL_MIN_WIDTH, 0f,
+            Prefs.PILL_MIN_WIDTH_MAX_DP.toFloat(), 0f, step = 10f,
+            format = { if (it.toInt() == 0) "Auto" else "${it.toInt()} dp" })
+        slider(size, "Maximum width", Prefs.PILL_MAX_WIDTH,
+            Prefs.PILL_MAX_WIDTH_MIN_DP.toFloat(), Prefs.PILL_MAX_WIDTH_MAX_DP.toFloat(),
+            Prefs.PILL_MAX_WIDTH_DEFAULT_DP.toFloat(), " dp", step = 10f)
         slider(size, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
         slider(size, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
         slider(size, "Opacity", Prefs.OPACITY, 20f, 100f, 100f, "%")
@@ -78,6 +88,10 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         slider(fit, "Camera hole size", Prefs.HOLE_ADJUST, -20f, 30f, 0f, " px")
         slider(fit, "Move sideways", Prefs.OFFSET_X, -60f, 60f, 0f, " dp")
         slider(fit, "Move down", Prefs.OFFSET_Y, -20f, 40f, 0f, " dp")
+        // 1.4.3: privacy dot position, offset from its automatic spot
+        // (camera axis, snug left of the hole). 0 = automatic.
+        slider(fit, "Privacy dot sideways", Prefs.PRIVACY_DOT_OFFSET_X, -40f, 40f, 0f, " dp")
+        slider(fit, "Privacy dot down", Prefs.PRIVACY_DOT_OFFSET_Y, -40f, 40f, 0f, " dp")
         val r = hig.section(column)
         r.add(hig.action("Reset", destructive = true) { prefs.resetLook(); build(PAGE_LOOK) })
     }

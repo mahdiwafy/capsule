@@ -82,6 +82,19 @@ class Prefs(context: Context) {
     // Geometry (dp offsets / percent scale) and timing
     val offsetX get() = sp.getInt(OFFSET_X, 0)
     val offsetY get() = sp.getInt(OFFSET_Y, 0)
+    /** Compact pill minimum width in dp (1.4.3); 0 = Auto, the 1.4.2
+     *  floor (geo.compactW), so the default behaviour is unchanged. */
+    val pillMinWidthDp get() = sp.getInt(PILL_MIN_WIDTH, 0).coerceIn(0, PILL_MIN_WIDTH_MAX_DP)
+    /** Compact pill maximum width in dp (1.4.3); default 340 = 1.4.2 cap.
+     *  Content ellipsizes inside this bound instead of widening past it. */
+    val pillMaxWidthDp get() = sp.getInt(PILL_MAX_WIDTH, PILL_MAX_WIDTH_DEFAULT_DP)
+        .coerceIn(PILL_MAX_WIDTH_MIN_DP, PILL_MAX_WIDTH_MAX_DP)
+    /** User offset for the one privacy dot, dp (1.4.3); 0,0 = the 1.4.2
+     *  position (camera axis, snug left of the hole). */
+    val privacyDotOffsetXDp get() = sp.getInt(PRIVACY_DOT_OFFSET_X, 0)
+        .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
+    val privacyDotOffsetYDp get() = sp.getInt(PRIVACY_DOT_OFFSET_Y, 0)
+        .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
     val widthScale get() = sp.getInt(WIDTH_SCALE, 100) / 100f
     val heightScale get() = sp.getInt(HEIGHT_SCALE, 100) / 100f
     /** 0 = square corners, 100 = full pill. */
@@ -107,7 +120,8 @@ class Prefs(context: Context) {
     fun setBlocked(pkgs: Set<String>) = sp.edit().putStringSet(BLOCKED_APPS, pkgs).apply()
 
     fun resetLook() = sp.edit().remove(WIDTH_SCALE).remove(HEIGHT_SCALE).remove(ROUNDNESS)
-        .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y).apply()
+        .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y)
+        .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -188,6 +202,14 @@ class Prefs(context: Context) {
         const val HIDE_FG_APP = "hide_fg_app"
         const val OFFSET_X = "offset_x"
         const val OFFSET_Y = "offset_y"
+        const val PILL_MIN_WIDTH = "pill_min_width"
+        const val PILL_MAX_WIDTH = "pill_max_width"
+        const val PRIVACY_DOT_OFFSET_X = "privacy_dot_offset_x"
+        const val PRIVACY_DOT_OFFSET_Y = "privacy_dot_offset_y"
+        const val PILL_MIN_WIDTH_MAX_DP = 260
+        const val PILL_MAX_WIDTH_DEFAULT_DP = 340
+        const val PILL_MAX_WIDTH_MIN_DP = 180
+        const val PILL_MAX_WIDTH_MAX_DP = 420
         const val WIDTH_SCALE = "width_scale"
         const val HEIGHT_SCALE = "height_scale"
         const val ROUNDNESS = "roundness"

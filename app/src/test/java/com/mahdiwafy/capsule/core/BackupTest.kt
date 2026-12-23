@@ -20,6 +20,13 @@ class BackupTest {
             "blocked_apps" to setOf("com.example.a", "com.example.b"),
             "note" to "Gate B12",
             "peek_seconds" to 5,
+            // 1.4.3 settings: pill min/max width + privacy dot offset.
+            // Backup enumerates every SharedPreferences key, so these
+            // must round-trip without any manual list.
+            "pill_min_width" to 180,
+            "pill_max_width" to 300,
+            "privacy_dot_offset_x" to -12,
+            "privacy_dot_offset_y" to 8,
         ),
         "plugins" to mapOf<String, Any?>("enabled_weather" to true, "enabled_calendar" to false),
         "plugin_calendar" to mapOf<String, Any?>("lead" to 30, "calendars" to setOf("4", "7")),
@@ -43,6 +50,10 @@ class BackupTest {
         assertEquals(2, data.files["island"]?.get("volume_slider_style"))
         assertEquals(false, data.files["island"]?.get("hairline_outline"))
         assertEquals(setOf("com.example.a", "com.example.b"), data.files["island"]?.get("blocked_apps"))
+        assertEquals(180, data.files["island"]?.get("pill_min_width"))
+        assertEquals(300, data.files["island"]?.get("pill_max_width"))
+        assertEquals(-12, data.files["island"]?.get("privacy_dot_offset_x"))
+        assertEquals(8, data.files["island"]?.get("privacy_dot_offset_y"))
         assertEquals(false, data.files["plugins"]?.get("enabled_calendar"))
         assertEquals(setOf("4", "7"), data.files["plugin_calendar"]?.get("calendars"))
         assertEquals(-7.25f, data.files["plugin_weather"]?.get("lat"))

@@ -79,6 +79,28 @@ class MorphLogicTest {
         assertEquals(942, MorphLogic.compactWidthPx(420, 120, 102, minWPx = 600, maxWPx = 1000))
     }
 
+    @Test fun pillBoundsDefaultTo142Values() {
+        // 1.4.3 defaults: min Auto (0) = geo.compactW floor, max 340dp.
+        // In px at density 3: auto floor 288, user max 1020, screen cap 1008.
+        assertEquals(288 to 1008, MorphLogic.pillBoundsPx(0, 288, 1020, 1008))
+        // Screen cap larger than the user maximum: user maximum wins.
+        assertEquals(288 to 1020, MorphLogic.pillBoundsPx(0, 288, 1020, 1400))
+        // Explicit user minimum replaces the automatic floor.
+        assertEquals(600 to 1020, MorphLogic.pillBoundsPx(600, 288, 1020, 1400))
+        // Minimum above maximum: maximum wins, content ellipsizes inside.
+        assertEquals(540 to 540, MorphLogic.pillBoundsPx(900, 288, 540, 1400))
+        // Narrow screen/circles cap below the floor: cap still wins.
+        assertEquals(240 to 240, MorphLogic.pillBoundsPx(0, 288, 1020, 240))
+    }
+
+    @Test fun clampPillWidthInsideBounds() {
+        assertEquals(288, MorphLogic.clampPillWidthPx(100, 288, 1020))
+        assertEquals(700, MorphLogic.clampPillWidthPx(700, 288, 1020))
+        assertEquals(1020, MorphLogic.clampPillWidthPx(2000, 288, 1020))
+        // Inverted bounds (user min > cap) clamp to the cap, never crash.
+        assertEquals(300, MorphLogic.clampPillWidthPx(450, 900, 300))
+    }
+
     @Test fun circlesNeverShiftIslandCentre() {
         // Compact pill 600px, circle 102px, gap 18px: natural centre
         // offset 300+18+51 = 369px from the (fixed) island centre.

@@ -1,5 +1,12 @@
 # Changelog
 
+## Capsule 1.4.3 (23 Dec 2026): User pill min/max width, user privacy dot position
+- Pill minimum/maximum width are user settings (Settings -> Look -> Size): Minimum width slider (0 = Auto, the 1.4.2 geo.compactW floor; up to 260dp) and Maximum width slider (180-420dp, default 340dp, the 1.4.2 cap). Defaults keep 1.4.2 behaviour exactly. Content ellipsizes inside the bound instead of the pill widening past it; the screen-minus-queue-circles cap still wins, and a minimum above the maximum clamps to the maximum. The bounds also apply to the landscape poni and the idle info pill (their design floor/cap still apply inside the user bounds, so defaults are unchanged there too).
+- Privacy dot position is a user setting (Settings -> Look -> Fit): sideways/down offset sliders (-40..40dp, default 0 = automatic camera-axis position snug left of the hole). Still one anchored dot, no blink.
+- New settings live in the main prefs store, so backup/restore includes them automatically (backup enumerates every SharedPreferences key; round-trip covered by BackupTest). Reset in Look clears them too.
+- docs/INSTRUCTIONS.md updated: pill min/max and dot position are user settings; "offset manual privacy dot" removed from the eliminated list (now requested by Wafy).
+- Unit tests + assembleRelease only; not yet proven on a real phone. No QC-pass claim.
+
 ## Capsule 1.4.2 (23 Dec 2026): Frozen instructions, dot axis, rain 30m, pill min/max, circles behind expanded
 - docs/INSTRUCTIONS.md is the single frozen instruction list; old QC gate deprecated (unreliable), replaced by unit tests + real-phone test by Wafy. No QC-pass claims.
 - Privacy dot centre Y = island row centre automatically (was glued top-left when OEM cutout rect centre sat above the hole).
