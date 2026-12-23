@@ -143,9 +143,11 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             (prefs.shakeSensitivity - 1).coerceIn(0, 2)) {
             prefs.setInt(Prefs.SHAKE_SENSITIVITY, it + 1) // no rebuild: thumb glides
         })
-        sh.add(hig.segmented("Volume style", listOf("Island slider", "System slider"),
-            prefs.shakeVolumeStyle) {
-            prefs.setInt(Prefs.SHAKE_VOLUME_STYLE, it) // no rebuild: thumb glides
+        sh.add(hig.segmented("Volume slider style",
+            listOf("Vertical pill", "Horizontal pill", "System slider"),
+            prefs.volumeSliderStyle.ordinal) {
+            prefs.setVolumeSliderStyle(
+                com.mahdiwafy.capsule.core.VolumeLogic.Style.entries[it]) // no rebuild: thumb glides
         })
         val h = hig.section(column, "Hide")
         sw(h, "Message text on lock screen", Prefs.PRIVACY_LOCK, true)

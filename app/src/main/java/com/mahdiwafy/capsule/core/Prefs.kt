@@ -59,8 +59,20 @@ class Prefs(context: Context) {
     val shakeVolume get() = b(SHAKE_VOLUME, true)
     /** 1 hard shake only, 2 normal, 3 light shake. */
     val shakeSensitivity get() = sp.getInt(SHAKE_SENSITIVITY, 2).coerceIn(1, 3)
-    /** Flick volume style (1.2.0): 0 = island slider (default), 1 = system panel. */
-    val shakeVolumeStyle get() = sp.getInt(SHAKE_VOLUME_STYLE, 0).coerceIn(0, 1)
+    /**
+     * Volume slider style (1.3.0): Vertical pill (default), Horizontal
+     * pill, or System slider. Migrates the 1.2.0 two-way choice; the old
+     * key is kept in sync so a backup restored into 1.2.0 still means
+     * island-vs-system there.
+     */
+    val volumeSliderStyle: VolumeLogic.Style get() = VolumeLogic.style(
+        if (sp.contains(VOLUME_SLIDER_STYLE)) sp.getInt(VOLUME_SLIDER_STYLE, 0) else null,
+        sp.getInt(SHAKE_VOLUME_STYLE, 0),
+    )
+    fun setVolumeSliderStyle(style: VolumeLogic.Style) = sp.edit()
+        .putInt(VOLUME_SLIDER_STYLE, style.ordinal)
+        .putInt(SHAKE_VOLUME_STYLE, if (style == VolumeLogic.Style.SYSTEM) 1 else 0)
+        .apply()
     val privacyLock get() = b(PRIVACY_LOCK, true)
     val hideLandscape get() = b(HIDE_LANDSCAPE, true)
     val hideFullscreen get() = b(HIDE_FULLSCREEN, false)
@@ -166,6 +178,7 @@ class Prefs(context: Context) {
         const val SHAKE_VOLUME = "shake_volume"
         const val SHAKE_SENSITIVITY = "shake_sensitivity"
         const val SHAKE_VOLUME_STYLE = "shake_volume_style"
+        const val VOLUME_SLIDER_STYLE = "volume_slider_style"
         const val HIDE_LANDSCAPE = "hide_landscape"
         const val HIDE_FULLSCREEN = "hide_fullscreen"
         const val HIDE_FG_APP = "hide_fg_app"

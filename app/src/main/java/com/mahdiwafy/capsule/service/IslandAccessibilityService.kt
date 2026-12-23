@@ -50,7 +50,8 @@ class IslandAccessibilityService : AccessibilityService() {
         when (key) {
             Prefs.ISLAND_ON -> applyOnOff()
             Prefs.NOTE -> {}
-            Prefs.SHAKE_VOLUME, Prefs.SHAKE_SENSITIVITY, Prefs.SHAKE_VOLUME_STYLE -> shake?.refresh()
+            Prefs.SHAKE_VOLUME, Prefs.SHAKE_SENSITIVITY, Prefs.SHAKE_VOLUME_STYLE,
+            Prefs.VOLUME_SLIDER_STYLE -> shake?.refresh()
             else -> overlay?.onSettingsChanged()
         }
     }

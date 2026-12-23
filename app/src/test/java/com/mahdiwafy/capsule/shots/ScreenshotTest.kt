@@ -120,7 +120,8 @@ class ScreenshotTest {
             s2.add(hig.row("Shake for volume", trailing = hig.switch(true, "Shake for volume") {}))
             val shake = hig.segmented("Sensitivity", listOf("Hard", "Normal", "Light"), 1) {}
             s2.add(shake)
-            s2.add(hig.segmented("Volume style", listOf("Island slider", "System slider"), 0) {})
+            s2.add(hig.segmented("Volume slider style",
+                listOf("Vertical pill", "Horizontal pill", "System slider"), 0) {})
             // Z-order + contrast assertions on both pickers.
             listOf(haptics to 2, shake to 1).forEach { (box, sel) ->
                 val track = box.getChildAt(1) as ViewGroup
@@ -275,6 +276,41 @@ class ScreenshotTest {
         col.layout(0, 0, col.measuredWidth, col.measuredHeight)
         val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
         col.draw(android.graphics.Canvas(bmp)); bmp.captureRoboImage(out("island-07-info-pill"), opts)
+    }
+
+    /**
+     * 1.3.0: the volume pill in both orientations — vertical hugging the
+     * right edge (fill from the bottom), horizontal under where the island
+     * sits (fill from the left). Speaker inside the pill, small percent.
+     */
+    @Test fun volumePills() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
+        val frame = FrameLayout(themed).apply { setBackgroundColor(0xFF1B2A4A.toInt()) }
+        val density = themed.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density + 0.5f).toInt()
+        val horizontal = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true)
+            .apply { setLevel(10, 15, animate = false) }
+        frame.addView(horizontal, FrameLayout.LayoutParams(dp(340), dp(92),
+            android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(64) })
+        val vertical = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true)
+            .apply { setLevel(10, 15, animate = false) }
+        frame.addView(vertical, FrameLayout.LayoutParams(dp(92), dp(340),
+            android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END).apply { marginEnd = dp(2) })
+        // A quiet level too: fill below the speaker, icon/percent stay white.
+        val quiet = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true)
+            .apply { setLevel(1, 15, animate = false) }
+        frame.addView(quiet, FrameLayout.LayoutParams(dp(92), dp(340),
+            android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START).apply { marginStart = dp(24) })
+        org.junit.Assert.assertEquals(67, vertical.percent)
+        org.junit.Assert.assertEquals(67, horizontal.percent)
+        org.junit.Assert.assertEquals(7, quiet.percent)
+        frame.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.EXACTLY))
+        frame.layout(0, 0, 786, 1500)
+        val bmp = android.graphics.Bitmap.createBitmap(786, 1500, android.graphics.Bitmap.Config.ARGB_8888)
+        frame.draw(android.graphics.Canvas(bmp))
+        bmp.captureRoboImage(out("volume-01-pills"), opts)
     }
 
     private class FakeHost(override val palette: Palette) : ContentBinder.Host {

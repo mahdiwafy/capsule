@@ -133,18 +133,16 @@ class IslandOverlay(
         /** Long-press the circle: every running activity in a list. */
         const val STACK_ID = "__stack"
         const val SIDE_STACK_ID = "__side_stack"
-        /** Flick volume slider (1.2.0). */
-        const val VOLUME_ID = "__volume"
-        /** Untouched island volume slider shrinks back after this long. */
-        const val VOLUME_AUTO_SHRINK_MS = 4_000L
         fun isPanel(id: String?) = id == TOOLS_ID || id == INBOX_ID || id == STACK_ID ||
-            id == SIDE_STACK_ID || id == VOLUME_ID
+            id == SIDE_STACK_ID
     }
 
     private val ctx: Context = ContextThemeWrapper(base, R.style.Theme_Island_Overlay)
     private val wm = base.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val binder = ContentBinder(ctx, this)
+    /** Flick volume pill (1.3.0): its own window at the right edge / under the island. */
+    private val volumePill = VolumePillOverlay(ctx, prefs) { haptic(it) }
     private fun dp(v: Int) = ctx.dp(v)
     private fun dp(v: Float) = ctx.dp(v)
 
@@ -602,6 +600,7 @@ class IslandOverlay(
     }
 
     fun detach() {
+        volumePill.hideNow()
         handler.removeCallbacksAndMessages(null)
         collapseDeadlineUptime = 0L
         userExpandedNotificationId?.let { IslandRepository.release(it) }
@@ -621,6 +620,7 @@ class IslandOverlay(
     }
 
     fun onSettingsChanged() {
+        volumePill.hideNow() // style/orientation may have changed under it
         if (!attached) return
         geo = computeGeo()
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap
@@ -755,8 +755,6 @@ class IslandOverlay(
         if (IslandRepository.activities.value.values.any { it.kind == Kind.CALL && isVisible(it) }) {
             IslandDebug.hiddenReason = "-"; return false
         }
-        // The volume slider is an explicit flick: never environment-hidden.
-        if (expandedId == VOLUME_ID) { IslandDebug.hiddenReason = "-"; return false }
         val landscape = geo.landscape
         if (landscape && prefs.hideLandscape) { IslandDebug.hiddenReason = "landscape"; return true }
         if (statusBarHidden && prefs.hideFullscreen && expandedId == null) {
@@ -1231,7 +1229,7 @@ class IslandOverlay(
         queueNext = if (qi >= 0 && queue.size > 1) queue[(qi + 1) % queue.size] else null
         queuePrev = if (qi >= 0 && queue.size > 2) queue[(qi - 1 + queue.size) % queue.size] else null
         val sig = listOf(target, geo.landscape, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
-            if (target == Mode.EXPANDED && isPanel(expandedId) && expandedId != VOLUME_ID)
+            if (target == Mode.EXPANDED && isPanel(expandedId))
                 System.nanoTime() else 0).joinToString("|")
         if (sig == lastSig && target != Mode.HIDDEN) return
         lastSig = sig
@@ -1428,8 +1426,6 @@ class IslandOverlay(
                     if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
                     val info = panelInfo.ifEmpty { panelInfoPlaceholders() }
                     binder.expanded { buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) }, g.landscape, input) }
-                } else if (expandedId == VOLUME_ID) {
-                    binder.expanded { buildVolumePanel(topPad) }
                 } else if (expandedId == INBOX_ID) {
                     binder.expanded { buildInbox(topPad, inboxCache, inboxUnread, isLocked()) }
                 } else if (expandedId == STACK_ID) {
@@ -1694,95 +1690,19 @@ class IslandOverlay(
     }
 
     /**
-     * Flick volume (1.2.0, island-slider style): morph open with a media
-     * (or call, during a call) volume slider; auto-shrinks after a few
-     * untouched seconds. False = island cannot take it (ringing call owns
-     * it, input open) and the caller falls back to the system panel.
+     * Flick volume (1.3.0): spring the volume pill in — vertical at the
+     * right edge by default, horizontal under the island, per Settings
+     * -> Behaviour -> Shake -> Volume slider style. False = the pill
+     * cannot take it (island off, ringing call owns the island, input
+     * open, system style) and the caller falls back to the system panel.
      */
     fun showVolume(): Boolean {
-        if (!attached || input != null) return false
+        if (!attached || input != null || !prefs.islandOn) return false
         if (stickyPeekId != null) return false
+        val style = prefs.volumeSliderStyle
+        if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM) return false
         haptic(Haptics.Moment.EXPAND_SNAP)
-        expand(VOLUME_ID)
-        scheduleCollapse(VOLUME_AUTO_SHRINK_MS)
-        return expandedId == VOLUME_ID
-    }
-
-    private fun buildVolumePanel(topPad: Int): View {
-        val am = ctx.getSystemService(android.media.AudioManager::class.java)
-        val stream = com.mahdiwafy.capsule.core.VolumeLogic.chooseStream(am?.mode ?: 0)
-        val max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
-        var level = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
-            am?.getStreamVolume(stream) ?: 0, max)
-        val call = com.mahdiwafy.capsule.core.VolumeLogic.isCallStream(stream)
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), topPad + dp(6), dp(20), dp(18))
-            contentDescription = if (call) "Call volume" else "Media volume"
-        }
-        val icon = android.widget.ImageView(ctx).apply {
-            setImageResource(R.drawable.ic_volume)
-            setColorFilter(palette.fg)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        row.addView(icon, LinearLayout.LayoutParams(dp(24), dp(24)))
-        val pct = android.widget.TextView(ctx).apply {
-            text = "${com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max)}%"
-            setTextColor(palette.fg); textSize = 15f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = Gravity.END; minWidth = dp(52)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        var dragging = false
-        val slider = com.google.android.material.slider.Slider(ctx).apply {
-            valueFrom = 0f; valueTo = max.toFloat(); stepSize = 1f
-            value = level.toFloat()
-            contentDescription = if (call) "Call volume" else "Media volume"
-            isTickVisible = false; trackStopIndicatorSize = 0
-            trackHeight = dp(6)
-            trackActiveTintList = android.content.res.ColorStateList.valueOf(Colors.BLUE)
-            trackInactiveTintList = android.content.res.ColorStateList.valueOf(Colors.SURFACE)
-            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            thumbRadius = dp(13)
-            haloTintList = android.content.res.ColorStateList.valueOf(0x330A84FF)
-            addOnChangeListener { _, v, fromUser ->
-                val newLevel = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
-                    v.roundToInt(), max)
-                if (newLevel != level) {
-                    level = newLevel
-                    pct.text = "${com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max)}%"
-                    if (fromUser) {
-                        // No FLAG_SHOW_UI: this island IS the volume UI.
-                        try { am?.setStreamVolume(stream, level, 0) } catch (_: Exception) {}
-                        haptic(Haptics.Moment.THRESHOLD) // one tick per step
-                        scheduleCollapse(VOLUME_AUTO_SHRINK_MS)
-                    }
-                }
-            }
-            addOnSliderTouchListener(object : com.google.android.material.slider.Slider.OnSliderTouchListener {
-                override fun onStartTrackingTouch(s: com.google.android.material.slider.Slider) {
-                    dragging = true; handler.removeCallbacks(collapseRunnable)
-                }
-                override fun onStopTrackingTouch(s: com.google.android.material.slider.Slider) {
-                    dragging = false; scheduleCollapse(VOLUME_AUTO_SHRINK_MS)
-                }
-            })
-        }
-        row.addView(slider, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            .apply { marginStart = dp(10); marginEnd = dp(6) })
-        row.addView(pct)
-        // Stay in sync if hardware buttons / another app change the volume.
-        addTicker {
-            if (!dragging && expandedId == VOLUME_ID) {
-                val now = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
-                    am?.getStreamVolume(stream) ?: level, max)
-                if (now != level) {
-                    level = now; slider.value = now.toFloat()
-                    pct.text = "${com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max)}%"
-                }
-            }
-        }
-        return row
+        return volumePill.show(style)
     }
 
     /** Full outer top margin for the expanded card: side margin of the card

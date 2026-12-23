@@ -279,9 +279,10 @@ class ShakeVolumeMonitor(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun showVolumePanel() {
-        // Island slider is the default style; fall back to the system panel
-        // when the island is off or a ringing call owns it.
-        if (prefs.shakeVolumeStyle == 0 && onIslandVolume?.invoke() == true) return
+        // A pill style is the default; fall back to the system panel when
+        // the island is off or a ringing call owns it.
+        if (prefs.volumeSliderStyle != VolumeLogic.Style.SYSTEM &&
+            onIslandVolume?.invoke() == true) return
         val am = ctx.getSystemService(AudioManager::class.java) ?: return
         try {
             // ADJUST_SAME: show the system panel without changing the volume.

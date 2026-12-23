@@ -4,11 +4,45 @@ import android.media.AudioManager
 import kotlin.math.roundToInt
 
 /**
- * Pure volume mapping for the island slider (1.2.0), unit-tested.
+ * Pure volume mapping for the flick volume slider, unit-tested.
  * The slider works in stream steps (0..max) so every haptic tick is one
  * real volume step; percent is display only.
  */
 object VolumeLogic {
+    /**
+     * Volume slider style (1.3.0), stored as its ordinal under
+     * [Prefs.VOLUME_SLIDER_STYLE]: the vertical pill at the right edge
+     * (default), the horizontal pill under the island, or Android's own
+     * volume panel.
+     */
+    enum class Style { VERTICAL_PILL, HORIZONTAL_PILL, SYSTEM }
+
+    /**
+     * Resolve the stored style. [stored] is the 1.3.0 value (null when
+     * absent — fresh install or a backup from before 1.3.0); [legacy] is
+     * the 1.2.0 two-way value (0 = island slider, 1 = system panel), so an
+     * old "System slider" choice survives the upgrade and an old island
+     * choice becomes the new default, the vertical pill.
+     */
+    fun style(stored: Int?, legacy: Int): Style = when {
+        stored != null -> Style.entries.getOrElse(stored) { Style.VERTICAL_PILL }
+        legacy == 1 -> Style.SYSTEM
+        else -> Style.VERTICAL_PILL
+    }
+
+    /**
+     * Finger position inside the drawn pill -> volume fraction. Vertical:
+     * top is full, bottom is silent. Horizontal: left is silent, right is
+     * full. Positions outside the pill (the generous touch margin) clamp,
+     * so sliding past an end still lands on 0 / 100 percent.
+     */
+    fun touchFraction(vertical: Boolean, x: Float, y: Float, width: Float, height: Float): Float =
+        if (vertical) {
+            if (height <= 0f) 0f else (1f - y / height).coerceIn(0f, 1f)
+        } else {
+            if (width <= 0f) 0f else (x / width).coerceIn(0f, 1f)
+        }
+
     /** Which stream the flick controls: the call stream during a call, else media. */
     fun chooseStream(audioMode: Int): Int = when (audioMode) {
         AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION ->

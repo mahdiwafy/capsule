@@ -14,6 +14,7 @@ class BackupTest {
             "shake_volume" to true,
             "shake_sensitivity" to 1,
             "shake_volume_style" to 1,
+            "volume_slider_style" to 2, // 1.3.0: System slider
             "hairline_outline" to false,
             "tools" to "note,inbox,otp",
             "blocked_apps" to setOf("com.example.a", "com.example.b"),
@@ -39,6 +40,7 @@ class BackupTest {
         assertEquals(3, data.files["island"]?.get("haptic_intensity"))
         assertEquals(true, data.files["island"]?.get("shake_volume"))
         assertEquals(1, data.files["island"]?.get("shake_volume_style"))
+        assertEquals(2, data.files["island"]?.get("volume_slider_style"))
         assertEquals(false, data.files["island"]?.get("hairline_outline"))
         assertEquals(setOf("com.example.a", "com.example.b"), data.files["island"]?.get("blocked_apps"))
         assertEquals(false, data.files["plugins"]?.get("enabled_calendar"))
