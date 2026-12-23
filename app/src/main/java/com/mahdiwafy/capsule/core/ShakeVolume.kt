@@ -56,11 +56,8 @@ class ShakeDetector(sensitivity: Int = 2) {
         val peak: Float, val reverse: Float, val jerk: Float,
         val rollPeak: Float, val rollJerk: Float, val rollAngle: Float,
     )
-    private val preset: Preset get() = when (sensitivity) {
-        1 -> Preset(10.5f, 6f, 105f, rollPeak = 6.5f, rollJerk = 60f, rollAngle = 36f)
-        3 -> Preset(4.8f, 2.6f, 50f, rollPeak = 3.6f, rollJerk = 28f, rollAngle = 22f)
-        else -> Preset(7f, 4f, 70f, rollPeak = 4.8f, rollJerk = 40f, rollAngle = 28f)
-    }
+    // Cached: feed() runs at 50 Hz, so no Preset allocation per sample.
+    private val preset: Preset get() = PRESETS[sensitivity]
 
     // Gravity estimate (low-pass); null until the first sample.
     private var gx = 0f; private var gy = 0f; private var gz = 0f
@@ -76,14 +73,15 @@ class ShakeDetector(sensitivity: Int = 2) {
     private var peakX = 0f; private var peakY = 0f; private var peakZ = 0f
     private var peakMag = 0f
     private var maxJerk = 0f
-    /** Consecutive samples held tilted past the roll angle at ~1 g. */
-    private var rollHold = 0
+    /** When the tilted-at-~1 g hold started (ms); -1 = not holding. */
+    private var rollHoldSince = -1L
+    private var rollHoldSamples = 0
     private var prevRollAngle = 0f
 
     private var lastTriggerAt = Long.MIN_VALUE / 2
 
     fun reset() {
-        candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
+        candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHoldSince = -1L; rollHoldSamples = 0
         haveGravity = false; havePrev = false; baseline = 0f; lastAt = -1L
     }
 
@@ -118,16 +116,16 @@ class ShakeDetector(sensitivity: Int = 2) {
             if (mag >= minOf(p.peak, p.rollPeak) * START_RATIO && baseline < QUIET_BASELINE &&
                 isSideways(lx, ly, lz, mag)) {
                 candStart = atMs; peakX = lx; peakY = ly; peakZ = lz; peakMag = mag; maxJerk = jerk
-                rollHold = 0
+                rollHoldSince = -1L; rollHoldSamples = 0
             } else {
-                baseline += BASELINE_ALPHA * (mag - baseline)
+                baseline += baselineAlpha(dtMs, mag) * (mag - baseline)
             }
             return false
         }
 
         if (atMs - candStart > WINDOW_MS) {
-            candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
-            baseline += BASELINE_ALPHA * (mag - baseline)
+            candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHoldSince = -1L; rollHoldSamples = 0
+            baseline += baselineAlpha(dtMs, mag) * (mag - baseline)
             return false
         }
         if (jerk > maxJerk) maxJerk = jerk
@@ -149,26 +147,44 @@ class ShakeDetector(sensitivity: Int = 2) {
             angleDeg >= p.rollAngle && rawMag in (GRAVITY * 0.85f)..(GRAVITY * 1.15f)) {
             // Angle must be settling, not sweeping through (walking sway
             // passes the threshold at speed; a held tilt stays put).
-            rollHold = if (rollHold == 0 ||
-                kotlin.math.abs(angleDeg - prevRollAngle) <= ROLL_STABLE_DEG) rollHold + 1 else 1
+            // Time-based hold (~40 ms at 50 Hz = 2-3 samples): the old
+            // 3 samples at 25 Hz cost ~120 ms before the panel even
+            // started morphing; 40 ms still rejects a bump's swing.
+            if (rollHoldSince < 0L ||
+                kotlin.math.abs(angleDeg - prevRollAngle) > ROLL_STABLE_DEG) {
+                rollHoldSince = atMs; rollHoldSamples = 1
+            } else rollHoldSamples++
             prevRollAngle = angleDeg
-            if (rollHold >= ROLL_HOLD_SAMPLES) {
+            if (rollHoldSamples >= 2 && atMs - rollHoldSince >= ROLL_HOLD_MS &&
+                rollHoldSince - candStart <= ROLL_MAX_CAND_AGE_MS) {
                 lastTriggerAt = atMs
-                candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
+                candStart = -1L; peakMag = 0f; maxJerk = 0f
+                rollHoldSince = -1L; rollHoldSamples = 0
                 return true
             }
         } else if (angleDeg < p.rollAngle * 0.7f) {
-            rollHold = 0
+            rollHoldSince = -1L; rollHoldSamples = 0
         }
 
         // Reversal: acceleration now points back along the peak direction.
         val projection = if (peakMag > 0f) (lx * peakX + ly * peakY + lz * peakZ) / peakMag else 0f
         if (peakMag >= p.peak && projection <= -p.reverse && maxJerk >= p.jerk) {
             lastTriggerAt = atMs
-            candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
+            candStart = -1L; peakMag = 0f; maxJerk = 0f
+            rollHoldSince = -1L; rollHoldSamples = 0
             return true
         }
         return false
+    }
+
+    /** Baseline EMA weight for this sample interval, so the walking gate
+     *  adapts at the same wall-clock rate at any sample rate. Asymmetric
+     *  (1.3.2): rises fast while moving, decays slowly — with the shorter
+     *  40 ms roll hold, a symmetric baseline let walking sway dip under
+     *  the quiet gate between steps and fake a held tilt. */
+    private fun baselineAlpha(dtMs: Long, mag: Float): Float {
+        val tau = if (mag > baseline) BASELINE_RISE_TAU_MS else BASELINE_FALL_TAU_MS
+        return dtMs / (dtMs + tau)
     }
 
     /** Peak direction mostly perpendicular to gravity (a sideways flick). */
@@ -186,14 +202,24 @@ class ShakeDetector(sensitivity: Int = 2) {
         private const val GRAVITY_TAU_MS = 300f
         private const val START_RATIO = 0.45f
         private const val QUIET_BASELINE = 2.2f
-        private const val BASELINE_ALPHA = 0.08f
+        private const val BASELINE_RISE_TAU_MS = 200f
+        private const val BASELINE_FALL_TAU_MS = 1_200f
+        /** Roll hold must begin soon after the candidate starts: a flick
+         *  reaches its angle in ~100 ms, walking sway takes ~300 ms. */
+        private const val ROLL_MAX_CAND_AGE_MS = 260L
         private const val MAX_GRAVITY_COS = 0.65f
         /** Peak must be mostly along the phone's lateral (x) axis for a roll. */
         private const val LATERAL_RATIO = 0.55f
         /** Roll only counts from a roughly upright hold (gravity along y). */
         private const val UPRIGHT_RATIO = 0.5f
-        /** Tilted-at-~1 g samples required (~120 ms at 25 Hz). */
-        private const val ROLL_HOLD_SAMPLES = 3
+        /** Tilted-at-~1 g hold required before firing (1.3.2: 40 ms). */
+        const val ROLL_HOLD_MS = 40L
+        private val PRESETS = arrayOf(
+            Preset(7f, 4f, 70f, rollPeak = 4.8f, rollJerk = 40f, rollAngle = 28f),
+            Preset(10.5f, 6f, 105f, rollPeak = 6.5f, rollJerk = 60f, rollAngle = 36f),
+            Preset(7f, 4f, 70f, rollPeak = 4.8f, rollJerk = 40f, rollAngle = 28f),
+            Preset(4.8f, 2.6f, 50f, rollPeak = 3.6f, rollJerk = 28f, rollAngle = 22f),
+        )
         private const val ROLL_STABLE_DEG = 7f
     }
 }
@@ -205,8 +231,9 @@ class ShakeDetector(sensitivity: Int = 2) {
  *
  * Battery: the accelerometer is registered only while the screen is on AND
  * the phone is unlocked (a shake in a pocket, screen off or locked, does
- * nothing and costs nothing), at 25 Hz — the lowest rate that still catches
- * a flick responsively. No wakelock anywhere.
+ * nothing and costs nothing), at 50 Hz (1.3.2, was 25 Hz): with the 40 ms
+ * roll hold, flick-to-panel latency drops from ~120-160 ms to ~40-60 ms.
+ * The extra samples only run screen-on/unlocked. No wakelock anywhere.
  */
 class ShakeVolumeMonitor(
     private val ctx: Context,
@@ -297,7 +324,7 @@ class ShakeVolumeMonitor(
     }
 
     companion object {
-        /** 25 Hz: below SENSOR_DELAY_GAME (50 Hz), above SENSOR_DELAY_UI (~15 Hz, misses peaks). */
-        const val SAMPLE_PERIOD_US = 40_000
+        /** 50 Hz = SENSOR_DELAY_GAME: a flick peak/hold is seen within ~20 ms. */
+        const val SAMPLE_PERIOD_US = 20_000
     }
 }

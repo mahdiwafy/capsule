@@ -311,9 +311,10 @@ class ScreenshotTest {
         val panel = binder.buildTools(dp(40), info, cells, landscape = false, input = null, volume = vertical)
             .apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, 64f) }
         col.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val horizontal = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true)
+        // 1.3.2: slim horizontal pill the island morphs into (~280x56dp).
+        val horizontal = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true, touchPadDp = 4)
             .apply { setLevel(10, 15, animate = false) }
-        col.addView(horizontal, LinearLayout.LayoutParams(dp(340), dp(92)).apply {
+        col.addView(horizontal, LinearLayout.LayoutParams(dp(280), dp(56)).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(20)
         })
         org.junit.Assert.assertEquals(67, vertical.percent)

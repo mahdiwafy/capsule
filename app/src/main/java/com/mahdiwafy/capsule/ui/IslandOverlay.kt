@@ -27,7 +27,10 @@ import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -98,6 +101,64 @@ internal class SoftShadowView(ctx: Context) : View(ctx) {
 }
 
 /**
+ * Morphing pill background (1.3.2 lag audit). The pill VIEW is laid out
+ * once per morph at the bounding box (target + overshoot slack); per
+ * frame only this drawable's rect/radius, the view's clipBounds/outline
+ * and a translation change — no layoutParams, requestLayout or
+ * updateViewLayout in the hot path, and no allocation (paints/path/
+ * radii are reused). Content hosts stay locked at final size and are
+ * revealed by the clip, exactly as the old resizing pill revealed them.
+ */
+internal class PillBackground : Drawable() {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rect = RectF()
+    private val insetRect = RectF()
+    private val path = Path()
+    private val radii = FloatArray(8)
+    private var radius = 0f
+    private var topSquare = false
+
+    fun setColor(c: Int) { if (fill.color != c) { fill.color = c; invalidateSelf() } }
+    fun setStroke(width: Int, c: Int) {
+        if (stroke.strokeWidth != width.toFloat() || stroke.color != c) {
+            stroke.strokeWidth = width.toFloat(); stroke.color = c; invalidateSelf()
+        }
+    }
+    /** Per-frame morph rect inside the laid-out box. Cheap: fields + invalidate. */
+    fun setMorph(r: Rect, rad: Float, squareTop: Boolean) {
+        rect.set(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat())
+        radius = rad; topSquare = squareTop
+        invalidateSelf()
+    }
+    override fun draw(canvas: Canvas) {
+        if (rect.width() <= 0f || rect.height() <= 0f) return
+        if (topSquare) {
+            radii[0] = 0f; radii[1] = 0f; radii[2] = 0f; radii[3] = 0f
+            radii[4] = radius; radii[5] = radius; radii[6] = radius; radii[7] = radius
+            path.reset(); path.addRoundRect(rect, radii, Path.Direction.CW)
+            canvas.drawPath(path, fill)
+            if (stroke.strokeWidth > 0f) canvas.drawPath(path, stroke)
+        } else {
+            canvas.drawRoundRect(rect, radius, radius, fill)
+            if (stroke.strokeWidth > 0f) {
+                val i = stroke.strokeWidth / 2f
+                insetRect.set(rect.left + i, rect.top + i, rect.right - i, rect.bottom - i)
+                canvas.drawRoundRect(insetRect, radius - i, radius - i, stroke)
+            }
+        }
+    }
+    override fun getOutline(outline: Outline) {
+        outline.setRoundRect(rect.left.toInt(), rect.top.toInt(),
+            rect.right.toInt(), rect.bottom.toInt(), radius)
+    }
+    override fun setAlpha(alpha: Int) { fill.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { fill.colorFilter = cf; invalidateSelf() }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/**
  * The island itself: a black pill drawn around the punch-hole camera that morphs between
  * IDLE (just the pill), COMPACT (icon left of the camera, info right of it) and EXPANDED
  * (a full card with controls). Lives in a TYPE_ACCESSIBILITY_OVERLAY window, so it draws
@@ -127,6 +188,8 @@ class IslandOverlay(
 
     companion object {
         const val TOOLS_ID = "__tools"
+        /** Horizontal volume pill: island morphs into a slim pill (1.3.2). */
+        const val VOLUME_ID = "__volume"
         const val DIGEST_ID = "sys:digest"
         const val REPLY_LABEL = "Suggest replies"
         const val INBOX_ID = "__inbox"
@@ -137,7 +200,10 @@ class IslandOverlay(
         const val PANEL_SHAKE_MS = 6_000L
         /** Long-press panel shrink timer after touching the volume pill. */
         const val PANEL_IDLE_MS = 10_000L
-        fun isPanel(id: String?) = id == TOOLS_ID || id == INBOX_ID || id == STACK_ID ||
+        /** Horizontal pill shrinks back after this long untouched. */
+        const val VOLUME_PILL_MS = 4_000L
+        private val BUBBLE_HIDDEN = floatArrayOf(0.55f, 0f)
+        fun isPanel(id: String?) = id == TOOLS_ID || id == VOLUME_ID || id == INBOX_ID || id == STACK_ID ||
             id == SIDE_STACK_ID
     }
 
@@ -145,9 +211,9 @@ class IslandOverlay(
     private val wm = base.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val binder = ContentBinder(ctx, this)
-    /** Horizontal flick volume pill: its own window under the island. The
-     *  vertical pill lives inside the tools panel (1.3.1, see buildPanelVolume). */
-    private val volumePill = VolumePillOverlay(ctx, prefs) { haptic(it) }
+    // Horizontal flick volume (1.3.2): no separate overlay window — the
+    // island itself morphs into a slim horizontal pill (VOLUME_ID).
+    // The vertical pill lives inside the tools panel (buildPanelVolume).
     private fun dp(v: Int) = ctx.dp(v)
     private fun dp(v: Float) = ctx.dp(v)
 
@@ -158,7 +224,7 @@ class IslandOverlay(
         clipChildren = false; clipToPadding = false
     }
     private val leftSpacer = View(ctx)
-    private val pillBg = GradientDrawable().apply { setColor(Color.BLACK) }
+    private val pillBg = PillBackground()
     private val pill = FrameLayout(ctx).apply {
         background = pillBg
         clipToOutline = true
@@ -197,7 +263,7 @@ class IslandOverlay(
 
     // ---- landscape ongoing pill: a small vertical pill hugging the side camera,
     // separate from the top-edge poni that is only for app notifications.
-    private val sideBg = GradientDrawable().apply { setColor(Color.BLACK) }
+    private val sideBg = PillBackground()
     private val sidePill = FrameLayout(ctx).apply {
         background = sideBg; clipToOutline = true; contentDescription = "Capsule"
     }
@@ -325,8 +391,10 @@ class IslandOverlay(
     private var attached = false
     private var touchAttached = false
     /** What each window was last given, so an update that changes nothing doesn't make Android lay it out again. */
-    private var drawApplied = ""
-    private var touchApplied = ""
+    // Last applied window geometry (x,y,w,h,flags,softInput): compared as
+    // ints, so deduping a window update allocates no string per frame.
+    private val drawApplied = IntArray(6) { Int.MIN_VALUE }
+    private val touchApplied = IntArray(6) { Int.MIN_VALUE }
     private val rootLoc = IntArray(2)
     private lateinit var geo: Geo
     private var mode = Mode.HIDDEN
@@ -336,6 +404,23 @@ class IslandOverlay(
     private var curW = 0
     private var curH = 0
     private var curR = 0f
+    // 1.3.2 morph box: pill/pillWrap are laid out ONCE per morph at this
+    // bounding box (target + slack); per frame only clip/translation move.
+    private var pillBoxW = 0
+    private var pillBoxH = 0
+    private var pillBoxTop = 0
+    private val morphRect = Rect()
+    private var appliedPillW = -1
+    private var appliedPillH = -1
+    private var appliedPillR = -1f
+    private var sideBoxW = 0
+    private var sideBoxH = 0
+    private val sideMorphRect = Rect()
+    // Bubble recentre compensation (width reserved once, see applyBubble).
+    private var bubbleProgR = 1f
+    private var bubbleProgL = 1f
+    private var bubbleActiveR = false
+    private var bubbleActiveL = false
     private var bubbleW = 0
     private var animator: ValueAnimator? = null // reduced-motion path only
     /** Apple-style spring driving width/height/radius together; retargeting keeps velocity. */
@@ -343,11 +428,8 @@ class IslandOverlay(
         curW = v[0].roundToInt().coerceAtLeast(1)
         curH = v[1].roundToInt().coerceAtLeast(1)
         curR = v[2].coerceAtLeast(0f)
-        // Window BEFORE the pill grows: applyPill-first let one frame draw at
-        // the new spring size inside the old window (top clipped on opening).
-        // setWindow's morphing guard keeps it at target+overshoot slack, and
-        // applyWindow dedupes, so this is free when nothing changed.
-        if (attached && mode != Mode.HIDDEN) setWindow(curW, curH)
+        // 1.3.2: window + layout were set ONCE in animateTo (target +
+        // slack); per frame only clip/outline/translation change here.
         applyPill(curW, curH, curR)
         applyContentProgress()
     }
@@ -404,6 +486,14 @@ class IslandOverlay(
     @Volatile private var panelInfo: List<ContentBinder.InfoCard> = emptyList()
     @Volatile private var panelInfoAt = 0L
     @Volatile private var panelInfoLoading = false
+    // 1.3.2 panel cache: the tools view is built once (prewarmed after
+    // attach / info load) and reused, so opening the panel starts the
+    // morph on the first frame instead of removeAllViews+rebuild sync.
+    private var cachedToolsView: View? = null
+    private var cachedToolsKey = ""
+    private var cachedToolsHeight = 0
+    private var panelVolume: VolumeController? = null
+    private var horizontalVolume: VolumeController? = null
     @Volatile private var inboxCache: List<InboxEntry> = emptyList()
     @Volatile private var inboxUnread = 0
     private val suppressedPeekIds = mutableSetOf<String>()
@@ -420,7 +510,6 @@ class IslandOverlay(
     private var sideBubbleBelow = true
     private var sideBubbleAttached = false
     private var sideBubbleTouchAttached = false
-    private var sideBubbleApplied = ""
     // Queue circles: scale + host width on one spring, so the pill recentres
     // gradually instead of jumping when a circle appears/disappears.
     private val bubbleSpring = SpringMotion(2, settlePos = 0.004f, settleVel = 0.05f) { v -> applyBubble(bubble, v) }
@@ -448,13 +537,13 @@ class IslandOverlay(
     private val sideSpring = SpringMotion(2) { v ->
         sideCurW = v[0].roundToInt().coerceAtLeast(1)
         sideCurH = v[1].roundToInt().coerceAtLeast(1)
-        sideBg.cornerRadius = sideCurW / 2f
-        setSideWindow(sideCurW, sideCurH)
+        applySidePill(sideCurW, sideCurH)
         applySideProgress()
     }
     private var sideSig = ""
-    private var sideApplied = ""
-    private var sideTouchApplied = ""
+    private val sideApplied = IntArray(4) { Int.MIN_VALUE }
+    private val sideTouchApplied = IntArray(5) { Int.MIN_VALUE }
+    private val sideBubbleApplied = IntArray(3) { Int.MIN_VALUE }
     private fun isNotification(a: IslandActivity) =
         a.kind == Kind.MESSAGE || a.kind == Kind.GENERIC || a.kind == Kind.SYSTEM
     /** All visible activities, how many are behind the badge, and what was running last refresh. */
@@ -602,10 +691,10 @@ class IslandOverlay(
         try { wm.addView(sideBubbleTouchView, sideBubbleTouchParams); sideBubbleTouchAttached = true } catch (_: Exception) {}
         setWindow(curW, curH)
         refresh()
+        handler.post { prewarmToolsPanel() }
     }
 
     fun detach() {
-        volumePill.hideNow()
         handler.removeCallbacksAndMessages(null)
         collapseDeadlineUptime = 0L
         userExpandedNotificationId?.let { IslandRepository.release(it) }
@@ -621,11 +710,12 @@ class IslandOverlay(
         if (touchAttached) try { wm.removeView(touchView) } catch (_: Exception) {}
         if (attached) try { wm.removeView(root) } catch (_: Exception) {}
         attached = false; touchAttached = false
-        drawApplied = ""; touchApplied = ""
+        drawApplied.fill(Int.MIN_VALUE); touchApplied.fill(Int.MIN_VALUE)
     }
 
     fun onSettingsChanged() {
-        volumePill.hideNow() // style/orientation may have changed under it
+        cachedToolsView = null; cachedToolsKey = "" // style/tools may have changed
+        panelVolume = null; horizontalVolume = null
         if (!attached) return
         geo = computeGeo()
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap
@@ -634,6 +724,7 @@ class IslandOverlay(
         sideGap.requestLayout()
         lastKey = ""; lastSig = ""; sideSig = ""
         refresh()
+        handler.post { prewarmToolsPanel() }
     }
 
     fun setForeground(pkg: String?) {
@@ -911,13 +1002,27 @@ class IslandOverlay(
         renderSide()
     }
 
+    private fun bubbleShownValues(): FloatArray {
+        bubbleShown[1] = bubbleW.toFloat(); return bubbleShown
+    }
+    private val bubbleShown = floatArrayOf(1f, 0f)
+
     private fun applyBubble(host: FrameLayout, v: FloatArray) {
         host.scaleX = v[0]; host.scaleY = v[0]
         host.alpha = ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f)
         (if (host === bubble) bubbleShadow else leftBubbleShadow).setStrength(host.alpha)
-        val lp = host.layoutParams as? LinearLayout.LayoutParams ?: return
-        val w = v[1].roundToInt().coerceAtLeast(0)
-        if (lp.width != w) { lp.width = w; host.layoutParams = lp }
+        // 1.3.2: host width is reserved ONCE in setBubbles (no per-frame
+        // layoutParams/requestLayout while the circle springs). The pill
+        // recentring the old width animation produced is reproduced with
+        // a translation: reserving the right host shifts the group-centred
+        // pill left by bubbleW/2, so compensate +(1-progress)*bubbleW/2
+        // (mirror for the left host) and let it ease to the final offset.
+        val prog = if (bubbleW > 0) (v[1] / bubbleW).coerceIn(0f, 1f) else 1f
+        if (host === bubble) { bubbleProgR = prog; bubbleActiveR = host.isVisible }
+        else { bubbleProgL = prog; bubbleActiveL = host.isVisible }
+        val compR = if (bubbleActiveR) 1f - bubbleProgR else 0f
+        val compL = if (bubbleActiveL) 1f - bubbleProgL else 0f
+        pillWrap.translationX = bubbleW / 2f * (compR - compL)
     }
 
     /** The small vertical pill at the landscape side camera, for the ongoing activity. */
@@ -983,7 +1088,6 @@ class IslandOverlay(
         // A real Capsule pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
-        sideBg.cornerRadius = w / 2f
         // Poni21: the landscape camera pill felt far too short, so stretch
         // its length notably (88/118/100 -> 140/180/160dp). Width, full
         // rounding around the camera and the queue circle are unchanged;
@@ -1013,6 +1117,7 @@ class IslandOverlay(
             sideAnimator?.cancel()
             val from = if (sideCurH > 0) sideCurH else geo.camD + dp(8)
             if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); if (!sideRetracting) finishSideFade(); onEnd?.invoke(); return }
+            setSideWindow(w + dp(24), max(from, h) + dp(24))
             sideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = (300 / prefs.animSpeed).roundToInt().toLong()
                 interpolator = android.view.animation.DecelerateInterpolator()
@@ -1020,7 +1125,7 @@ class IslandOverlay(
                     val t = it.animatedValue as Float
                     sideCurH = (from + (h - from) * t).roundToInt().coerceAtLeast(1)
                     sideCurW = w
-                    setSideWindow(w, sideCurH)
+                    applySidePill(w, sideCurH)
                     applySideProgress()
                 }
                 doOnEnd { sideCurH = h; setSideWindow(w, h); onEnd?.invoke() }
@@ -1042,7 +1147,7 @@ class IslandOverlay(
                 else if (sideContentSpring.values[0] > 350f) sideContentSpring.snap(350f)
                 sideMorphOverride = sideContentSpring.values[0] / 1000f
                 applySideProgress()
-                sideContentSpring.animateTo(floatArrayOf(1000f), response = 0.42f, dampingRatio = 0.82f,
+                sideContentSpring.animateTo(1000f, response = 0.42f, dampingRatio = 0.82f,
                     speed = prefs.animSpeed) { finishSideFade(); onEnd?.invoke() }
             } else {
                 sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f; onEnd?.invoke()
@@ -1051,46 +1156,62 @@ class IslandOverlay(
         }
         val expanding = h >= sideCurH
         sideContentSpring.cancel(); sideMorphOverride = null
+        setSideWindow(max(sideCurW, w) + dp(24), max(sideCurH, h) + dp(36))
         sideSpring.animateTo(
-            floatArrayOf(w.toFloat(), h.toFloat()),
+            w.toFloat(), h.toFloat(),
             response = if (expanding) 0.40f else 0.36f,
             dampingRatio = if (expanding) 0.82f else 0.88f,
             speed = prefs.animSpeed,
-        ) { if (!sideRetracting) finishSideFade(); onEnd?.invoke() }
+        ) {
+            setSideWindow(w, h)
+            if (!sideRetracting) finishSideFade(); onEnd?.invoke()
+        }
     }
 
+    /** Per-frame side-pill morph step: clip + background rect only. */
+    private fun applySidePill(w: Int, h: Int) {
+        if (sideBoxW <= 0) { sideBoxW = w; sideBoxH = h }
+        val left = (sideBoxW - w) / 2
+        val top = (sideBoxH - h) / 2
+        sideMorphRect.set(left, top, left + w, top + h)
+        sidePill.clipBounds = sideMorphRect
+        sideBg.setMorph(sideMorphRect, w / 2f, squareTop = false)
+        sidePill.invalidateOutline()
+        sidePill.invalidate()
+    }
+
+    /** Lay out + size the side windows ONCE per morph (box = target +
+     *  slack, centred on the camera); frames only clip via applySidePill.
+     *  At settle animateSide calls this again with the exact target. */
     private fun setSideWindow(w: Int, h: Int) {
         if (!sideAttached) return
-        // Centre on the camera hole like portrait, but keep a small gap from the
-        // side edge so the pill floats instead of merging into it.
+        sideBoxW = w; sideBoxH = h
         val x = if (geo.camSideLeft) max(dp(6), geo.camCenterX - w / 2)
             else minOf(geo.screenW - w - dp(6), geo.camCenterX - w / 2).coerceAtLeast(0)
         val y = (geo.camCenterY - h / 2).coerceIn(0, max(0, geo.screenH - h))
-        // Drawing window padded on every side so the soft shadow is not
-        // clipped (poni28's window was exactly pill-sized: no shadow at all).
         val pad = sideShadow.pad
         sideParams.width = w + pad * 2; sideParams.height = h + pad * 2
         sideParams.x = x - pad; sideParams.y = y - pad
         (sidePill.layoutParams as FrameLayout.LayoutParams).apply { width = w; height = h }
         (sideShadow.layoutParams as FrameLayout.LayoutParams).apply { width = w + pad * 2; height = h + pad * 2 }
-        sideShadow.shape(w, h, w / 2f)
-        val sideT = ((h - (geo.camD + dp(8))).toFloat() / dp(60)).coerceIn(0f, 1f)
-        sideShadow.setStrength(sideT * sideT * (3f - 2f * sideT))
         sideWrap.requestLayout()
-        val k = "$x,$y,$w,$h"
-        if (k != sideApplied) {
-            sideApplied = k
+        if (sideApplied[0] != x || sideApplied[1] != y || sideApplied[2] != w || sideApplied[3] != h) {
+            sideApplied[0] = x; sideApplied[1] = y; sideApplied[2] = w; sideApplied[3] = h
             try { wm.updateViewLayout(sideWrap, sideParams) } catch (_: Exception) {}
         }
-        positionSideBubble(x, y, w, h)
+        applySidePill(sideCurW.coerceAtLeast(1), sideCurH.coerceAtLeast(1))
+        positionSideBubble()
         if (sideTouchAttached) {
             sideTouchParams.width = w; sideTouchParams.height = h
             sideTouchParams.x = x; sideTouchParams.y = y
             sideTouchParams.flags = if (w > 1) sideTouchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
                 else sideTouchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            val tk = "$k,${sideTouchParams.flags}"
-            if (tk != sideTouchApplied) {
-                sideTouchApplied = tk
+            if (sideTouchApplied[0] != x || sideTouchApplied[1] != y ||
+                sideTouchApplied[2] != w || sideTouchApplied[3] != h ||
+                sideTouchApplied[4] != sideTouchParams.flags) {
+                sideTouchApplied[0] = x; sideTouchApplied[1] = y
+                sideTouchApplied[2] = w; sideTouchApplied[3] = h
+                sideTouchApplied[4] = sideTouchParams.flags
                 try { wm.updateViewLayout(sideTouchView, sideTouchParams) } catch (_: Exception) {}
             }
         }
@@ -1107,10 +1228,10 @@ class IslandOverlay(
                 if (sideBubbleTouchAttached) { sideBubbleTouchParams.width = 1; sideBubbleTouchParams.height = 1
                     sideBubbleTouchParams.flags = sideBubbleTouchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     try { wm.updateViewLayout(sideBubbleTouchView, sideBubbleTouchParams) } catch (_: Exception) {} }
-                sideBubbleApplied = ""
+                sideBubbleApplied.fill(Int.MIN_VALUE)
             }
             if (!reducedMotion() && sideBubbleAttached && sideBubble.visibility == View.VISIBLE) {
-                sideBubbleSpring.animateTo(floatArrayOf(0.55f), response = 0.36f, dampingRatio = 0.88f,
+                sideBubbleSpring.animateTo(0.55f, response = 0.36f, dampingRatio = 0.88f,
                     speed = prefs.animSpeed) { if (sideBubble.tag == null) hideNow() }
             } else hideNow()
             return
@@ -1133,22 +1254,22 @@ class IslandOverlay(
         sideBubble.visibility = View.VISIBLE
         if (!reducedMotion() && sideChanged) {
             if (!wasVisible) sideBubbleSpring.snap(0.55f)
-            sideBubbleSpring.animateTo(floatArrayOf(1f), response = 0.42f, dampingRatio = 0.72f, speed = prefs.animSpeed)
+            sideBubbleSpring.animateTo(1f, response = 0.42f, dampingRatio = 0.72f, speed = prefs.animSpeed)
         } else if (reducedMotion()) { sideBubble.scaleX = 1f; sideBubble.scaleY = 1f; sideBubble.alpha = 1f }
-        if (sideCurW > 0) positionSideBubble(sideParams.x, sideParams.y, sideCurW, sideCurH)
+        if (sideCurW > 0) positionSideBubble()
     }
 
-    private fun positionSideBubble(x: Int, y: Int, w: Int, h: Int) {
+    private fun positionSideBubble() {
         if (!sideBubbleAttached || sideQueueNext == null) return
         val size = minOf(geo.compactH, dp(38))
-        // Beyond the pill end that has room: below unless the camera is low on the edge.
         sideBubbleBelow = geo.camCenterY < geo.screenH / 2
-        val bx = (x + w / 2 - size / 2).coerceIn(0, max(0, geo.screenW - size))
-        val by = if (sideBubbleBelow) y + h + dp(8) else y - size - dp(8)
+        val bx = (geo.camCenterX - size / 2).coerceIn(0, max(0, geo.screenW - size))
+        val morphBottom = geo.camCenterY + sideCurH / 2
+        val morphTop = geo.camCenterY - sideCurH / 2
+        val by = if (sideBubbleBelow) morphBottom + dp(8) else morphTop - size - dp(8)
         val cy = by.coerceIn(0, max(0, geo.screenH - size))
-        val k = "$bx,$cy,$size"
-        if (k == sideBubbleApplied) return
-        sideBubbleApplied = k
+        if (sideBubbleApplied[0] == bx && sideBubbleApplied[1] == cy && sideBubbleApplied[2] == size) return
+        sideBubbleApplied[0] = bx; sideBubbleApplied[1] = cy; sideBubbleApplied[2] = size
         val bpad = sideBubbleShadow.pad
         sideBubbleParams.width = size + bpad * 2; sideBubbleParams.height = size + bpad * 2
         sideBubbleParams.x = bx - bpad; sideBubbleParams.y = cy - bpad
@@ -1234,8 +1355,8 @@ class IslandOverlay(
         queueNext = if (qi >= 0 && queue.size > 1) queue[(qi + 1) % queue.size] else null
         queuePrev = if (qi >= 0 && queue.size > 2) queue[(qi - 1 + queue.size) % queue.size] else null
         val sig = listOf(target, geo.landscape, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
-            if (target == Mode.EXPANDED && isPanel(expandedId))
-                System.nanoTime() else 0).joinToString("|")
+            if (target == Mode.EXPANDED && expandedId == TOOLS_ID)
+                panelInfoAt else 0).joinToString("|")
         if (sig == lastSig && target != Mode.HIDDEN) return
         lastSig = sig
         val key = "$target:${a?.id}:$expandedId:$inputFor"
@@ -1420,45 +1541,71 @@ class IslandOverlay(
             Mode.EXPANDED -> {
                 compactRow.isVisible = morphOutHost === compactRow || (!swap && morphOut === compactRow)
                 privacyDot.isVisible = privacy
-                // Landscape poni keeps its queue circles while expanded; portrait
-                // expanded is nearly full-width, so no room for circles there.
                 setBubbles(if (g.landscape) queueNext else null, if (g.landscape) queuePrev else null)
                 expandedHost.isVisible = true
-                expandedHost.removeAllViews()
                 val topPad = if (g.landscape) dp(16) else g.compactH + dp(6)
-                val content = if (expandedId == TOOLS_ID) {
-                    // One page (poni34): weather + agenda cards, then the tool grid.
+                if (expandedId == VOLUME_ID) {
+                    // Horizontal pill (1.3.2): the island morphs into a slim
+                    // ~280x56dp pill containing the slider — no separate
+                    // overlay window floating under it.
+                    val controller = horizontalVolumeController()
+                    controller.refreshFromSystem()
+                    addTicker { controller.syncFromSystem() }
+                    val ew = minOf(dp(280), g.screenW - dp(24))
+                    val eh = dp(56)
+                    if (expandedHost.getChildAt(0) !== controller.pill) {
+                        expandedHost.removeAllViews()
+                        expandedHost.addView(controller.pill,
+                            FrameLayout.LayoutParams(ew, eh, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                    }
+                    applyLook(a)
+                    lockHost(expandedHost, ew, eh)
+                    if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
+                    animateTo(ew, eh, eh / 2f)
+                    if (swap) fadeIn(expandedHost, morphOutHost)
+                } else if (expandedId == TOOLS_ID && input == null) {
+                    // Cached panel view: morph starts this frame, no rebuild.
                     if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
-                    val info = panelInfo.ifEmpty { panelInfoPlaceholders() }
-                    binder.expanded { buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) }, g.landscape, input,
-                        if (input == null) buildPanelVolume() else null) }
-                } else if (expandedId == INBOX_ID) {
-                    binder.expanded { buildInbox(topPad, inboxCache, inboxUnread, isLocked()) }
-                } else if (expandedId == STACK_ID) {
-                    binder.expanded { buildStack(topPad, stack.all.take(com.mahdiwafy.capsule.core.IslandStack.LIST_MAX), stack.primary?.id, stack.count) }
-                } else if (expandedId == SIDE_STACK_ID) {
-                    binder.expanded { buildStack(topPad, sideStack.all.take(com.mahdiwafy.capsule.core.IslandStack.LIST_MAX), sideStack.primary?.id, sideStack.count) }
+                    val content = cachedTools(topPad)
+                    panelVolume?.let { c -> c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
+                    if (expandedHost.getChildAt(0) !== content) {
+                        expandedHost.removeAllViews()
+                        expandedHost.addView(content)
+                    }
+                    applyLook(a)
+                    val eh = max(cachedToolsHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt())
+                    lockHost(expandedHost, g.expandedW, eh)
+                    if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
+                    animateTo(g.expandedW, eh, dp(8) + dp(26) * prefs.roundness)
+                    if (swap) fadeIn(expandedHost, morphOutHost)
                 } else {
-                    binder.expanded { buildExpanded(a!!, topPad, if (inputFor == a.id) input else null) }
+                    expandedHost.removeAllViews()
+                    val content = if (expandedId == TOOLS_ID) {
+                        if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
+                        val info = panelInfo.ifEmpty { panelInfoPlaceholders() }
+                        binder.expanded { buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) }, g.landscape, input, null) }
+                    } else if (expandedId == INBOX_ID) {
+                        binder.expanded { buildInbox(topPad, inboxCache, inboxUnread, isLocked()) }
+                    } else if (expandedId == STACK_ID) {
+                        binder.expanded { buildStack(topPad, stack.all.take(com.mahdiwafy.capsule.core.IslandStack.LIST_MAX), stack.primary?.id, stack.count) }
+                    } else if (expandedId == SIDE_STACK_ID) {
+                        binder.expanded { buildStack(topPad, sideStack.all.take(com.mahdiwafy.capsule.core.IslandStack.LIST_MAX), sideStack.primary?.id, sideStack.count) }
+                    } else {
+                        binder.expanded { buildExpanded(a!!, topPad, if (inputFor == a.id) input else null) }
+                    }
+                    expandedHost.addView(content)
+                    val heightCap = if (g.landscape) (g.screenH * 0.8f).roundToInt() else g.screenH / 2
+                    content.measure(
+                        View.MeasureSpec.makeMeasureSpec(g.expandedW, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(heightCap, View.MeasureSpec.AT_MOST),
+                    )
+                    applyLook(a)
+                    val eh = max(content.measuredHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt())
+                    lockHost(expandedHost, g.expandedW, eh)
+                    if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
+                    animateTo(g.expandedW, eh, dp(8) + dp(26) * prefs.roundness)
+                    if (swap) fadeIn(expandedHost, morphOutHost)
                 }
-                expandedHost.addView(content)
-                // The tools panel (info + vertical slider + tool grid) is
-                // taller than a notification card; give it room to show whole.
-                val heightCap = when {
-                    g.landscape -> (g.screenH * 0.8f).roundToInt()
-                    expandedId == TOOLS_ID -> (g.screenH * 0.78f).roundToInt()
-                    else -> g.screenH / 2
-                }
-                content.measure(
-                    View.MeasureSpec.makeMeasureSpec(g.expandedW, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(heightCap, View.MeasureSpec.AT_MOST),
-                )
-                applyLook(a)
-                val eh = max(content.measuredHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt())
-                lockHost(expandedHost, g.expandedW, eh)
-                if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
-                animateTo(g.expandedW, eh, dp(8) + dp(26) * prefs.roundness)
-                if (swap) fadeIn(expandedHost, morphOutHost)
             }
             Mode.HIDDEN -> Unit
         }
@@ -1475,6 +1622,11 @@ class IslandOverlay(
         // recentres on the spring instead of jumping when the queue empties.
         if (next != null || prev != null) bubbleW = size + dp(6)
         else if (!bubble.isVisible && !leftBubble.isVisible) bubbleW = 0
+        // Reserve both host widths once (see applyBubble compensation).
+        for (host in listOf(bubble, leftBubble)) {
+            val lp = host.layoutParams as? LinearLayout.LayoutParams ?: continue
+            if (lp.width != bubbleW) { lp.width = bubbleW; host.layoutParams = lp }
+        }
         // Hosts are size+6dp wide; the 6dp is the gap beside the pill on
         // both sides, so circles sit mirror-symmetric around the pill.
         bindBubble(bubble, bubbleCircle, next, size, Gravity.END, bubbleSpring)
@@ -1492,10 +1644,10 @@ class IslandOverlay(
         }
         if (a == null) {
             host.tag = null
-            if (!host.isVisible) { applyBubble(host, floatArrayOf(0.55f, 0f)); return }
+            if (!host.isVisible) { applyBubble(host, BUBBLE_HIDDEN); return }
             if (reducedMotion()) {
                 spring.cancel(zeroVelocity = true); host.isVisible = false
-                applyBubble(host, floatArrayOf(0.55f, 0f)); bubbleOutDone(); return
+                applyBubble(host, BUBBLE_HIDDEN); bubbleOutDone(); return
             }
             // Shrink/fade out on the same spring; width follows, pill recentres.
             spring.animateTo(floatArrayOf(0.55f, 0f), response = 0.36f, dampingRatio = 0.88f,
@@ -1529,9 +1681,9 @@ class IslandOverlay(
         host.requestLayout()
         if (reducedMotion()) {
             spring.cancel(zeroVelocity = true)
-            spring.snap(1f, bubbleW.toFloat()); applyBubble(host, floatArrayOf(1f, bubbleW.toFloat()))
+            spring.snap(1f, bubbleW.toFloat()); applyBubble(host, bubbleShownValues())
         } else if (!wasVisible) {
-            spring.snap(0.55f, 0f); applyBubble(host, floatArrayOf(0.55f, 0f))
+            spring.snap(0.55f, 0f); applyBubble(host, BUBBLE_HIDDEN)
             spring.animateTo(floatArrayOf(1f, bubbleW.toFloat()), response = 0.42f, dampingRatio = 0.72f, speed = prefs.animSpeed)
         } else {
             // Icon swap / width change mid-flight: retarget, keep velocity.
@@ -1541,7 +1693,15 @@ class IslandOverlay(
 
     private fun bubbleOutDone() {
         if (!bubble.isVisible && !leftBubble.isVisible && bubbleW != 0) {
-            bubbleW = 0; setWindow(curW, curH)
+            bubbleW = 0
+            bubbleActiveR = false; bubbleActiveL = false
+            pillWrap.translationX = 0f
+            for (host in listOf(bubble, leftBubble)) {
+                (host.layoutParams as? LinearLayout.LayoutParams)?.let {
+                    if (it.width != 0) { it.width = 0; host.layoutParams = it }
+                }
+            }
+            setWindow(curW, curH)
         }
     }
 
@@ -1675,7 +1835,8 @@ class IslandOverlay(
         if (geo.landscape) {
             // Poni is solid black like the portrait island, whatever the theme/opacity.
             pillBg.setColor(Color.BLACK)
-            applyHairline(pillBg)
+            if (prefs.hairlineOutline) pillBg.setStroke(dp(1f), 0x33FFFFFF)
+            else pillBg.setStroke(0, Color.TRANSPARENT)
             for (c in listOf(bubbleCircle, leftBubbleCircle, sideBubbleCircle)) {
                 (c.background as? GradientDrawable)?.apply { setColor(Color.BLACK); applyHairline(this) }
             }
@@ -1722,14 +1883,20 @@ class IslandOverlay(
         if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM) return false
         haptic(Haptics.Moment.EXPAND_SNAP)
         if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.HORIZONTAL_PILL) {
-            return volumePill.show(style)
+            // Island morphs into the slim horizontal pill (VOLUME_ID);
+            // flicking again shrinks it back.
+            if (expandedId == VOLUME_ID) { collapse(); return true }
+            panelViaShake = false
+            expand(VOLUME_ID)
+            if (expandedId != VOLUME_ID) return false
+            scheduleCollapse(VOLUME_PILL_MS)
+            return true
         }
         if (expandedId == TOOLS_ID) {
             panelViaShake = false
             collapse()
             return true
         }
-        volumePill.hideNow()
         panelViaShake = true
         expand(TOOLS_ID)
         if (expandedId != TOOLS_ID) { panelViaShake = false; return false }
@@ -1738,32 +1905,101 @@ class IslandOverlay(
     }
 
     /**
-     * The vertical volume pill inside the tools panel (1.3.1): full
-     * capsule on the panel's right side, fill rising from the bottom,
-     * speaker + percent inside, drag or tap, a haptic tick per stream
-     * step, follows hardware-button changes while the panel is open.
-     * Controls the media stream, or the call stream during a call.
-     * Touching it holds the panel open; letting go re-arms the shrink
-     * timer (sooner when the flick opened the panel).
+     * One volume slider (panel vertical / horizontal pill) with RELATIVE
+     * sliding (1.3.2): a drag moves the level by the finger's delta from
+     * drag start (VolumeLogic.relativeLevel) — touching at the 100% spot
+     * and sliding to 60% from a 70% start lands at 30%, and a tap never
+     * jumps the level. Haptic tick per stream step, follows hardware
+     * buttons while open, touching holds the island open and letting go
+     * re-arms the shrink timer. Controls media, or call stream in a call.
      */
-    private fun buildPanelVolume(): View {
-        val am = ctx.getSystemService(android.media.AudioManager::class.java)
-        val stream = com.mahdiwafy.capsule.core.VolumeLogic.chooseStream(am?.mode ?: 0)
-        val max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
-        var level = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
-            am?.getStreamVolume(stream) ?: 0, max)
-        val call = com.mahdiwafy.capsule.core.VolumeLogic.isCallStream(stream)
-        val pill = VolumePillView(ctx, vertical = true, outline = prefs.hairlineOutline)
-        fun describe() {
-            pill.contentDescription = (if (call) "Call volume " else "Media volume ") +
-                com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max) + " percent"
+    private inner class VolumeController(
+        vertical: Boolean,
+        touchPadDp: Int,
+        private val activeId: String,
+        private val holdMs: () -> Long,
+    ) {
+        val pill = VolumePillView(ctx, vertical, prefs.hairlineOutline, touchPadDp)
+        private val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        private var stream = android.media.AudioManager.STREAM_MUSIC
+        private var max = 15
+        private var level = 0
+        private var call = false
+        private var dragging = false
+        private var startX = 0f
+        private var startY = 0f
+        private var startLevel = 0
+        private var describedPercent = -1
+
+        init {
+            pill.onStep = { delta ->
+                applyLevel(level + delta, fromUser = true, animateFill = true)
+                scheduleCollapse(holdMs())
+            }
+            pill.setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragging = true
+                        startX = e.x; startY = e.y; startLevel = level
+                        handler.removeCallbacks(collapseRunnable)
+                        collapseDeadlineUptime = 0L
+                        true // tap alone changes nothing (relative sliding)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!dragging) { dragging = true; startX = e.x; startY = e.y; startLevel = level }
+                        val pad = pill.touchPad * 2
+                        applyLevel(
+                            com.mahdiwafy.capsule.core.VolumeLogic.relativeLevel(
+                                startLevel, max, pill.vertical,
+                                dx = e.x - startX, dy = e.y - startY,
+                                width = (v.width - pad).coerceAtLeast(1).toFloat(),
+                                height = (v.height - pad).coerceAtLeast(1).toFloat(),
+                            ),
+                            fromUser = true, animateFill = false,
+                        )
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        scheduleCollapse(holdMs())
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
-        fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
+
+        fun refreshFromSystem() {
+            stream = com.mahdiwafy.capsule.core.VolumeLogic.chooseStream(am?.mode ?: 0)
+            max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
+            call = com.mahdiwafy.capsule.core.VolumeLogic.isCallStream(stream)
+            level = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
+                am?.getStreamVolume(stream) ?: 0, max)
+            pill.setLevel(level, max, animate = false)
+            describe()
+        }
+
+        fun syncFromSystem() {
+            if (dragging || expandedId != activeId) return
+            val now = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
+                am?.getStreamVolume(stream) ?: level, max)
+            if (now != level) applyLevel(now, fromUser = false, animateFill = true)
+        }
+
+        private fun describe() {
+            val p = com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max)
+            if (p == describedPercent) return
+            describedPercent = p
+            pill.contentDescription =
+                (if (call) "Call volume " else "Media volume ") + p + " percent"
+        }
+
+        private fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
             val clamped = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(newLevel, max)
+            if (clamped == level && !animateFill) return
             if (clamped != level) {
                 level = clamped
                 if (fromUser) {
-                    // No FLAG_SHOW_UI: this panel IS the volume UI.
                     try { am?.setStreamVolume(stream, level, 0) } catch (_: Exception) {}
                     haptic(Haptics.Moment.THRESHOLD) // one tick per step
                 }
@@ -1771,49 +2007,53 @@ class IslandOverlay(
             pill.setLevel(level, max, animateFill)
             describe()
         }
-        applyLevel(level, fromUser = false, animateFill = false)
-        pill.onStep = { delta ->
-            applyLevel(level + delta, fromUser = true, animateFill = true)
-            scheduleCollapse(if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS)
+    }
+
+    private fun panelVolumeController(): VolumeController =
+        panelVolume ?: VolumeController(
+            vertical = true, touchPadDp = 8, activeId = TOOLS_ID,
+            holdMs = { if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS },
+        ).also { panelVolume = it }
+
+    private fun horizontalVolumeController(): VolumeController =
+        horizontalVolume ?: VolumeController(
+            vertical = false, touchPadDp = 4, activeId = VOLUME_ID,
+            holdMs = { VOLUME_PILL_MS },
+        ).also { horizontalVolume = it }
+
+    /** Cached tools-panel view (built once, reused across opens). */
+    private fun cachedTools(topPad: Int): View {
+        val info = panelInfo.ifEmpty { panelInfoPlaceholders() }
+        val key = buildString {
+            append(geo.landscape).append('|').append(geo.expandedW).append('|').append(topPad)
+            append('|').append(panelInfoAt).append('|').append(prefs.tools.joinToString(","))
+            append('|').append(prefs.theme).append('|').append(prefs.hairlineOutline)
+            append('|').append(prefs.popupLargeText)
+            for (c in info) append('|').append(c.title).append('/').append(c.subtitle)
         }
-        var dragging = false
-        pill.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    dragging = true
-                    handler.removeCallbacks(collapseRunnable)
-                    collapseDeadlineUptime = 0L
-                    val pad = pill.touchPad.toFloat()
-                    val fraction = com.mahdiwafy.capsule.core.VolumeLogic.touchFraction(
-                        vertical = true, x = e.x - pad, y = e.y - pad,
-                        width = (v.width - pad * 2).coerceAtLeast(1f),
-                        height = (v.height - pad * 2).coerceAtLeast(1f),
-                    )
-                    // A tap glides the fill to the spot; a drag tracks the finger.
-                    applyLevel(
-                        com.mahdiwafy.capsule.core.VolumeLogic.fractionToLevel(fraction, max),
-                        fromUser = true,
-                        animateFill = e.actionMasked == MotionEvent.ACTION_DOWN,
-                    )
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    dragging = false
-                    scheduleCollapse(if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS)
-                    true
-                }
-                else -> false
-            }
+        cachedToolsView?.let { if (key == cachedToolsKey) return it }
+        val view = binder.expanded {
+            buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) },
+                geo.landscape, null, panelVolumeController().pill)
         }
-        // Stay in sync if hardware buttons / another app change the volume.
-        addTicker {
-            if (!dragging && expandedId == TOOLS_ID) {
-                val now = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
-                    am?.getStreamVolume(stream) ?: level, max)
-                if (now != level) applyLevel(now, fromUser = false, animateFill = true)
-            }
-        }
-        return pill
+        val heightCap = if (geo.landscape) (geo.screenH * 0.8f).roundToInt()
+            else (geo.screenH * 0.78f).roundToInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(geo.expandedW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(heightCap, View.MeasureSpec.AT_MOST),
+        )
+        cachedToolsView = view; cachedToolsKey = key
+        cachedToolsHeight = view.measuredHeight
+        return view
+    }
+
+    /** Build the panel ahead of the flick so opening never rebuilds sync. */
+    private fun prewarmToolsPanel() {
+        if (!attached || input != null || expandedId == TOOLS_ID) return
+        if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
+        val topPad = if (geo.landscape) dp(16) else geo.compactH + dp(6)
+        cachedTools(topPad)
+        horizontalVolumeController() // pill view ready for the morph too
     }
 
     /** Full outer top margin for the expanded card: side margin of the card
@@ -1835,32 +2075,50 @@ class IslandOverlay(
     private fun currentTopOffset(h: Int): Int =
         MorphLogic.topOffsetPx(h, geo.compactH, expandedTopOffset(), dp(48))
 
-    private fun applyPill(w: Int, h: Int, r: Float) {
-        val topOffset = currentTopOffset(h)
+    /** Top margin the morphing pill wants at height [h] (camera-centred
+     *  when shorter than compact, expanded offset when taller). */
+    private fun pillTopFor(h: Int): Int =
+        (if (geo.landscape) 0 else max(0, (geo.compactH - h) / 2)) + currentTopOffset(h)
+
+    /** Lay out pill/pillWrap ONCE at the morph bounding box. Called from
+     *  animateTo (target + slack) and again at morph end (exact target),
+     *  never per frame. */
+    private fun layoutPillBox(boxW: Int, boxH: Int, topMargin: Int) {
+        if (boxW == pillBoxW && boxH == pillBoxH && topMargin == pillBoxTop) return
+        pillBoxW = boxW; pillBoxH = boxH; pillBoxTop = topMargin
         (pillWrap.layoutParams as? LinearLayout.LayoutParams)?.apply {
-            width = w; height = h
-            topMargin = (if (geo.landscape) 0 else max(0, (geo.compactH - h) / 2)) + topOffset
+            width = boxW; height = boxH; this.topMargin = topMargin
+        }
+        (pill.layoutParams as? FrameLayout.LayoutParams)?.apply { width = boxW; height = boxH }
+        (pillShadow.layoutParams as? FrameLayout.LayoutParams)?.apply {
+            width = boxW; height = boxH; this.topMargin = 0
         }
         pillWrap.requestLayout()
-        (pill.layoutParams as? FrameLayout.LayoutParams)?.apply { width = w; height = h }
-        pill.requestLayout()
-        val pad = pillShadow.pad
-        (pillShadow.layoutParams as? FrameLayout.LayoutParams)?.apply {
-            width = w + pad * 2; height = h + pad * 2; topMargin = -pad
-        }
-        pillShadow.requestLayout()
-        pillShadow.shape(w, h, MorphLogic.clampRadius(r, w, h),
-            topSquare = geo.landscape && topOffset <= dp(2))
-        if (geo.landscape && topOffset <= dp(2)) {
-            // Notch shape: top corners square (merged with the screen edge), bottom corners round.
-            pillBg.cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
-        } else {
-            pillBg.cornerRadii = null
-            pillBg.cornerRadius = MorphLogic.clampRadius(r, w, h)
-        }
+        appliedPillW = -1 // force clip/translation re-apply at the new box
+    }
+
+    /** Per-frame morph step (1.3.2): clip + outline + translation only.
+     *  No layoutParams mutation, no requestLayout, no window update, no
+     *  allocation — the box was laid out once in animateTo. */
+    private fun applyPill(w: Int, h: Int, r: Float) {
+        if (pillBoxW <= 0) layoutPillBox(w, h, pillTopFor(h))
+        if (w == appliedPillW && h == appliedPillH && r == appliedPillR) return
+        appliedPillW = w; appliedPillH = h; appliedPillR = r
+        val topOffset = currentTopOffset(h)
+        pill.translationY = (pillTopFor(h) - pillBoxTop).toFloat()
+        val left = (pillBoxW - w) / 2
+        morphRect.set(left, 0, left + w, h)
+        pill.clipBounds = morphRect
+        pillBg.setMorph(morphRect, MorphLogic.clampRadius(r, w, h),
+            squareTop = geo.landscape && topOffset <= dp(2))
         // clipToOutline caches the background outline; without this the clip
         // shape lags the spring radius and can slice the card's corners.
         pill.invalidateOutline()
+        pill.invalidate()
+        // Privacy dot sits at the morph edge, not the box edge.
+        privacyDot.translationX = -(pillBoxW - w) / 2f
+        pill.pivotX = pillBoxW / 2f
+        pill.pivotY = h / 2f
     }
 
     /**
@@ -1878,11 +2136,15 @@ class IslandOverlay(
             animator?.cancel()
             val fw = curW; val fh = curH; val fr = curR
             if (fw == w && fh == h) {
+                layoutPillBox(w, h, pillTopFor(h))
                 applyPill(w, h, r); curR = r; setWindow(w, h)
                 if (!pendingGhost) finishContentFade()
                 onEnd?.invoke(); return
             }
             val gen = ++morphGen
+            // Window + layout box once (target + slack); frames only clip.
+            layoutPillBox(max(fw, w) + dp(24), max(fh, h) + dp(24),
+                minOf(pillTopFor(fh), pillTopFor(h)))
             setWindow(max(fw, w) + dp(24), max(fh, h) + dp(24))
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = (320 / prefs.animSpeed).roundToInt().toLong()
@@ -1896,10 +2158,9 @@ class IslandOverlay(
                     applyContentProgress()
                 }
                 doOnEnd {
-                    // Cancelled animators also fire doOnEnd; a stale one must
-                    // not snap the pill/window back to its old target.
                     if (gen != morphGen) return@doOnEnd
                     curW = w; curH = h; curR = r
+                    layoutPillBox(w, h, pillTopFor(h))
                     applyPill(w, h, r); setWindow(w, h); onEnd?.invoke()
                 }
                 start()
@@ -1909,23 +2170,28 @@ class IslandOverlay(
         animator?.cancel()
         if (!spring.running && curW == w && curH == h) {
             curR = r; spring.snap(w.toFloat(), h.toFloat(), r)
+            layoutPillBox(w, h, pillTopFor(h))
             applyPill(w, h, r); setWindow(w, h)
-            // Same-size swap: the ghost for the incoming crossfade was just
-            // captured; finishing here recycled it and left a blank pill.
             if (!pendingGhost) finishContentFade()
             onEnd?.invoke(); return
         }
-        // Slack so spring overshoot (and a fast reversal) is never clipped by the window.
+        // 1.3.2: window + layout box set ONCE here (target + overshoot
+        // slack); the spring frames only move clip/outline/translation.
+        // At settle both shrink back to the exact target, once.
+        layoutPillBox(max(curW, w) + dp(36), max(curH, h) + dp(36),
+            minOf(pillTopFor(curH), pillTopFor(h)))
         setWindow(max(curW, w) + dp(36), max(curH, h) + dp(36))
         val expanding = w.toLong() * h >= curW.toLong() * curH
         springTargetW = w; springTargetH = h
         springStartDist = max(1f, kotlin.math.hypot((w - curW).toFloat(), (h - curH).toFloat()))
         spring.animateTo(
-            floatArrayOf(w.toFloat(), h.toFloat(), r),
+            w.toFloat(), h.toFloat(), r,
             response = if (expanding) 0.34f else 0.28f,
             dampingRatio = if (expanding) 0.86f else 0.92f,
             speed = prefs.animSpeed,
         ) {
+            layoutPillBox(w, h, pillTopFor(h))
+            applyPill(w, h, r)
             setWindow(w, h)
             if (!contentSpring.running) finishContentFade()
             onEnd?.invoke()
@@ -2194,11 +2460,13 @@ class IslandOverlay(
     }
 
     private fun applyWindow(v: View, p: WindowManager.LayoutParams, touch: Boolean) {
-        val k = "${p.x},${p.y},${p.width},${p.height},${p.flags},${p.softInputMode}"
-        if (k == (if (touch) touchApplied else drawApplied)) return
+        val a = if (touch) touchApplied else drawApplied
+        if (a[0] == p.x && a[1] == p.y && a[2] == p.width && a[3] == p.height &&
+            a[4] == p.flags && a[5] == p.softInputMode) return
         try {
             wm.updateViewLayout(v, p)
-            if (touch) touchApplied = k else drawApplied = k
+            a[0] = p.x; a[1] = p.y; a[2] = p.width; a[3] = p.height
+            a[4] = p.flags; a[5] = p.softInputMode
         } catch (_: Exception) {}
     }
 
@@ -2396,7 +2664,7 @@ class IslandOverlay(
             else if (contentSpring.values[0] > 350f) contentSpring.snap(350f)
             morphOverride = contentSpring.values[0] / 1000f
             applyContentProgress()
-            contentSpring.animateTo(floatArrayOf(1000f), response = 0.42f, dampingRatio = 0.82f,
+            contentSpring.animateTo(1000f, response = 0.42f, dampingRatio = 0.82f,
                 speed = prefs.animSpeed) { if (gen == morphGen) finishContentFade() }
             return
         }
@@ -2460,7 +2728,7 @@ class IslandOverlay(
             if (!contentSpring.running) contentSpring.snap(0f)
             morphOverride = contentSpring.values[0] / 1000f
             applyContentProgress()
-            contentSpring.animateTo(floatArrayOf(1000f), response = 0.38f, dampingRatio = 0.88f,
+            contentSpring.animateTo(1000f, response = 0.38f, dampingRatio = 0.88f,
                 speed = prefs.animSpeed) { if (gen == morphGen) finishContentFade() }
             return
         }
@@ -2644,8 +2912,8 @@ class IslandOverlay(
         if (reducedMotion()) return
         // Kick the spring out and let it settle back: same physics as the morph.
         if (!bounceSpring.running) bounceSpring.snap(1f)
-        bounceSpring.animateTo(floatArrayOf(1.08f), response = 0.18f, dampingRatio = 0.9f, speed = prefs.animSpeed) {
-            bounceSpring.animateTo(floatArrayOf(1f), response = 0.42f, dampingRatio = 0.62f, speed = prefs.animSpeed)
+        bounceSpring.animateTo(1.08f, response = 0.18f, dampingRatio = 0.9f, speed = prefs.animSpeed) {
+            bounceSpring.animateTo(1f, response = 0.42f, dampingRatio = 0.62f, speed = prefs.animSpeed)
         }
     }
 
@@ -3031,6 +3299,7 @@ class IslandOverlay(
                 panelInfo = cards
                 panelInfoAt = System.currentTimeMillis()
                 if (expandedId == TOOLS_ID && input == null) { lastKey = ""; lastSig = ""; refresh(force = true) }
+                else handler.post { prewarmToolsPanel() }
             }
         }.start()
         if (ModuleRegistry.isEnabled("weather") && WPrefs.hasPlace(ctx) && Weather.ageMs(ctx) > 15 * 60_000L) {

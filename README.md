@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.png" width="120" alt="Capsule logo — a black pill on white">
+<img src="docs/logo.png" width="120" alt="Capsule logo — a blue glass pill with a wave on white">
 
 # Capsule
 
@@ -24,7 +24,7 @@ stay at the camera. At rest it shrinks into the camera hole and disappears.
 - **One-page tools panel** — long-press the island (or flick, see below): weather and next agenda stacked on the left where no tap is needed, the vertical volume pill and tools on the right. No paging, no duplicates of the control panel.
 - **Indonesian payments** — GoPay, DANA, OVO, ShopeePay, SeaBank, Jago and QRIS success cards.
 - **Per-gesture haptics** — distinct feel for tap, expand, dismiss, queue swap, answer/decline, with intensity setting.
-- **Flick for volume** — one light sideways flick morphs the island open into the tools panel with a vertical volume pill on its right side (drag or tap it; flick again or wait a few seconds to shrink back). Prefer a horizontal pill under the island, or Android's own panel? **Settings → Behaviour → Shake → Volume slider style**.
+- **Flick for volume** — one light sideways flick morphs the island open into the tools panel with a vertical volume pill on its right side (slide it — the level follows your finger's movement, not where you touch; flick again or wait a few seconds to shrink back). Prefer the island morphing into a slim horizontal pill, or Android's own panel? **Settings → Behaviour → Shake → Volume slider style**.
 - **Backup & restore** — every setting, plugin choice and layout to one file; restore after reinstalling, then just re-grant permissions.
 - **Battery first** — event-driven updates, sensors only while the screen is on, no wakelocks.
 - **Built-in updates** — checks GitHub Releases at most once a day on open (plus Check for Updates in Settings → About), notifies you, and downloads only when you tap. Never installs silently; Android always confirms.

@@ -6,24 +6,15 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
-import android.media.AudioManager
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.animation.PathInterpolator
 import androidx.core.content.ContextCompat
 import com.mahdiwafy.capsule.R
-import com.mahdiwafy.capsule.core.Haptics
-import com.mahdiwafy.capsule.core.Prefs
 import com.mahdiwafy.capsule.core.VolumeLogic
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -31,25 +22,36 @@ import kotlin.math.roundToInt
 /**
  * The volume slider as one full capsule, in either orientation: a
  * rounded pill track, a clean fill that grows from the bottom
- * (vertical, inside the tools panel since 1.3.1) or the left
- * (horizontal, in its own overlay window), the speaker inside the
- * pill at the quiet end and a small percent at the loud end. Nothing
- * else — no thumb, no ticks, no card around it.
+ * (vertical, inside the tools panel) or the left (horizontal, the
+ * island itself morphs into a slim ~280x56dp pill around it since
+ * 1.3.2 — no separate overlay window), the speaker inside the pill at
+ * the quiet end and a small percent at the loud end. Nothing else —
+ * no thumb, no ticks, no card around it.
+ *
+ * Sliding is RELATIVE (1.3.2): the level follows the finger's delta
+ * from where the drag started (see VolumeLogic.relativeLevel), so a
+ * tap never jumps the volume to the tapped spot.
  *
  * The view is larger than the pill it draws: the extra margin is touch
  * room, so a finger landing beside the pill still drags it.
+ *
+ * Draw path allocates nothing: paints, rects, path, interpolator and
+ * the percent string are cached (percent text rebuilt only when the
+ * level actually changes).
  */
 class VolumePillView(
     ctx: Context,
     val vertical: Boolean,
     private val outline: Boolean,
+    touchPadDp: Int = 8,
 ) : View(ctx) {
 
     /** Touch margin around the drawn pill, each side. */
-    val touchPad: Int = ctx.dp(12)
+    val touchPad: Int = ctx.dp(touchPadDp)
 
     var percent: Int = 0
         private set
+    private var percentText = "0%"
 
     private var targetFraction = 0f
     private var shownFraction = 0f
@@ -73,23 +75,39 @@ class VolumePillView(
     private val icon: Drawable? = ContextCompat.getDrawable(ctx, R.drawable.ic_volume)
     private val pill = RectF()
     private val fillRect = RectF()
+    private val strokeRect = RectF()
     private val clip = Path()
+
+    // Cached dp geometry (no dp() math in onDraw).
+    private val iconSize = ctx.dp(24)
+    private val iconInset = ctx.dp(28).toFloat()
+    private val pctInsetV = ctx.dp(24).toFloat()
+    private val pctInsetH = ctx.dp(32).toFloat()
+    private val iconFillEdge = ctx.dp(40).toFloat()
+    private val pctFillEdgeV = ctx.dp(36).toFloat()
+    private val pctFillEdgeH = ctx.dp(48).toFloat()
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         isClickable = true
     }
 
-    /** Set the level; [animate] glides the fill (tap / hardware keys), a drag sets it directly. */
+    /** Set the level; [animate] glides the fill (hardware keys), a drag sets it directly. */
     fun setLevel(level: Int, max: Int, animate: Boolean) {
-        percent = VolumeLogic.percent(level, max)
-        targetFraction = VolumeLogic.levelToFraction(level, max)
+        val p = VolumeLogic.percent(level, max)
+        if (p != percent) { percent = p; percentText = "$p%" }
+        val target = VolumeLogic.levelToFraction(level, max)
+        if (!animate && target == shownFraction && fillAnimator?.isRunning != true) {
+            targetFraction = target
+            return
+        }
+        targetFraction = target
         fillAnimator?.cancel()
         if (animate && shownFraction != targetFraction) {
             val from = shownFraction
             fillAnimator = ValueAnimator.ofFloat(from, targetFraction).apply {
                 duration = 180
-                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                interpolator = FILL_INTERPOLATOR
                 addUpdateListener { shownFraction = it.animatedValue as Float; invalidate() }
                 start()
             }
@@ -129,15 +147,12 @@ class VolumePillView(
         }
         if (outline) {
             val inset = strokePaint.strokeWidth / 2f
-            canvas.drawRoundRect(
-                RectF(pill.left + inset, pill.top + inset, pill.right - inset, pill.bottom - inset),
-                radius - inset, radius - inset, strokePaint,
-            )
+            strokeRect.set(pill.left + inset, pill.top + inset, pill.right - inset, pill.bottom - inset)
+            canvas.drawRoundRect(strokeRect, radius - inset, radius - inset, strokePaint)
         }
 
         // Speaker at the quiet end, percent at the loud end; each flips to
         // dark once the fill reaches it, so both stay readable at any level.
-        val iconSize = context.dp(26)
         val iconCx: Float
         val iconCy: Float
         val pctCx: Float
@@ -145,15 +160,15 @@ class VolumePillView(
         val iconOnFill: Boolean
         val pctOnFill: Boolean
         if (vertical) {
-            iconCx = pill.centerX(); iconCy = pill.bottom - context.dp(34)
-            pctCx = pill.centerX(); pctCy = pill.top + context.dp(30)
-            iconOnFill = f * pill.height() > context.dp(47)
-            pctOnFill = f * pill.height() > pill.height() - context.dp(43)
+            iconCx = pill.centerX(); iconCy = pill.bottom - iconInset
+            pctCx = pill.centerX(); pctCy = pill.top + pctInsetV
+            iconOnFill = f * pill.height() > iconFillEdge
+            pctOnFill = f * pill.height() > pill.height() - pctFillEdgeV
         } else {
-            iconCx = pill.left + context.dp(34); iconCy = pill.centerY()
-            pctCx = pill.right - context.dp(38); pctCy = pill.centerY()
-            iconOnFill = f * pill.width() > context.dp(47)
-            pctOnFill = f * pill.width() > pill.width() - context.dp(55)
+            iconCx = pill.left + iconInset; iconCy = pill.centerY()
+            pctCx = pill.right - pctInsetH; pctCy = pill.centerY()
+            iconOnFill = f * pill.width() > iconFillEdge
+            pctOnFill = f * pill.width() > pill.width() - pctFillEdgeH
         }
         icon?.let {
             it.setTint(if (iconOnFill) ON_FILL else Color.WHITE)
@@ -166,7 +181,7 @@ class VolumePillView(
         }
         textPaint.color = if (pctOnFill) ON_FILL else Color.WHITE
         val baseline = pctCy - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText("$percent%", pctCx, baseline, textPaint)
+        canvas.drawText(percentText, pctCx, baseline, textPaint)
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -186,213 +201,6 @@ class VolumePillView(
         private val TRACK = 0xF21C1C1E.toInt()
         private val FILL = 0xFFF2F2F7.toInt()
         private val ON_FILL = 0xFF1C1C1E.toInt()
-    }
-}
-
-/**
- * Owns the horizontal volume pill's own overlay window, floating under
- * the island. (The vertical pill moved into the tools panel in 1.3.1 —
- * a standalone pill at the screen edge read as the system slider, not
- * as part of Capsule.) Springs in, takes drags and taps over a
- * generous touch area, ticks haptically per stream step, follows
- * hardware-button changes, and shrinks away after [AUTO_HIDE_MS]
- * untouched (or on an outside tap).
- */
-class VolumePillOverlay(
-    private val ctx: Context,
-    private val prefs: Prefs,
-    private val haptic: (Haptics.Moment) -> Unit,
-) {
-    private val wm = ctx.getSystemService(WindowManager::class.java)
-    private val handler = Handler(Looper.getMainLooper())
-    private var view: VolumePillView? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var vertical = true
-    private var dragging = false
-    private var generation = 0
-
-    private val spring = SpringMotion(1, settlePos = 0.002f, settleVel = 0.02f) { v ->
-        applyProgress(v[0])
-    }
-
-    private val autoHide = Runnable { hide() }
-    private var syncTick: Runnable? = null
-
-    val isShowing get() = view != null
-
-    /** Show the horizontal pill; false for panel/system styles (caller handles those). */
-    fun show(style: VolumeLogic.Style): Boolean {
-        if (style != VolumeLogic.Style.HORIZONTAL_PILL) return false
-        val am = ctx.getSystemService(AudioManager::class.java)
-        val stream = VolumeLogic.chooseStream(am?.mode ?: 0)
-        val max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
-        var level = VolumeLogic.clampLevel(am?.getStreamVolume(stream) ?: 0, max)
-        val call = VolumeLogic.isCallStream(stream)
-        vertical = false
-
-        hideNow()
-        val gen = ++generation
-        val pill = VolumePillView(ctx, vertical, prefs.hairlineOutline)
-        view = pill
-        dragging = false
-
-        fun describe() {
-            pill.contentDescription =
-                (if (call) "Call volume " else "Media volume ") + VolumeLogic.percent(level, max) + " percent"
-        }
-        fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
-            val clamped = VolumeLogic.clampLevel(newLevel, max)
-            if (clamped != level) {
-                level = clamped
-                if (fromUser) {
-                    // No FLAG_SHOW_UI: this pill IS the volume UI.
-                    try { am?.setStreamVolume(stream, level, 0) } catch (_: Exception) {}
-                    haptic(Haptics.Moment.THRESHOLD) // one tick per step
-                }
-            }
-            pill.setLevel(level, max, animateFill)
-            describe()
-        }
-        applyLevel(level, fromUser = false, animateFill = false)
-        pill.onStep = { delta ->
-            applyLevel(level + delta, fromUser = true, animateFill = true)
-            scheduleAutoHide()
-        }
-        pill.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_OUTSIDE -> { hide(); false }
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    dragging = true
-                    handler.removeCallbacks(autoHide)
-                    val pad = pill.touchPad.toFloat()
-                    val fraction = VolumeLogic.touchFraction(
-                        vertical, e.x - pad, e.y - pad,
-                        (v.width - pad * 2).coerceAtLeast(1f),
-                        (v.height - pad * 2).coerceAtLeast(1f),
-                    )
-                    // A tap glides the fill to the spot; a drag tracks the finger.
-                    applyLevel(
-                        VolumeLogic.fractionToLevel(fraction, max),
-                        fromUser = true,
-                        animateFill = e.actionMasked == MotionEvent.ACTION_DOWN,
-                    )
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    dragging = false
-                    scheduleAutoHide()
-                    true
-                }
-                else -> false
-            }
-        }
-
-        val bounds = wm.maximumWindowMetrics.bounds
-        val screenW = bounds.width()
-        val screenH = bounds.height()
-        val landscape = screenW > screenH
-        val w = min(ctx.dp(340), screenW - ctx.dp(24))
-        val h = ctx.dp(92)
-        val x = (screenW - w) / 2
-        val y = if (landscape) ctx.dp(18) else ctx.dp(64)
-        val lp = WindowManager.LayoutParams(
-            w, h,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            this.x = x
-            this.y = y
-            layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            title = "CapsuleVolumePill"
-        }
-        params = lp
-        try {
-            wm.addView(pill, lp)
-        } catch (_: Exception) {
-            view = null
-            params = null
-            return false
-        }
-
-        // Spring in from a smaller, faded pill (Apple-style morph, no bounce
-        // past a whisper): scale + fade + a short slide from its edge.
-        spring.snap(0f)
-        applyProgress(0f)
-        spring.animateTo(floatArrayOf(1f), response = 0.34f, dampingRatio = 0.86f,
-            speed = prefs.animSpeed)
-        scheduleAutoHide()
-
-        // Stay in sync if hardware buttons / another app change the volume.
-        val tick = object : Runnable {
-            override fun run() {
-                if (gen != generation || view !== pill) return
-                if (!dragging) {
-                    val now = VolumeLogic.clampLevel(am?.getStreamVolume(stream) ?: level, max)
-                    if (now != level) {
-                        applyLevel(now, fromUser = false, animateFill = true)
-                        scheduleAutoHide()
-                    }
-                }
-                handler.postDelayed(this, 500)
-            }
-        }
-        syncTick = tick
-        handler.postDelayed(tick, 500)
-        return true
-    }
-
-    private fun applyProgress(p: Float) {
-        val v = view ?: return
-        val t = p.coerceIn(0f, 1.08f)
-        v.alpha = p.coerceIn(0f, 1f)
-        val scale = 0.86f + 0.14f * t
-        v.scaleX = scale
-        v.scaleY = scale
-        v.pivotX = v.width / 2f
-        v.pivotY = v.height / 2f
-        v.translationX = 0f
-        v.translationY = -(1f - t) * ctx.dp(18)
-    }
-
-    private fun scheduleAutoHide() {
-        handler.removeCallbacks(autoHide)
-        handler.postDelayed(autoHide, AUTO_HIDE_MS)
-    }
-
-    /** Spring back out, then drop the window. */
-    fun hide() {
-        val v = view ?: return
-        handler.removeCallbacks(autoHide)
-        val gen = generation
-        spring.animateTo(floatArrayOf(0f), response = 0.28f, dampingRatio = 0.92f,
-            speed = prefs.animSpeed) {
-            if (gen == generation && view === v) hideNow()
-        }
-    }
-
-    /** Drop the window immediately (detach, re-show, settings change). */
-    fun hideNow() {
-        generation++
-        handler.removeCallbacks(autoHide)
-        syncTick?.let { handler.removeCallbacks(it) }
-        syncTick = null
-        spring.cancel(zeroVelocity = true)
-        view?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        view = null
-        params = null
-        dragging = false
-    }
-
-    companion object {
-        /** Untouched pill shrinks away after this long. */
-        const val AUTO_HIDE_MS = 4_000L
+        private val FILL_INTERPOLATOR = PathInterpolator(0.22f, 1f, 0.36f, 1f)
     }
 }

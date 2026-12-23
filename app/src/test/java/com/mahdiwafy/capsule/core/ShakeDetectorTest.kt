@@ -182,6 +182,21 @@ class ShakeDetectorTest {
         }
     }
 
+    @Test fun rollHoldFiresAfterAbout40msAt50Hz() {
+        val d = ShakeDetector(3)
+        var t = 0L
+        repeat(20) { assertFalse(d.feed(0f, g, 0f, t)); t += 20 }
+        var firedAt = -1L
+        val t0 = t
+        for (deg in listOf(-8f, -18f, -25f, -27f, -27f, -27f, -27f, -27f)) {
+            val rad = Math.toRadians(deg.toDouble())
+            if (d.feed((g * sin(rad)).toFloat(), (g * cos(rad)).toFloat(), 0f, t) && firedAt < 0) firedAt = t
+            t += 20
+        }
+        assertTrue("fired", firedAt > 0)
+        assertTrue("firedAt-t0=${'$'}{firedAt - t0}", firedAt - t0 <= 140)
+    }
+
     @Test fun cooldownSuppressesRetrigger() {
         val d = ShakeDetector(2)
         var t = d.rest(0)

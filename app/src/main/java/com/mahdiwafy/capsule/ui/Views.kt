@@ -121,8 +121,23 @@ class SpringMotion(
      * position and velocity are preserved. [speed] scales the response
      * (2 = twice as fast), matching the animation-speed setting.
      */
+    /** Allocation-free retarget for 1-3 channel springs (morph hot path). */
+    fun animateTo(a: Float, response: Float, dampingRatio: Float, speed: Float = 1f, onEnd: (() -> Unit)? = null) {
+        targets[0] = a; start(response, dampingRatio, speed, onEnd)
+    }
+    fun animateTo(a: Float, b: Float, response: Float, dampingRatio: Float, speed: Float = 1f, onEnd: (() -> Unit)? = null) {
+        targets[0] = a; targets[1] = b; start(response, dampingRatio, speed, onEnd)
+    }
+    fun animateTo(a: Float, b: Float, c: Float, response: Float, dampingRatio: Float, speed: Float = 1f, onEnd: (() -> Unit)? = null) {
+        targets[0] = a; targets[1] = b; targets[2] = c; start(response, dampingRatio, speed, onEnd)
+    }
+
     fun animateTo(newTargets: FloatArray, response: Float, dampingRatio: Float, speed: Float = 1f, onEnd: (() -> Unit)? = null) {
         newTargets.copyInto(targets)
+        start(response, dampingRatio, speed, onEnd)
+    }
+
+    private fun start(response: Float, dampingRatio: Float, speed: Float, onEnd: (() -> Unit)?) {
         val omega = (2.0 * PI / (response / speed.coerceIn(0.25f, 4f))).toFloat()
         stiffness = omega * omega
         damping = 2f * dampingRatio * omega

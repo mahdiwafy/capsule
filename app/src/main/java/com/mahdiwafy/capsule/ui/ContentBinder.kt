@@ -229,7 +229,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
 
         // Media controls
         if (a.kind == Kind.MEDIA && a.media != null) {
-            col.addView(mediaSection(a), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            col.addView(mediaSection(a), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         } else if (a.progress >= 0) {
             col.addView(LineProgress(ctx).apply { color = a.accent; progress = a.progress },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5)).apply { topMargin = dp(12) })
@@ -403,7 +403,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun buildTools(topPad: Int, info: List<InfoCard>, cells: List<ToolCell>, landscape: Boolean, input: InputState?, volume: View? = null): View {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), topPad, dp(16), dp(16))
+            setPadding(dp(12), topPad, dp(12), dp(12))
         }
         if (input != null) {
             col.addView(label("Capsule tools", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
@@ -422,11 +422,13 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         }
         mainRow.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         if (volume != null) {
-            mainRow.addView(volume, LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.MATCH_PARENT)
-                .apply { marginStart = dp(10) })
+            // 1.3.2 compact panel: slider layout 92dp -> 64dp wide.
+            mainRow.addView(volume, LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT)
+                .apply { marginStart = dp(8) })
         }
+        // 1.3.2: info+slider row 252dp -> 196dp portrait (168 -> 140 landscape).
         col.addView(mainRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(if (landscape) 168 else 252)))
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(if (landscape) 140 else 196)))
         // Tools: right portion in portrait, full width in landscape.
         val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         if (cells.isEmpty()) {
@@ -450,7 +452,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             // clear of the damaged left edge, under the slider side.
             toolsRow.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
             toolsRow.addView(grid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f)
-                .apply { marginStart = dp(10) })
+                .apply { marginStart = dp(8) })
             col.addView(toolsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         return col
@@ -463,7 +465,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             background = rounded(pal.surface, dp(18).toFloat())
             foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            minimumHeight = dp(72)
+            minimumHeight = dp(64)
             isClickable = true
             contentDescription = "${card.title}. ${card.subtitle}"
             setOnClickListener { card.onClick() }
@@ -557,7 +559,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             col.addView(row)
         }
         if (total > rows.size) col.addView(label("and ${total - rows.size} more", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         return col
     }
 
@@ -571,10 +573,11 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             setImageDrawable(c.icon)
             if (c.tint) setColorFilter(if (c.active) Color.BLACK else pal.fg)
             background = circle(if (c.active) Colors.YELLOW else pal.surface)
-            val pad = if (c.tint) dp(13) else dp(9)
+            val pad = if (c.tint) dp(11) else dp(7)
             setPadding(pad, pad, pad, pad)
         }
-        box.addView(iv, LinearLayout.LayoutParams(dp(48), dp(48)))
+        // 1.3.2: tool icon 48dp -> 42dp.
+        box.addView(iv, LinearLayout.LayoutParams(dp(42), dp(42)))
         box.addView(label(c.label, pal.fg2, 11f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         return box
     }

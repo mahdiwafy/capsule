@@ -62,6 +62,30 @@ object VolumeLogic {
     fun fractionToLevel(fraction: Float, max: Int): Int =
         if (max <= 0) 0 else (fraction.coerceIn(0f, 1f) * max).roundToInt()
 
+    /**
+     * Relative sliding (1.3.2): the level follows the finger's DELTA from
+     * where the drag started, never the finger's absolute position. Start
+     * at 70%, touch at the 100% spot and slide to the 60% spot: the delta
+     * is -40 points, so the level lands at 30%, not 60%. A plain tap
+     * (zero delta) changes nothing. [dx]/[dy] are finger travel in px,
+     * [width]/[height] the drawn pill's travel length in px, so sliding
+     * the full pill length is a full 0..max sweep. Clamped to 0..max.
+     */
+    fun relativeLevel(startLevel: Int, max: Int, vertical: Boolean,
+                      dx: Float, dy: Float, width: Float, height: Float): Int {
+        if (max <= 0) return 0
+        val delta = if (vertical) {
+            if (height <= 0f) 0f else -dy / height
+        } else {
+            if (width <= 0f) 0f else dx / width
+        }
+        return clampLevel((startLevel + delta * max).roundToInt(), max)
+    }
+
+    /** Same relative mapping in percent (display/test convenience). */
+    fun relativePercent(startPercent: Int, deltaPercent: Float): Int =
+        (startPercent + deltaPercent).roundToInt().coerceIn(0, 100)
+
     fun percent(level: Int, max: Int): Int =
         if (max <= 0) 0 else (levelToFraction(level, max) * 100).roundToInt()
 }

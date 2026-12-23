@@ -63,6 +63,35 @@ class VolumeLogicTest {
             VolumeLogic.touchFraction(true, 0f, 150f, 68f, 316f), 15))
     }
 
+    @Test fun relativeSlidingFollowsDeltaNotFingerPosition() {
+        // Wafy's example: volume 70%, finger starts at the 100 spot and
+        // slides to the 60 spot (delta -40) -> 30%, never a jump to 60/100.
+        assertEquals(30, VolumeLogic.relativePercent(70, 60f - 100f))
+        assertEquals(30, VolumeLogic.relativeLevel(
+            startLevel = 70, max = 100, vertical = false,
+            dx = 120f - 200f, dy = 0f, width = 200f, height = 48f))
+        assertEquals(30, VolumeLogic.relativeLevel(
+            startLevel = 70, max = 100, vertical = true,
+            dx = 0f, dy = 68f, width = 48f, height = 170f))
+        assertEquals(90, VolumeLogic.relativeLevel(
+            startLevel = 70, max = 100, vertical = true,
+            dx = 0f, dy = -34f, width = 48f, height = 170f))
+        // A tap (zero delta) never changes the level, wherever it lands.
+        assertEquals(70, VolumeLogic.relativeLevel(70, 100, false, 0f, 0f, 200f, 48f))
+        assertEquals(70, VolumeLogic.relativeLevel(70, 100, true, 0f, 0f, 48f, 170f))
+        // Real stream steps: media max 15, start 10, slide -1/3 travel -> 5.
+        assertEquals(5, VolumeLogic.relativeLevel(10, 15, false, -80f, 0f, 240f, 48f))
+    }
+
+    @Test fun relativeSlidingClampsToRange() {
+        assertEquals(100, VolumeLogic.relativePercent(70, 80f))
+        assertEquals(0, VolumeLogic.relativePercent(70, -120f))
+        assertEquals(15, VolumeLogic.relativeLevel(10, 15, false, 999f, 0f, 240f, 48f))
+        assertEquals(0, VolumeLogic.relativeLevel(10, 15, true, 0f, 999f, 48f, 170f))
+        assertEquals(0, VolumeLogic.relativeLevel(10, 0, false, 50f, 0f, 240f, 48f))
+        assertEquals(10, VolumeLogic.relativeLevel(10, 15, false, 50f, 0f, 0f, 0f))
+    }
+
     @Test fun mappingClampsAndPercents() {
         assertEquals(0, VolumeLogic.fractionToLevel(-0.5f, 15))
         assertEquals(15, VolumeLogic.fractionToLevel(1.5f, 15))
