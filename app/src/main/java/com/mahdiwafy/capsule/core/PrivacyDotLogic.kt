@@ -24,17 +24,28 @@ object PrivacyDotLogic {
     fun visible(prefOn: Boolean, cameraInUse: Boolean, micInUse: Boolean): Boolean =
         prefOn && (cameraInUse || micInUse)
 
-    /**
-     * Portrait: centre offset from the island centre, snug left of the
-     * punch-hole. camGapPx is the reserved camera gap (camD + 10dp);
-     * the extra 9dp clears the hole edge without reaching the avatar
-     * slot at the pill's left end. Same in compact, expanded, volume,
-     * panel, ringing and active call — the camera never moves.
-     */
-    fun portraitOffsetXPx(camGapPx: Int, dp9Px: Int): Float = -(camGapPx / 2f + dp9Px)
+    /** Gap between the dot's edge and the punch-hole edge. */
+    const val GAP_DP = 2
 
-    /** Portrait: dot centre Y from the pill top — camera row centre in every state. */
-    fun portraitCenterYPx(compactHPx: Int): Int = compactHPx / 2
+    /**
+     * Portrait dot centre (1.4.0): computed from the cutout bounds —
+     * [camCenterXPx]/[camCenterYPx] are the cutout rect centre (with the
+     * padded-rect correction in computeGeo) and [camDPx] its effective
+     * diameter (smaller rect side). The dot sits snug LEFT of the hole:
+     * its right edge is [gapPx] from the hole's left edge, and its centre
+     * Y is exactly the camera centre Y. No manual right/down nudges
+     * (1.3.9's +4dp/+3dp put it off the camera axis on Wafy's phone).
+     * Same in compact, expanded, volume, panel, ringing and active
+     * call — the camera never moves, so the anchored dot never blinks.
+     */
+    fun portraitCenterXPx(camCenterXPx: Int, camDPx: Int, dotSizePx: Int, gapPx: Int): Float =
+        camCenterXPx - camDPx / 2f - gapPx - dotSizePx / 2f
+
+    fun portraitCenterYPx(camCenterYPx: Int): Float = camCenterYPx.toFloat()
+
+    /** Offset from the pill/camera centre, for the (hidden) in-pill dot. */
+    fun portraitOffsetXPx(camDPx: Int, dotSizePx: Int, gapPx: Int): Float =
+        -(camDPx / 2f + gapPx + dotSizePx / 2f)
 
     /**
      * Landscape poni (only when the side pill is not showing — the side
@@ -48,6 +59,17 @@ object PrivacyDotLogic {
     /** Landscape poni expanded/volume/panel: dot centre Y in the top strip. */
     const val PONI_TOP_CENTER_DP = 11
 
+    /**
+     * Landscape dot centre (1.4.0): exactly above the side camera —
+     * centre X is the cutout centre X (no sideways nudge), centre Y is
+     * snug above the hole's top edge by [gapPx].
+     */
+    fun landscapeCenterXPx(camCenterXPx: Int): Float = camCenterXPx.toFloat()
+
+    fun landscapeCenterYPx(camCenterYPx: Int, camDPx: Int, dotSizePx: Int, gapPx: Int): Float =
+        camCenterYPx - camDPx / 2f - gapPx - dotSizePx / 2f
+
     /** Landscape side pill: dot centre offset above the camera centre. */
-    fun sideOffsetYPx(camDPx: Int, dp9Px: Int): Float = -(camDPx / 2f + dp9Px)
+    fun sideOffsetYPx(camDPx: Int, dotSizePx: Int, gapPx: Int): Float =
+        -(camDPx / 2f + gapPx + dotSizePx / 2f)
 }

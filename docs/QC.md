@@ -180,3 +180,68 @@ posisi kanan/bawah baru sama persis tiap frame, call circle adjacent
 di samping notifikasi (tidak kiri jauh kaku), pesan tidak tergeser.
 Preview time = expand->shrink; Pill time slider 0-15s default 6s
 mengatur durasi pill sebelum hilang. Redroid dicatat di laporan rilis.
+
+## 11. Ukur otomatis — aturan permanen (1.4.0, Wafy)
+
+**Semua yang bisa diukur otomatis, ukur otomatis — tidak usah manual,
+dan jangan sampai regresi lagi.** Penilaian visual manual tetap wajib
+(§1–2: render DILIHAT, proporsi dinilai), tapi tidak pernah jadi
+satu-satunya bukti untuk hal yang punya angka.
+
+- **Geometri dari bounds, bukan offset manual.** Posisi/ukuran island,
+  privacy dot, dan batas kamera diturunkan otomatis dari cutout rect
+  (centre + diameter efektif), status bar, dan screen bounds di
+  `computeGeo`. Offset dp manual per-perangkat (mis. nudge dot
+  +4dp/+3dp di 1.3.9) dilarang: itu yang bikin dot meleset dari sumbu
+  kamera di HP Wafy.
+- **Unit test geometri** untuk setiap rumus posisi baru/berubah
+  (pusat island, dot, slot teks, circle) dengan nilai px eksplisit.
+- **Analisis piksel screenshot/render QC**: ukur dari bitmap-nya —
+  pusat island vs pusat kamera, centroid privacy dot vs posisi
+  turunan cutout, piksel teks di zona kamera/gap (harus 0), lebar
+  kartu — dengan toleransi tertulis (pusat ≤1px, dot ≤2px pada
+  render xhdpi) dan nilai hasil ukur dicetak (`QC140-MEASURE ...`)
+  serta dilaporkan di handoff rilis (nilai px/dp, toleransi,
+  lolos/gagal). Assert di test, bukan cuma print: regresi geometri
+  harus menggagalkan build.
+- **Redroid**: screenshot notifikasi nyata juga diukur pikselnya
+  (pusat island vs pusat layar/kamera semu, batas hitam island)
+  dengan toleransi tertulis; batas Redroid (tanpa punch-hole/One UI)
+  tetap dicatat.
+- Item checklist §5 yang terukur (dot satu/posisi, island terpusat,
+  teks tidak di belakang kamera, circle tidak menggeser) dibuktikan
+  dengan angka di atas; item yang tidak terukur tetap dicek visual/
+  unit test dan dilaporkan apa adanya.
+
+## 12. Hasil QC 1.4.0
+
+Render + ukur piksel `docs/screenshots/app/qc-140-frames.png`
+(`ScreenshotTest.qc140`, xhdpi density 2.0, kamera semu centre
+393px, d 48px): compact judul panjang + 2 circle, expanded + 2
+circle, frame-sequence morph 5 frame. Hasil ukur otomatis
+(toleransi pusat ≤1px, dot ≤2px, teks-di-gap = 0):
+
+- Compact: islandCentre 392.5px vs cameraCentre 393px, err 0.5px;
+  dotCentre (357.5, 35.5)px vs expected (358, 36)px, err (0.5, 0.5)px;
+  textPixelsInCameraGap = 0, textPixelsRightOfGap = 1461.
+- Expanded + 2 circle: cardCentre 392.5px, err 0.5px, cardWidth
+  722px = expected 722px; dot err (0.5, 0.5)px.
+- Morph frame 1–5: islandCentre err 0.5px dan dot err (0.5, 0.5)px
+  di semua frame (dot tidak blink/pindah, pusat tidak bergeser).
+- Unit test geometri: `PrivacyDotLogicTest` (dot dari cutout bounds,
+  dua ukuran HP) + `MorphLogicTest` (lebar compact simetris, circle
+  tidak menggeser pusat, clamp expanded) — lolos, suite penuh lolos.
+- Redroid (720x1280, dpi 320, tanpa punch-hole): APK 1.4.0 install
+  sukses, notifikasi nyata tampil expanded terpusat — ukur piksel
+  screenshot: blackBounds y=60px 19..700, centre 359.5px vs screen
+  centre 360px, err 0.5px (tol 1px); idle pill centre 359.5px.
+  Video QC screenrecord: idle -> compact pill -> expanded ->
+  expanded + queue circle -> shrink compact dua circle simetris ->
+  idle. Batas Redroid: rotasi display tetap 0 (landscape poni tidak
+  bisa direkam di Redroid), tidak ada dialer (call circle nyata
+  tidak bisa), kamera/mic tidak memicu privacy dot — ketiganya
+  dibuktikan render + ukur piksel qc140 dan unit test di atas.
+- Catatan: `ScreenshotTest` verify untuk render lama
+  (island-01/island-06) sudah gagal di HEAD 1.3.9 sebelum perubahan
+  1.4.0 (drift render lama) — bukan regresi 1.4.0, tidak di-record
+  ulang diam-diam.

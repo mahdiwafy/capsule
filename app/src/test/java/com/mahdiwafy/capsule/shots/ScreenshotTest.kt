@@ -1066,6 +1066,214 @@ class ScreenshotTest {
     }
 
 
+    /**
+     * 1.4.0 QC: AUTOMATIC geometry measurement (Wafy rule — measure
+     * everything measurable, no manual-only judgement). Renders the
+     * real binder compact (long title), expanded + two queue circles,
+     * and a 5-frame morph sequence, then measures the bitmap pixels:
+     * island centre vs camera centre, privacy-dot centroid vs the
+     * cutout-derived position, and white text pixels inside the
+     * camera-gap zone (must be zero). Values printed; asserts enforce
+     * tolerances (centre <=1px, dot <=2px, text-in-gap == 0).
+     */
+    @Test fun qc140() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
+        val binder = ContentBinder(themed, FakeHost(Themes.byId("black")))
+        binder.privacyDotVisible = true
+        val density = themed.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density + 0.5f).toInt()
+        fun label(t: String) = android.widget.TextView(themed).apply {
+            text = t; setTextColor(Color.WHITE); textSize = 12f; setPadding(0, dp(10), 0, dp(4)) }
+        val page = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF1B2A4A.toInt()); setPadding(0, 8, 0, 24) }
+        val screenW = 786 // 393dp at xhdpi
+        val camD = dp(24); val camGap = camD + dp(10); val compactH = dp(36)
+        val camCx = screenW / 2; val dotSize = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
+        val dotGap = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP)
+        val circleSize = dp(34)
+        fun camera() = View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(0xFF2A2A30.toInt()) }
+        fun dot() = View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(
+            com.mahdiwafy.capsule.core.PrivacyDotLogic.MIC_COLOR) }
+        fun queueCircle(color: Int): View {
+            val c = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.circle(Color.BLACK)
+                .apply { setStroke(dp(1), 0x33FFFFFF) } }
+            c.addView(View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(color) },
+                FrameLayout.LayoutParams(dp(18), dp(18), android.view.Gravity.CENTER))
+            return c
+        }
+        // Place camera + dot at cutout-derived positions inside a frame
+        // whose pill top is at y=0; camera centre Y = compactH/2.
+        fun addCameraAndDot(frame: FrameLayout) {
+            val camCy = compactH / 2
+            frame.addView(camera(), FrameLayout.LayoutParams(camD, camD,
+                android.view.Gravity.TOP or android.view.Gravity.START)
+                .apply { marginStart = camCx - camD / 2; topMargin = camCy - camD / 2 })
+            val dotCx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterXPx(camCx, camD, dotSize, dotGap)
+            val dotCy = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(camCy)
+            frame.addView(dot(), FrameLayout.LayoutParams(dotSize, dotSize,
+                android.view.Gravity.TOP or android.view.Gravity.START)
+                .apply { marginStart = (dotCx - dotSize / 2).toInt(); topMargin = (dotCy - dotSize / 2).toInt() })
+        }
+        fun addCircles(frame: FrameLayout, pillW: Int) {
+            val maxOff = minOf(camCx, screenW - camCx) - dp(4) - circleSize / 2
+            val off = com.mahdiwafy.capsule.ui.MorphLogic.circleCenterOffsetPx(pillW, circleSize, dp(6), maxOff)
+            for ((sign, color) in listOf(-1 to 0xFF30D158.toInt(), 1 to 0xFF5865F2.toInt())) {
+                frame.addView(queueCircle(color), FrameLayout.LayoutParams(circleSize, circleSize,
+                    android.view.Gravity.TOP or android.view.Gravity.START)
+                    .apply { marginStart = camCx + sign * off - circleSize / 2
+                             topMargin = (compactH - circleSize) / 2 })
+            }
+        }
+        val longMsg = IslandActivity(id = "qc140:long", kind = com.mahdiwafy.capsule.core.Kind.MESSAGE,
+            packageName = "com.whatsapp", title = "GDGOC UNESA — Info Session & Workshop",
+            text = "Besok jam 15.00 di A10", accent = 0xFF25D366.toInt(),
+            compactText = "GDGOC UNESA — Info Session & Workshop", appLabel = "WhatsApp",
+            peek = true, contentHash = 41)
+        // Frame A: compact long title + two queue circles. Width from
+        // the same symmetric formula the overlay uses.
+        val paint = android.graphics.Paint().apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, 13f, themed.resources.displayMetrics) }
+        val sidePad = (compactH * 0.18f).toInt(); val avatar = (compactH * 0.74f).toInt()
+        val rightNeed = sidePad + kotlin.math.ceil(paint.measureText(longMsg.compactText.toString())).toInt()
+        val bubbleW = circleSize + dp(6)
+        val compactW = com.mahdiwafy.capsule.ui.MorphLogic.compactWidthPx(
+            sidePad + avatar, rightNeed, camGap, dp(230), screenW - dp(24) - bubbleW * 2)
+        page.addView(label("A compact long title + 2 circles: text stops before camera, pill centred (w=${compactW}px)"))
+        val frameA = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+        val pillA = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, compactH / 2f) }
+        val cl = FrameLayout(themed); val cr = FrameLayout(themed)
+        binder.bindCompact(longMsg, cl, cr, avatar)
+        val rowA = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL }
+        cl.setPadding(sidePad, 0, 0, 0); cr.setPadding(0, 0, sidePad, 0)
+        rowA.addView(cl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        rowA.addView(View(themed), LinearLayout.LayoutParams(camGap, 1))
+        rowA.addView(cr, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        pillA.addView(rowA, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frameA.addView(pillA, FrameLayout.LayoutParams(compactW, compactH,
+            android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL))
+        addCircles(frameA, compactW); addCameraAndDot(frameA)
+        page.addView(frameA, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        // Frame B: expanded + two circles (clamped, card centred).
+        page.addView(label("B expanded + 2 circles: card centre = camera centre, circles clamp on screen"))
+        val exp = IslandActivity(id = "qc140:exp", kind = com.mahdiwafy.capsule.core.Kind.MESSAGE,
+            packageName = "com.whatsapp", title = "Indonesia Cemas", text = "Gina TI: besok kumpul ya",
+            accent = 0xFF25D366.toInt(), compactText = "Indonesia Cemas", appLabel = "WhatsApp",
+            peek = true, contentHash = 42)
+        val frameB = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+        val expW = screenW - dp(32)
+        val cardB = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(28).toFloat()) }
+        cardB.addView(binder.expanded { buildExpanded(exp, compactH - dp(4), null) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        frameB.addView(cardB, FrameLayout.LayoutParams(expW, ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL))
+        addCircles(frameB, expW); addCameraAndDot(frameB)
+        page.addView(frameB, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(140)))
+        // Frames C: morph sequence compact -> expanded -> shrink.
+        page.addView(label("C morph sequence: dot fixed, island centre fixed every frame"))
+        val morphFrames = mutableListOf<FrameLayout>()
+        for ((i, w) in listOf(compactW, dp(280), expW, dp(280), compactW).withIndex()) {
+            val f = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+            val h = if (w > dp(320)) dp(90) else compactH
+            val pill = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(24).toFloat()) }
+            f.addView(pill, FrameLayout.LayoutParams(w, h,
+                android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL))
+            addCircles(f, w); addCameraAndDot(f)
+            val fl = android.widget.TextView(themed).apply { text = "f${i + 1}"; setTextColor(Color.WHITE); textSize = 11f }
+            f.addView(fl, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.START or android.view.Gravity.TOP)
+                .apply { marginStart = dp(8); topMargin = dp(8) })
+            morphFrames.add(f)
+            page.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
+        }
+        page.measure(View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(page.measuredWidth, page.measuredHeight,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        page.draw(android.graphics.Canvas(bmp)); bmp.captureRoboImage(out("qc-140-frames"), opts)
+
+        // ---- automatic pixel measurement ----
+        fun frameOrigin(f: View): Pair<Int, Int> {
+            var x = 0; var y = 0; var v: View? = f
+            while (v != null && v !== page) { x += v.left; y += v.top; v = v.parent as? View }
+            return x to y
+        }
+        fun isBlack(px: Int) = Color.red(px) < 24 && Color.green(px) < 24 && Color.blue(px) < 24
+        fun blackRunCentre(f: View, yInFrame: Int): Double {
+            val (ox, oy) = frameOrigin(f); val y = oy + yInFrame
+            var l = ox + camCx; while (l > ox && isBlack(bmp.getPixel(l - 1, y))) l--
+            var r = ox + camCx; while (r < ox + screenW - 1 && isBlack(bmp.getPixel(r + 1, y))) r++
+            return (l + r) / 2.0 - ox
+        }
+        fun dotCentroid(f: View): Pair<Double, Double> {
+            val (ox, oy) = frameOrigin(f)
+            var sx = 0.0; var sy = 0.0; var n = 0
+            for (y in oy until oy + dp(52)) for (x in ox until ox + screenW) {
+                val px = bmp.getPixel(x, y)
+                if (Color.red(px) > 200 && Color.green(px) in 110..190 && Color.blue(px) < 80) {
+                    sx += x - ox; sy += y - oy; n++
+                }
+            }
+            check(n > 20) { "privacy dot pixels not found: $n" }
+            return (sx / n) to (sy / n)
+        }
+        val expectDotCx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterXPx(camCx, camD, dotSize, dotGap)
+        val expectDotCy = compactH / 2.0
+        val results = mutableListOf<String>()
+        fun checkCentre(name: String, f: View, y: Int) {
+            val c = blackRunCentre(f, y); val err = kotlin.math.abs(c - camCx)
+            results.add("$name islandCentre=${c}px cameraCentre=${camCx}px err=${err}px (tol 1px)")
+            check(err <= 1.0) { results.last() }
+        }
+        fun checkDot(name: String, f: View) {
+            val (dx, dy) = dotCentroid(f)
+            val ex = kotlin.math.abs(dx - expectDotCx); val ey = kotlin.math.abs(dy - expectDotCy)
+            results.add("$name dotCentre=(${dx},${dy})px expected=(${expectDotCx},${expectDotCy})px err=(${ex},${ey})px (tol 2px)")
+            check(ex <= 2.0 && ey <= 2.0) { results.last() }
+        }
+        // Row near pill bottom: clear of camera marker, dot and text,
+        // black run containing the centre is the pill chord.
+        checkCentre("A compact", frameA, dp(32)); checkDot("A compact", frameA)
+        run {
+            // Expanded: row below the circles, min/max black = card edges.
+            val (ox, oy) = frameOrigin(frameB); val y = oy + dp(50)
+            var l = screenW; var r = -1
+            for (x in 0 until screenW) if (isBlack(bmp.getPixel(ox + x, y))) {
+                if (x < l) l = x; if (x > r) r = x
+            }
+            val c = (l + r) / 2.0; val err = kotlin.math.abs(c - camCx); val w = r - l + 1
+            results.add("B expanded cardCentre=${c}px cameraCentre=${camCx}px err=${err}px (tol 1px) cardWidth=${w}px expected=${expW}px")
+            check(err <= 1.0 && w >= expW - 2) { results.last() }
+        }
+        checkDot("B expanded", frameB)
+        morphFrames.forEachIndexed { i, f ->
+            checkCentre("C frame${i + 1}", f, dp(32)); checkDot("C frame${i + 1}", f)
+        }
+        // Text pixels inside the camera-gap zone (frame A): white-ish
+        // pixels with x in the gap, outside the camera marker circle.
+        run {
+            val (ox, oy) = frameOrigin(frameA)
+            var inGap = 0; var rightOfGap = 0
+            for (y in 0 until compactH) for (x in 0 until screenW) {
+                val px = bmp.getPixel(ox + x, oy + y)
+                if (Color.red(px) > 200 && Color.green(px) > 200 && Color.blue(px) > 200) {
+                    val dx = x - camCx; val dy = y - compactH / 2
+                    if (kotlin.math.abs(dx) < camGap / 2 && dx * dx + dy * dy > (camD / 2 + 2) * (camD / 2 + 2)) inGap++
+                    if (dx >= camGap / 2) rightOfGap++
+                }
+            }
+            results.add("A textPixelsInCameraGap=$inGap (tol 0) textPixelsRightOfGap=$rightOfGap")
+            check(inGap == 0) { results.last() }
+            check(rightOfGap > 50) { "compact text missing right of camera: $rightOfGap" }
+        }
+        println("QC140-MEASURE density=$density camCx=${camCx}px camD=${camD}px compactW=${compactW}px")
+        results.forEach { println("QC140-MEASURE $it PASS") }
+    }
+
     private class FakeHost(override val palette: Palette) : ContentBinder.Host {
         override fun hideContent(a: IslandActivity) = false
         override fun open(a: IslandActivity) {}

@@ -19,17 +19,30 @@ class PrivacyDotLogicTest {
         assertFalse(PrivacyDotLogic.visible(false, cameraInUse = true, micInUse = true))
     }
 
-    @Test fun portraitDotSnugLeftOfCameraSameEveryState() {
-        // camGap 34px (camD 24 + 10dp at 1x), dp9 = 9px.
-        assertEquals(-26f, PrivacyDotLogic.portraitOffsetXPx(34, 9), 0.001f)
-        // Centre Y is the camera row centre, compact or expanded alike.
-        assertEquals(18, PrivacyDotLogic.portraitCenterYPx(36))
+    @Test fun portraitDotDerivedFromCutoutBounds() {
+        // 1.4.0 automatic geometry: cutout centre (540, 60)px, diameter
+        // 72px, dot 21px, gap 6px. Dot right edge = hole left edge - gap
+        // = 540-36-6 = 498; centre X = 498-10.5 = 487.5. Centre Y is
+        // EXACTLY the cutout centre Y (no manual down nudge).
+        assertEquals(487.5f, PrivacyDotLogic.portraitCenterXPx(540, 72, 21, 6), 0.001f)
+        assertEquals(60f, PrivacyDotLogic.portraitCenterYPx(60), 0.001f)
+        assertEquals(-52.5f, PrivacyDotLogic.portraitOffsetXPx(72, 21, 6), 0.001f)
+        // A different phone (centre 393, d 48, dot 14, gap 4) derives
+        // itself: 393-24-4-7 = 358.
+        assertEquals(358f, PrivacyDotLogic.portraitCenterXPx(393, 48, 14, 4), 0.001f)
+    }
+
+    @Test fun landscapeDotExactlyAboveCamera() {
+        // Side cutout centre (60, 540), d 72, dot 21, gap 6: centre X
+        // is the cutout centre X exactly; bottom edge = hole top - gap.
+        assertEquals(60f, PrivacyDotLogic.landscapeCenterXPx(60), 0.001f)
+        assertEquals(487.5f, PrivacyDotLogic.landscapeCenterYPx(540, 72, 21, 6), 0.001f)
     }
 
     @Test fun landscapeDotTowardCameraSide() {
         assertEquals(-44f, PrivacyDotLogic.poniOffsetXPx(camSideLeft = true, dp44Px = 44), 0.001f)
         assertEquals(44f, PrivacyDotLogic.poniOffsetXPx(camSideLeft = false, dp44Px = 44), 0.001f)
-        assertEquals(-21f, PrivacyDotLogic.sideOffsetYPx(camDPx = 24, dp9Px = 9), 0.001f)
+        assertEquals(-19.5f, PrivacyDotLogic.sideOffsetYPx(camDPx = 24, dotSizePx = 7, gapPx = 4), 0.001f)
         assertEquals(11, PrivacyDotLogic.PONI_TOP_CENTER_DP)
     }
 }

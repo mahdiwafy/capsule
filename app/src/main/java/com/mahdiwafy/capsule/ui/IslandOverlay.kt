@@ -216,9 +216,19 @@ class IslandOverlay(
     private fun dp(v: Float) = ctx.dp(v)
 
     // ---- views
-    private val root = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+    /**
+     * 1.4.0: root is a FrameLayout and the pill is centred in it
+     * (Gravity.CENTER_HORIZONTAL) — the drawing window is centred on
+     * the camera, so the island centre IS the camera centre by
+     * construction. Queue circles are siblings placed by translation
+     * (applyBubblePositions) and take no part in the pill's layout.
+     * The old horizontal LinearLayout group (left host + pill + right
+     * host) plus a compensation translation shifted the pill/expanded
+     * card right by ~bubbleW/2 whenever only one side had a circle
+     * (expanded portrait shows only the left/call circle), and the
+     * group overflowed the screen when the card was near full width.
+     */
+    private val root = FrameLayout(ctx).apply {
         clipChildren = false; clipToPadding = false
     }
     private val pillBg = PillBackground()
@@ -275,13 +285,18 @@ class IslandOverlay(
         val show = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
             prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
         val size = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
+        // 1.4.0: centre derived automatically from the cutout bounds
+        // (geo.camCenterX/Y + geo.camD from computeGeo) — snug left of
+        // the hole in portrait with centre Y exactly on the camera
+        // axis, snug above it in landscape. No manual dp nudges.
+        val gap = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP)
         val cxPx: Int; val cyPx: Int
         if (geo.landscape) {
-            cxPx = geo.camCenterX + dp(3)
-            cyPx = geo.camCenterY + com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(geo.camD, dp(5)).toInt()
+            cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterXPx(geo.camCenterX).toInt()
+            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterYPx(geo.camCenterY, geo.camD, size, gap).toInt()
         } else {
-            cxPx = geo.cx + com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(geo.camGap, dp(5)).toInt()
-            cyPx = geo.top + com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(geo.compactH) + dp(3)
+            cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterXPx(geo.camCenterX, geo.camD, size, gap).toInt()
+            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(geo.camCenterY).toInt()
         }
         val x = cxPx - size / 2; val y = cyPx - size / 2
         val color = com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value)
@@ -489,11 +504,8 @@ class IslandOverlay(
     private var sideBoxW = 0
     private var sideBoxH = 0
     private val sideMorphRect = Rect()
-    // Bubble recentre compensation (width reserved once, see applyBubble).
-    private var bubbleProgR = 1f
-    private var bubbleProgL = 1f
-    private var bubbleActiveR = false
-    private var bubbleActiveL = false
+    // Queue-circle host width (circle + 6dp gap). 1.4.0: hosts are
+    // translation-placed siblings; they never affect pill layout.
     private var bubbleW = 0
     private var animator: ValueAnimator? = null // reduced-motion path only
     /** Apple-style spring driving width/height/radius together; retargeting keeps velocity. */
@@ -667,17 +679,19 @@ class IslandOverlay(
         privacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
         privacyDot.isVisible = false
         pill.addView(privacyDot, FrameLayout.LayoutParams(dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL))
-        root.addView(leftBubble, LinearLayout.LayoutParams(0, geo.compactH))
-        leftBubble.addView(leftBubbleShadow, FrameLayout.LayoutParams(geo.compactH + leftBubbleShadow.pad * 2, geo.compactH + leftBubbleShadow.pad * 2, Gravity.START or Gravity.CENTER_VERTICAL))
-        leftBubble.addView(leftBubbleCircle, FrameLayout.LayoutParams(geo.compactH, geo.compactH, Gravity.END or Gravity.TOP))
-        leftBubble.isVisible = false
         pillWrap.addView(pillShadow, FrameLayout.LayoutParams(geo.idleW + pillShadow.pad * 2, geo.idleH + pillShadow.pad * 2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         pillWrap.addView(pill, FrameLayout.LayoutParams(geo.idleW, geo.idleH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        root.addView(pillWrap, LinearLayout.LayoutParams(geo.idleW, geo.idleH))
-        bubble.addView(bubbleShadow, FrameLayout.LayoutParams(geo.compactH + bubbleShadow.pad * 2, geo.compactH + bubbleShadow.pad * 2, Gravity.END or Gravity.CENTER_VERTICAL))
-        bubble.addView(bubbleCircle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Pill first: queue circles draw above it when they clamp onto
+        // a near-full-width expanded card's top corner (1.4.0).
+        root.addView(pillWrap, FrameLayout.LayoutParams(geo.idleW, geo.idleH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        leftBubble.addView(leftBubbleShadow, FrameLayout.LayoutParams(geo.compactH + leftBubbleShadow.pad * 2, geo.compactH + leftBubbleShadow.pad * 2, Gravity.END or Gravity.CENTER_VERTICAL))
+        leftBubble.addView(leftBubbleCircle, FrameLayout.LayoutParams(geo.compactH, geo.compactH, Gravity.END or Gravity.CENTER_VERTICAL))
+        leftBubble.isVisible = false
+        root.addView(leftBubble, FrameLayout.LayoutParams(0, geo.compactH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        bubble.addView(bubbleShadow, FrameLayout.LayoutParams(geo.compactH + bubbleShadow.pad * 2, geo.compactH + bubbleShadow.pad * 2, Gravity.START or Gravity.CENTER_VERTICAL))
+        bubble.addView(bubbleCircle, FrameLayout.LayoutParams(geo.compactH, geo.compactH, Gravity.START or Gravity.CENTER_VERTICAL))
         bubble.addView(bubbleBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(14), Gravity.TOP or Gravity.END))
-        root.addView(bubble, LinearLayout.LayoutParams(geo.compactH, geo.compactH))
+        root.addView(bubble, FrameLayout.LayoutParams(geo.compactH, geo.compactH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         bubble.isVisible = false
         expandedHost.isVisible = false
         leftBubble.setOnClickListener { queuePrev?.let { onQueueCircleTap(it) } }
@@ -933,9 +947,16 @@ class IslandOverlay(
         } catch (e: Exception) { null } else null
         val camSideLeft = sideCut?.let { it.centerX() < sw / 2 }
             ?: (display?.rotation == android.view.Surface.ROTATION_270)
-        val camCenterY = sideCut?.centerY() ?: (sh / 2)
-        val camCenterX = sideCut?.centerX() ?: if (camSideLeft) sbH / 2 else sw - sbH / 2
-        val sideCamD = sideCut?.let { minOf(it.width(), it.height()) }?.takeIf { it >= dp(5) } ?: camD
+        // 1.4.0: geo always carries the real cutout centre + diameter
+        // (portrait: top punch-hole; landscape: side punch-hole), so
+        // the privacy dot and camera gap derive from the cutout bounds
+        // automatically on every phone — no per-device dp offsets.
+        val camCenterY = if (landscape) sideCut?.centerY() ?: (sh / 2) else camCy
+        val camCenterX = if (landscape) sideCut?.centerX() ?: if (camSideLeft) sbH / 2 else sw - sbH / 2 else cx
+        val sideCamD = if (landscape)
+            (sideCut?.let { minOf(it.width(), it.height()) }?.takeIf { it >= dp(5) } ?: camD)
+                .coerceAtMost(maxCam)
+        else camD
         return Geo(sw, sh, cx, top, idle, idle, camD + dp(10), expandedW, compactH, compactW, landscape,
             camSideLeft, camCenterY, sideCamD, camCenterX, expandedMargin)
     }
@@ -1125,18 +1146,41 @@ class IslandOverlay(
         host.scaleX = v[0]; host.scaleY = v[0]
         host.alpha = ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f)
         (if (host === bubble) bubbleShadow else leftBubbleShadow).setStrength(host.alpha)
-        // 1.3.2: host width is reserved ONCE in setBubbles (no per-frame
-        // layoutParams/requestLayout while the circle springs). The pill
-        // recentring the old width animation produced is reproduced with
-        // a translation: reserving the right host shifts the group-centred
-        // pill left by bubbleW/2, so compensate +(1-progress)*bubbleW/2
-        // (mirror for the left host) and let it ease to the final offset.
-        val prog = if (bubbleW > 0) (v[1] / bubbleW).coerceIn(0f, 1f) else 1f
-        if (host === bubble) { bubbleProgR = prog; bubbleActiveR = host.isVisible }
-        else { bubbleProgL = prog; bubbleActiveL = host.isVisible }
-        val compR = if (bubbleActiveR) 1f - bubbleProgR else 0f
-        val compL = if (bubbleActiveL) 1f - bubbleProgL else 0f
-        pillWrap.translationX = bubbleW / 2f * (compR - compL)
+        // 1.4.0: NO pill compensation translation. The pill is centred
+        // in the root FrameLayout by gravity and circles are placed by
+        // translation beside it (applyBubblePositions); the old
+        // compensation (for a LinearLayout group that already reserved
+        // both hosts symmetrically) double-counted and left the pill
+        // shifted ~bubbleW/2 right whenever one side had no circle —
+        // the expanded card menceng kanan, compact text sliding behind
+        // the camera. pillWrap.translationX stays 0 forever.
+        if (pillWrap.translationX != 0f) pillWrap.translationX = 0f
+        applyBubblePositions()
+    }
+
+    /**
+     * Place both queue-circle hosts beside the pill's CURRENT visual
+     * width, clamped on screen. Translation only — called from the
+     * bubble springs and from applyPill (morph frames), never layout.
+     * The island centre never moves: circles follow the pill, not the
+     * other way round.
+     */
+    private fun applyBubblePositions() {
+        if (!::geo.isInitialized || bubbleW <= 0) return
+        val size = (bubbleW - dp(6)).coerceAtLeast(1)
+        val centre = geo.cx + if (geo.landscape) 0 else dp(prefs.offsetX)
+        val maxOffset = minOf(centre, geo.screenW - centre) - dp(4) - size / 2
+        val offset = MorphLogic.circleCenterOffsetPx(curW.coerceAtLeast(1), size, dp(6), maxOffset)
+        // Host is bubbleW wide (circle + 6dp gap on the pill side);
+        // host centre sits bubbleW/2 - size/2 = 3dp beyond the circle
+        // centre toward the pill... circle is flush with the host's
+        // inner edge, so host centre = circle centre ∓ 3dp.
+        val hostOffset = offset + dp(3)
+        leftBubble.translationX = -hostOffset.toFloat()
+        bubble.translationX = hostOffset.toFloat()
+        // Call-circle touch target follows the left circle exactly.
+        callCircleLeftPx = centre - offset - size / 2
+        if (callLeftActive) updateCallLeftTouch()
     }
 
     /** The small vertical pill at the landscape side camera, for the ongoing activity. */
@@ -1220,7 +1264,9 @@ class IslandOverlay(
         sideBadge.isVisible = false // queue circle replaces the +N badge
         // Single privacy dot, at the camera: side pill wins over poni.
         sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
-        sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(geo.camD, dp(5))
+        sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(
+            geo.camD, dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP),
+            dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP))
         sidePrivacyDot.alpha = 1f
         sidePrivacyDot.isVisible = false // 1.3.8 anchored dot window
         // Second ongoing activity: small circle beyond one end of the pill.
@@ -1493,6 +1539,19 @@ class IslandOverlay(
     }
 
 
+    /** Measure compact label text at the binder's size/weight (13sp
+     *  bold; chrono 14sp) so pill width follows real text, not length
+     *  guesses — the automatic-geometry rule (1.4.0). */
+    private val compactPaint = android.graphics.Paint().apply {
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        isAntiAlias = true
+    }
+    private fun measureCompactText(text: CharSequence, sp: Float): Int {
+        compactPaint.textSize = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP, sp, ctx.resources.displayMetrics)
+        return kotlin.math.ceil(compactPaint.measureText(text.toString())).toInt()
+    }
+
     private fun render(target: Mode, a: IslandActivity?) {
         val privacyNow = prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value)
         // Queue circles around the displayed activity: next on the right, previous on
@@ -1555,13 +1614,16 @@ class IslandOverlay(
         privacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
         privacyDot.alpha = 1f
         privacyOffsetX = if (!geo.landscape)
-            com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(geo.camGap, dp(5))
+            com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(
+                geo.camD, dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP),
+                dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP))
         else com.mahdiwafy.capsule.core.PrivacyDotLogic.poniOffsetXPx(geo.camSideLeft, dp(44))
         val dotPx = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
         privacyDot.layoutParams = when {
             !geo.landscape ->
                 FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER_HORIZONTAL or Gravity.TOP)
-                    .apply { topMargin = max(0, com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(geo.compactH) - dotPx / 2) }
+                    // Centre Y = cutout centre Y relative to the pill top (geo.top).
+                    .apply { topMargin = max(0, geo.camCenterY - geo.top - dotPx / 2) }
             target == Mode.EXPANDED ->
                 FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER_HORIZONTAL or Gravity.TOP)
                     .apply { topMargin = max(0, dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.PONI_TOP_CENTER_DP) - dotPx / 2) }
@@ -1706,6 +1768,38 @@ class IslandOverlay(
                 applyLook(act)
                 // Queue circles beside the poni/pill: swipe or tap one to swap.
                 setBubbles(queueNext, queuePrev)
+                // 1.4.0: measure the actual trailing/leading content so
+                // the portrait pill can grow SYMMETRICALLY around the
+                // camera until the text fits its slot (or ellipsizes at
+                // the camera-gap edge) — never behind the punch-hole.
+                val avatarPx = (g.compactH * 0.74f).roundToInt()
+                val hidden = hideContent(act)
+                val leftNeed: Int; val rightNeed: Int
+                if (act.kind == Kind.CALL && act.incoming) {
+                    val name = if (hidden) (act.appLabel ?: "Call") else act.title
+                    leftNeed = sidePad + avatarPx + dp(8) +
+                        minOf(measureCompactText(name, 13f), dp(130)) +
+                        if (binder.privacyDotVisible) dp(14) else 0
+                    val answer = act.actions.firstOrNull {
+                        it.style == com.mahdiwafy.capsule.core.ActionStyle.POSITIVE }
+                    val answerW = if (answer != null)
+                        max(dp(88), measureCompactText(
+                            answer.title?.toString()?.takeIf { it.isNotBlank() } ?: "Answer", 13f) + dp(40))
+                    else measureCompactText("Call", 13f)
+                    rightNeed = sidePad + answerW
+                } else {
+                    leftNeed = sidePad + avatarPx
+                    val trailingW = when {
+                        act.kind == Kind.MEDIA -> (avatarPx * 0.85f).roundToInt()
+                        act.kind == Kind.PROGRESS -> (avatarPx * 0.8f).roundToInt()
+                        act.chronoBase > 0 -> measureCompactText(
+                            com.mahdiwafy.capsule.core.chronoText(act), 14f)
+                        else -> measureCompactText(
+                            if (hidden) (act.appLabel ?: "Message")
+                            else (act.compactText ?: act.title), 13f)
+                    }
+                    rightNeed = sidePad + trailingW
+                }
                 if (g.landscape) {
                     // Small notch hanging from the top edge. Poni20: poni19
                     // (0.72x height, ~33dp) felt too small and the avatar sat
@@ -1719,11 +1813,19 @@ class IslandOverlay(
                     // in landscape, so the old 280-420dp width was mostly
                     // empty black between icon and text.
                     val cap = if (act.kind == Kind.CALL && act.incoming) dp(340) else dp(300)
-                    val w = dp(176 + textLen * 8).coerceIn(dp(200), minOf(cap, g.screenW - dp(24)))
+                    // Poni stays centred; circles clamp beside it, and
+                    // the width cap leaves room for them when present.
+                    val w = dp(176 + textLen * 8).coerceIn(dp(200),
+                        minOf(cap, g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160)))
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
                 } else {
-                    val w = (g.compactW + extra).coerceAtMost(g.screenW - dp(24))
+                    // Symmetric around the camera (MorphLogic): slot
+                    // width from measured content, old factor width as
+                    // the floor, screen minus queue circles as the cap.
+                    val maxW = (g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(g.camGap + dp(40))
+                    val w = MorphLogic.compactWidthPx(
+                        leftNeed, rightNeed, g.camGap, g.compactW + extra, maxW)
                     lockHost(compactRow, w, g.compactH)
                     animateTo(w, g.compactH, pillRadius(g.compactH))
                 }
@@ -1881,11 +1983,13 @@ class IslandOverlay(
         // recentres on the spring instead of jumping when the queue empties.
         if (next != null || prev != null) bubbleW = size + dp(6)
         else if (!bubble.isVisible && !leftBubble.isVisible) bubbleW = 0
-        // Reserve both host widths once (see applyBubble compensation).
+        // Host widths set once per render; position is translation
+        // (applyBubblePositions) and never shifts the pill (1.4.0).
         for (host in listOf(bubble, leftBubble)) {
-            val lp = host.layoutParams as? LinearLayout.LayoutParams ?: continue
+            val lp = host.layoutParams as? FrameLayout.LayoutParams ?: continue
             if (lp.width != bubbleW) { lp.width = bubbleW; host.layoutParams = lp }
         }
+        applyBubblePositions()
         // Hosts are size+6dp wide; the 6dp is the gap beside the pill on
         // both sides, so circles sit mirror-symmetric around the pill.
         bindBubble(bubble, bubbleCircle, next, size, Gravity.END, bubbleSpring)
@@ -1913,15 +2017,11 @@ class IslandOverlay(
      */
     private fun applyCallLeft() {
         if (!::geo.isInitialized) return
-        if (callLeftProg <= 0f && !callLeftActive) {
-            if (leftBubble.translationX != 0f) leftBubble.translationX = 0f
-            updateCallLeftTouch()
-            return
-        }
-        val rootW = if (params.width > 1) params.width else geo.screenW
-        val groupW = bubbleW * 2 + pillBoxW.coerceAtLeast(curW)
-        callCircleLeftPx = (params.x + (rootW - groupW) / 2f).toInt()
-        leftBubble.translationX = 0f
+        // 1.4.0: the call circle is the adjacent left queue circle,
+        // placed by applyBubblePositions beside the camera-centred
+        // pill (clamped on screen over a wide expanded card). No slide
+        // translation of its own, and it never moves the pill.
+        applyBubblePositions()
         updateCallLeftTouch()
     }
 
@@ -1948,9 +2048,14 @@ class IslandOverlay(
         host: FrameLayout, circleView: FrameLayout, a: IslandActivity?, size: Int,
         gravity: Int, spring: SpringMotion,
     ) {
-        (host.layoutParams as LinearLayout.LayoutParams).apply {
+        (host.layoutParams as FrameLayout.LayoutParams).apply {
+            width = bubbleW
             height = if (geo.landscape) size else geo.compactH
-            topMargin = 0
+            // Circle centre on the camera row (portrait) / poni row
+            // (landscape), independent of expanded card height.
+            topMargin = if (geo.landscape) max(0, ((geo.compactH * 0.82f).roundToInt() - size) / 2)
+                        else max(0, (geo.compactH - size) / 2)
+            this.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
         if (a == null) {
             host.tag = null
@@ -1974,7 +2079,10 @@ class IslandOverlay(
             circleView.addView(binder.bubbleIcon(a, inner), FrameLayout.LayoutParams(inner, inner, Gravity.CENTER))
         }
         (circleView.layoutParams as FrameLayout.LayoutParams).apply {
-            width = size; height = size; this.gravity = gravity or Gravity.CENTER_VERTICAL
+            width = size; height = size
+            // Flush with the host's inner (pill-side) edge; the 6dp
+            // remainder of the host is the gap beside the pill.
+            this.gravity = (if (host === bubble) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
         }
         val shadow = if (host === bubble) bubbleShadow else leftBubbleShadow
         (shadow.layoutParams as FrameLayout.LayoutParams).apply {
@@ -1982,7 +2090,7 @@ class IslandOverlay(
             this.gravity = gravity or Gravity.CENTER_VERTICAL
             // Centre the shadow on the circle: it extends pad past the host
             // edge the circle is flush with (clipChildren is off).
-            if (gravity == Gravity.END) marginEnd = -shadow.pad else marginStart = -shadow.pad
+            if (host === bubble) marginStart = -shadow.pad else marginEnd = -shadow.pad
         }
         shadow.shape(size, size, size / 2f)
         host.contentDescription = "Switch to ${a.title}"
@@ -2004,11 +2112,10 @@ class IslandOverlay(
     private fun bubbleOutDone() {
         if (!bubble.isVisible && !leftBubble.isVisible && bubbleW != 0) {
             bubbleW = 0
-            bubbleActiveR = false; bubbleActiveL = false
             pillWrap.translationX = 0f
             if (!callLeftActive) { callLeftProg = 0f; leftBubble.translationX = 0f; updateCallLeftTouch() }
             for (host in listOf(bubble, leftBubble)) {
-                (host.layoutParams as? LinearLayout.LayoutParams)?.let {
+                (host.layoutParams as? FrameLayout.LayoutParams)?.let {
                     if (it.width != 0) { it.width = 0; host.layoutParams = it }
                 }
             }
@@ -2521,8 +2628,9 @@ class IslandOverlay(
     private fun layoutPillBox(boxW: Int, boxH: Int, topMargin: Int) {
         if (boxW == pillBoxW && boxH == pillBoxH && topMargin == pillBoxTop) return
         pillBoxW = boxW; pillBoxH = boxH; pillBoxTop = topMargin
-        (pillWrap.layoutParams as? LinearLayout.LayoutParams)?.apply {
+        (pillWrap.layoutParams as? FrameLayout.LayoutParams)?.apply {
             width = boxW; height = boxH; this.topMargin = topMargin
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
         (pill.layoutParams as? FrameLayout.LayoutParams)?.apply { width = boxW; height = boxH }
         (pillShadow.layoutParams as? FrameLayout.LayoutParams)?.apply {
@@ -2552,6 +2660,9 @@ class IslandOverlay(
         pill.invalidate()
         // Privacy dot sits at the morph edge, not the box edge.
         privacyDot.translationX = -(pillBoxW - w) / 2f + privacyOffsetX
+        // Queue circles ride beside the morphing pill edge (1.4.0);
+        // the pill centre itself is fixed on the camera.
+        if (bubbleW > 0) applyBubblePositions()
         if (callLeftActive || callLeftProg > 0f) applyCallLeft()
         pill.pivotX = pillBoxW / 2f
         pill.pivotY = h / 2f

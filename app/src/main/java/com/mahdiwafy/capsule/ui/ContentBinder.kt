@@ -86,7 +86,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 ring
             }
             a.chronoBase > 0 -> {
-                val tv = label(chronoText(a), a.accent, 14f, bold = true).apply { tag = "morph-title" }
+                val tv = label(chronoText(a), a.accent, 14f, bold = true).apply {
+                    tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }
                 host.addTicker { tv.text = chronoText(a) }
                 right.addView(tv, trailingParams()); tv
             }
@@ -96,7 +98,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                     Kind.MESSAGE, Kind.NOTE, Kind.GENERIC, Kind.NAVIGATION, Kind.LIVE -> pal.fg
                     else -> a.accent
                 }
-                label(txt, color, 13f, bold = true).apply { tag = "morph-title" }.also { right.addView(it, trailingParams()) }
+                label(txt, color, 13f, bold = true).apply {
+                    tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }.also { right.addView(it, trailingParams()) }
             }
         }
         trailing.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -156,8 +160,16 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
     }
 
+    /**
+     * Trailing compact content is hard-bounded to the right slot
+     * (1.4.0): MATCH_PARENT width with end gravity inside the label, so
+     * a long title ellipsizes at the slot's left edge — which is the
+     * camera-gap edge — and can never run behind the punch-hole. The
+     * old WRAP_CONTENT label measured past its slot on long titles
+     * ("GDGOC UNES..." disappearing behind the camera).
+     */
     private fun trailingParams() = FrameLayout.LayoutParams(
-        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL
+        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL
     )
 
     /** Round image (album art / avatar) or icon for the left side of the pill. */

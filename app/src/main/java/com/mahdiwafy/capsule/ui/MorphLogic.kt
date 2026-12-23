@@ -54,4 +54,42 @@ object MorphLogic {
         val t = ((h - compactH).toFloat() / rangePx).coerceIn(0f, 1f)
         return (fullOffsetPx * t).toInt()
     }
+
+    /**
+     * Compact pill width (1.4.0): the pill grows SYMMETRICALLY around
+     * the camera. Left and right content slots are always equal
+     * ((w - camGap) / 2 each), so the reserved camera gap stays centred
+     * on the punch-hole and trailing text can never run behind it: the
+     * width is driven by whichever side needs more room, at least
+     * [minWPx], and capped at [maxWPx] (screen minus queue circles) —
+     * past the cap the text ellipsizes inside its slot, stopping at the
+     * gap edge instead of crossing the camera.
+     */
+    fun compactWidthPx(leftNeedPx: Int, rightNeedPx: Int, camGapPx: Int,
+                       minWPx: Int, maxWPx: Int): Int {
+        val slot = max(max(leftNeedPx, rightNeedPx), (minWPx - camGapPx) / 2)
+        return (slot * 2 + camGapPx).coerceIn(camGapPx + 2, max(maxWPx, camGapPx + 2))
+    }
+
+    /** Left edge of the right content slot, from the pill's left edge.
+     *  Trailing text lives in [this, pillW] and stops before the camera. */
+    fun rightSlotLeftPx(pillWPx: Int, camGapPx: Int): Int = (pillWPx + camGapPx) / 2
+
+    /**
+     * Queue-circle centre offset from the island centre (1.4.0). The
+     * main pill/expanded card is ALWAYS centred on the camera; circles
+     * are placed beside it by translation and never take part in the
+     * pill's layout, so adding one or two circles cannot shift the
+     * island (the 1.3.7-1.3.9 LinearLayout group + compensation
+     * translation pushed the expanded card right by ~bubbleW/2
+     * whenever only one side had a circle). When the card is nearly
+     * screen-wide the offset clamps so the circle stays on screen,
+     * overlapping the card's top corner instead of pushing it aside.
+     * [maxOffsetPx] is the largest centre offset that keeps the circle
+     * inside the screen edge.
+     */
+    fun circleCenterOffsetPx(pillWPx: Int, circleSizePx: Int, gapPx: Int, maxOffsetPx: Int): Int {
+        val natural = pillWPx / 2 + gapPx + circleSizePx / 2
+        return min(natural, max(maxOffsetPx, 0))
+    }
 }

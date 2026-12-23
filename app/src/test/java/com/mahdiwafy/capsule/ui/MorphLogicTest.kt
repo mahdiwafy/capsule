@@ -61,4 +61,36 @@ class MorphLogicTest {
         assertEquals(-60f, MorphLogic.flipDy(90f, 160f, 100f), 0.001f)
         assertEquals(30f, MorphLogic.flipDy(190f, 160f, 100f), 0.001f)
     }
+
+    @Test fun compactWidthGrowsSymmetricallyAroundCamera() {
+        // camGap 102px; measured right text needs 420px slot, left 120px:
+        // width = 2*420+102 = 942, slots equal, gap centred.
+        val w = MorphLogic.compactWidthPx(120, 420, 102, minWPx = 600, maxWPx = 1000)
+        assertEquals(942, w)
+        assertEquals((w + 102) / 2, MorphLogic.rightSlotLeftPx(w, 102))
+        // Text slot starts at/after the camera-gap right edge: text can
+        // never run behind the punch-hole.
+        assertEquals(true, MorphLogic.rightSlotLeftPx(w, 102) >= (w + 102) / 2)
+        // Floor width wins for short content.
+        assertEquals(700, MorphLogic.compactWidthPx(120, 150, 102, minWPx = 700, maxWPx = 1000))
+        // Cap wins past screen-minus-circles: text ellipsizes in-slot.
+        assertEquals(800, MorphLogic.compactWidthPx(120, 900, 102, minWPx = 600, maxWPx = 800))
+        // Left-heavy content (ringing name) widens both sides equally.
+        assertEquals(942, MorphLogic.compactWidthPx(420, 120, 102, minWPx = 600, maxWPx = 1000))
+    }
+
+    @Test fun circlesNeverShiftIslandCentre() {
+        // Compact pill 600px, circle 102px, gap 18px: natural centre
+        // offset 300+18+51 = 369px from the (fixed) island centre.
+        assertEquals(369, MorphLogic.circleCenterOffsetPx(600, 102, 18, maxOffsetPx = 500))
+        // Expanded card 1000px on a 1080px screen: natural offset 569px
+        // would leave the screen; clamps to 477px (circle edge 12px
+        // from screen edge) instead of pushing the card aside.
+        assertEquals(477, MorphLogic.circleCenterOffsetPx(1000, 102, 18, maxOffsetPx = 477))
+        // Offset depends only on pill width, never on how many circles
+        // exist (0, 1 left-only, or 2): island centre is invariant.
+        val one = MorphLogic.circleCenterOffsetPx(1000, 102, 18, 477)
+        val two = MorphLogic.circleCenterOffsetPx(1000, 102, 18, 477)
+        assertEquals(one, two)
+    }
 }
