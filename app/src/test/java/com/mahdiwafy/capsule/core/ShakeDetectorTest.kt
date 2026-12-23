@@ -4,6 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
@@ -108,6 +109,76 @@ class ShakeDetectorTest {
         var t = d.rest(0)
         for (ly in listOf(3f, 7f, 5f, -2f, -4f, 0f)) {
             assertFalse(d.feed(0f, g + ly, 0f, t)); t += 40
+        }
+    }
+
+    /**
+     * One-sided sideways tilt (MacroDroid "shake sideways"): phone upright,
+     * quickly rolled to [deg] on ONE side and held there — no wiggle back.
+     * Raw vector is pure gravity rotated in the x-y plane.
+     */
+    private fun ShakeDetector.tilt(t0: Long, anglesDeg: List<Float>): Boolean {
+        var t = t0; var fired = false
+        for (deg in anglesDeg) {
+            val rad = Math.toRadians(deg.toDouble())
+            if (feed((g * sin(rad)).toFloat(), (g * cos(rad)).toFloat(), 0f, t)) fired = true
+            t += 40
+        }
+        return fired
+    }
+
+    @Test fun oneSidedSidewaysTiltTriggersOnLight() {
+        // Quick ~27° tilt to the left (negative x, right-hand grip), held.
+        // No reversal, no second side — this is Wafy's actual gesture.
+        val d = ShakeDetector(3)
+        val t = d.rest(0)
+        assertTrue(d.tilt(t, listOf(-8f, -18f, -25f, -27f, -27f, -27f)))
+    }
+
+    @Test fun oneSidedSidewaysTiltTriggersOnNormal() {
+        val d = ShakeDetector(2)
+        val t = d.rest(0)
+        assertTrue(d.tilt(t, listOf(-10f, -24f, -36f, -38f, -38f, -38f)))
+    }
+
+    @Test fun gentleTiltDoesNotTriggerOnHard() {
+        val d = ShakeDetector(1)
+        val t = d.rest(0)
+        assertFalse(d.tilt(t, listOf(-8f, -18f, -25f, -27f, -27f, -27f)))
+        val t2 = d.rest(t + 2_000)
+        assertTrue(d.tilt(t2, listOf(-14f, -32f, -46f, -48f, -48f, -48f)))
+    }
+
+    @Test fun slowSidewaysTiltNeverTriggers() {
+        // Same final angle as a Light flick, reached slowly (low jerk):
+        // deliberately turning the phone to show someone, not a hentakan.
+        val d = ShakeDetector(3)
+        val t = d.rest(0)
+        assertFalse(d.tilt(t, (1..16).map { -it * 2.5f } + listOf(-40f, -40f, -40f)))
+    }
+
+    @Test fun forwardPitchTiltDoesNotTrigger() {
+        // Fast tilt forward (gravity rotates into z, x stays ~0): not sideways.
+        val d = ShakeDetector(3)
+        var t = d.rest(0)
+        for (deg in listOf(10f, 24f, 36f, 38f, 38f, 38f)) {
+            val rad = Math.toRadians(deg.toDouble())
+            assertFalse(d.feed(0f, (g * cos(rad)).toFloat(), (g * sin(rad)).toFloat(), t)); t += 40
+        }
+    }
+
+    @Test fun walkingRollSwayNeverTriggers() {
+        // Walking with the phone rolling ±12° at step cadence plus vertical
+        // bob, on Light: angle and baseline gates must reject it.
+        val d = ShakeDetector(3)
+        var t = d.rest(0)
+        repeat(150) { i ->
+            val phase = 2 * PI * 1.8 * (i * 0.04)
+            val rad = Math.toRadians(12.0 * sin(phase))
+            val bob = (3.0 * sin(phase * 2)).toFloat()
+            assertFalse("walking sway $i", d.feed(
+                (g * sin(rad)).toFloat(), (g * cos(rad)).toFloat() + bob, 0f, t))
+            t += 40
         }
     }
 

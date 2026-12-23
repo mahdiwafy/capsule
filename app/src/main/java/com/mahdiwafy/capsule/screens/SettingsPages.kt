@@ -65,11 +65,12 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         slider(size, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
         slider(size, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
         slider(size, "Opacity", Prefs.OPACITY, 20f, 100f, 100f, "%")
+        sw(size, "Outline", Prefs.HAIRLINE_OUTLINE, true, "Hairline edge highlight")
         sw(size, "Glow outline", Prefs.OUTLINE, false)
         slider(size, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")
         val pop = hig.section(column, "Pop-ups")
         pop.add(hig.segmented("Width", listOf("Narrow", "Standard", "Wide"), prefs.popupWidth) {
-            prefs.setInt(Prefs.POPUP_WIDTH, it); build(PAGE_LOOK)
+            prefs.setInt(Prefs.POPUP_WIDTH, it) // segmented glides in place; no rebuild
         })
         sw(pop, "Larger text", Prefs.POPUP_LARGE_TEXT, false)
         val fit = hig.section(column, "Fit", "Calibrate shows the resting island in red.")
@@ -134,14 +135,17 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         slider(s, "Preview time", Prefs.PEEK_SECONDS, 2f, 10f, 5f, " s")
         s.add(hig.segmented("Haptics", listOf("Off", "Soft", "Normal", "Strong"), prefs.hapticIntensity) { level ->
             prefs.setHapticIntensity(level)
-            Haptics.play(a, Haptics.Moment.TAP, level)
-            build(PAGE_BEHAVIOUR)
+            Haptics.play(a, Haptics.Moment.TAP, level) // no rebuild: thumb glides
         })
         val sh = hig.section(column, "Shake", "One sideways flick. Screen on and unlocked only.")
         sw(sh, "Shake for volume", Prefs.SHAKE_VOLUME, true)
         sh.add(hig.segmented("Sensitivity", listOf("Hard", "Normal", "Light"),
             (prefs.shakeSensitivity - 1).coerceIn(0, 2)) {
-            prefs.setInt(Prefs.SHAKE_SENSITIVITY, it + 1); build(PAGE_BEHAVIOUR)
+            prefs.setInt(Prefs.SHAKE_SENSITIVITY, it + 1) // no rebuild: thumb glides
+        })
+        sh.add(hig.segmented("Volume style", listOf("Island slider", "System slider"),
+            prefs.shakeVolumeStyle) {
+            prefs.setInt(Prefs.SHAKE_VOLUME_STYLE, it) // no rebuild: thumb glides
         })
         val h = hig.section(column, "Hide")
         sw(h, "Message text on lock screen", Prefs.PRIVACY_LOCK, true)

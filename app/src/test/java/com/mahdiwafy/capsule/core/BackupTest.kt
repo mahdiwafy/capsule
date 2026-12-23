@@ -13,6 +13,8 @@ class BackupTest {
             "haptic_intensity" to 3,
             "shake_volume" to true,
             "shake_sensitivity" to 1,
+            "shake_volume_style" to 1,
+            "hairline_outline" to false,
             "tools" to "note,inbox,otp",
             "blocked_apps" to setOf("com.example.a", "com.example.b"),
             "note" to "Gate B12",
@@ -36,6 +38,8 @@ class BackupTest {
         assertEquals("ocean", data.files["island"]?.get("theme"))
         assertEquals(3, data.files["island"]?.get("haptic_intensity"))
         assertEquals(true, data.files["island"]?.get("shake_volume"))
+        assertEquals(1, data.files["island"]?.get("shake_volume_style"))
+        assertEquals(false, data.files["island"]?.get("hairline_outline"))
         assertEquals(setOf("com.example.a", "com.example.b"), data.files["island"]?.get("blocked_apps"))
         assertEquals(false, data.files["plugins"]?.get("enabled_calendar"))
         assertEquals(setOf("4", "7"), data.files["plugin_calendar"]?.get("calendars"))

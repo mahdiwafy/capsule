@@ -59,6 +59,8 @@ class Prefs(context: Context) {
     val shakeVolume get() = b(SHAKE_VOLUME, true)
     /** 1 hard shake only, 2 normal, 3 light shake. */
     val shakeSensitivity get() = sp.getInt(SHAKE_SENSITIVITY, 2).coerceIn(1, 3)
+    /** Flick volume style (1.2.0): 0 = island slider (default), 1 = system panel. */
+    val shakeVolumeStyle get() = sp.getInt(SHAKE_VOLUME_STYLE, 0).coerceIn(0, 1)
     val privacyLock get() = b(PRIVACY_LOCK, true)
     val hideLandscape get() = b(HIDE_LANDSCAPE, true)
     val hideFullscreen get() = b(HIDE_FULLSCREEN, false)
@@ -75,6 +77,8 @@ class Prefs(context: Context) {
     /** 20..100 % opacity of the island background (content stays fully visible). */
     val opacity get() = sp.getInt(OPACITY, 100) / 100f
     val outline get() = b(OUTLINE, false)
+    /** Hairline edge highlight on pill/poni/queue circles/side pill (1.2.0, default on). */
+    val hairlineOutline get() = b(HAIRLINE_OUTLINE, true)
     val theme get() = sp.getString(THEME, "black")
     /** Fine-tune the resting island to the exact camera hole (px, can be negative). */
     val holeAdjust get() = sp.getInt(HOLE_ADJUST, 0)
@@ -90,7 +94,7 @@ class Prefs(context: Context) {
     fun setBlocked(pkgs: Set<String>) = sp.edit().putStringSet(BLOCKED_APPS, pkgs).apply()
 
     fun resetLook() = sp.edit().remove(WIDTH_SCALE).remove(HEIGHT_SCALE).remove(ROUNDNESS)
-        .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(OFFSET_X).remove(OFFSET_Y).apply()
+        .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y).apply()
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5)
 
     // Island tools (one page, poni34; layout sanitized by ToolLayout)
@@ -161,6 +165,7 @@ class Prefs(context: Context) {
         const val PRIVACY_LOCK = "privacy_lock"
         const val SHAKE_VOLUME = "shake_volume"
         const val SHAKE_SENSITIVITY = "shake_sensitivity"
+        const val SHAKE_VOLUME_STYLE = "shake_volume_style"
         const val HIDE_LANDSCAPE = "hide_landscape"
         const val HIDE_FULLSCREEN = "hide_fullscreen"
         const val HIDE_FG_APP = "hide_fg_app"
@@ -172,6 +177,7 @@ class Prefs(context: Context) {
         const val ISLAND_COLOR = "island_color"
         const val OPACITY = "opacity"
         const val OUTLINE = "outline"
+        const val HAIRLINE_OUTLINE = "hairline_outline"
         const val THEME = "theme"
         const val HOLE_ADJUST = "hole_adjust"
         const val CALIBRATE = "calibrate"

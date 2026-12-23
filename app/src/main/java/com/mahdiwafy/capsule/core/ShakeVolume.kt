@@ -14,39 +14,52 @@ import android.os.PowerManager
 import kotlin.math.sqrt
 
 /**
- * Flick detection, pure Kotlin (unit-tested). Recalibrated in 1.1.0: the old
- * detector needed two total-acceleration peaks (2.3 g even on Light), which
- * meant shaking hard enough to rattle the camera OIS. Now ONE fast sideways
- * flick is enough.
+ * Flick detection, pure Kotlin (unit-tested). Recalibrated in 1.1.0, and
+ * again in 1.2.0 after real use: the gesture is MacroDroid's "shake
+ * sideways" — phone upright, one fast tilt/hentakan to ONE side (usually
+ * left, held in the right hand), not a wiggle back and forth.
  *
- * How: gravity is estimated with a low-pass filter and subtracted, leaving
- * linear acceleration. A flick is a quick linear peak mostly perpendicular
- * to gravity (sideways, not vertical bobbing), reached with high jerk
- * (acceleration change per second), followed within [WINDOW_MS] by a
- * reversal — acceleration pointing back along the peak direction as the
- * hand stops/returns. Guards against false triggers:
- *  - walking bobs along gravity and is continuous: the perpendicular rule
- *    plus a quiet-baseline gate (no candidate while already moving) reject it;
- *  - a single bump never reverses, so it never triggers;
+ * Two ways to fire, both starting from a quiet hold:
+ *  1. Roll flick (1.2.0): a fast one-sided sideways tilt. Gravity is
+ *     estimated with a low-pass filter and frozen once a candidate starts;
+ *     the tilt shows up as lateral (x) linear acceleration with high jerk,
+ *     and — the part a bump cannot fake — the phone's gravity direction
+ *     ends up rotated by [Preset.rollAngle] or more and stays there for a
+ *     couple of samples at ~1 g (tilted and held, or still tilted at the
+ *     top of the hentakan). No reversal to the other side is required.
+ *  2. Reversal flick (1.1.0): a sideways linear peak with high jerk
+ *     followed within [WINDOW_MS] by acceleration back along the peak
+ *     direction (flick out and snap back).
+ *
+ * Guards against false triggers:
+ *  - walking bobs along gravity, sways only a few degrees and is
+ *    continuous: the sideways rule, the roll-angle threshold and the
+ *    quiet-baseline gate (no candidate while already moving) reject it;
+ *  - a single bump never reverses and never leaves the phone tilted at
+ *    ~1 g, so neither path fires;
+ *  - a slow deliberate tilt reaches the angle but not the jerk;
  *  - pocket use is already impossible: the monitor only listens while the
  *    screen is on and unlocked;
  *  - [COOLDOWN_MS] after a trigger, so one flick shows the panel once.
  *
- * Sensitivity presets (linear peak / reversal / jerk):
- *  1 Hard   10.5 / 6.0 m/s², 105 m/s³ — a deliberate strong shake
- *  2 Normal  7.0 / 4.0 m/s²,  70 m/s³ — an easy flick (default)
- *  3 Light   4.8 / 2.6 m/s²,  50 m/s³ — a gentle flick, far below the old
- *            2.3 g two-peak requirement
+ * Sensitivity presets (reversal peak/reverse/jerk · roll peak/jerk/angle):
+ *  1 Hard   10.5/6.0 m/s², 105 m/s³ · 6.5 m/s², 60 m/s³, 36° — deliberate
+ *  2 Normal  7.0/4.0 m/s²,  70 m/s³ · 4.8 m/s², 40 m/s³, 28° — easy flick
+ *  3 Light   4.8/2.6 m/s²,  50 m/s³ · 3.6 m/s², 28 m/s³, 22° — truly light:
+ *            a quick ~25° tilt to one side is enough
  */
 class ShakeDetector(sensitivity: Int = 2) {
     var sensitivity: Int = sensitivity.coerceIn(1, 3)
         set(v) { field = v.coerceIn(1, 3); reset() }
 
-    private data class Preset(val peak: Float, val reverse: Float, val jerk: Float)
+    private data class Preset(
+        val peak: Float, val reverse: Float, val jerk: Float,
+        val rollPeak: Float, val rollJerk: Float, val rollAngle: Float,
+    )
     private val preset: Preset get() = when (sensitivity) {
-        1 -> Preset(10.5f, 6f, 105f)
-        3 -> Preset(4.8f, 2.6f, 50f)
-        else -> Preset(7f, 4f, 70f)
+        1 -> Preset(10.5f, 6f, 105f, rollPeak = 6.5f, rollJerk = 60f, rollAngle = 36f)
+        3 -> Preset(4.8f, 2.6f, 50f, rollPeak = 3.6f, rollJerk = 28f, rollAngle = 22f)
+        else -> Preset(7f, 4f, 70f, rollPeak = 4.8f, rollJerk = 40f, rollAngle = 28f)
     }
 
     // Gravity estimate (low-pass); null until the first sample.
@@ -63,11 +76,14 @@ class ShakeDetector(sensitivity: Int = 2) {
     private var peakX = 0f; private var peakY = 0f; private var peakZ = 0f
     private var peakMag = 0f
     private var maxJerk = 0f
+    /** Consecutive samples held tilted past the roll angle at ~1 g. */
+    private var rollHold = 0
+    private var prevRollAngle = 0f
 
     private var lastTriggerAt = Long.MIN_VALUE / 2
 
     fun reset() {
-        candStart = -1L; peakMag = 0f; maxJerk = 0f
+        candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
         haveGravity = false; havePrev = false; baseline = 0f; lastAt = -1L
     }
 
@@ -99,8 +115,10 @@ class ShakeDetector(sensitivity: Int = 2) {
         if (candStart < 0L) {
             // Start a candidate only from a fairly quiet hold (not walking)
             // and only for a mostly-sideways push (not vertical bobbing).
-            if (mag >= p.peak * START_RATIO && baseline < QUIET_BASELINE && isSideways(lx, ly, lz, mag)) {
+            if (mag >= minOf(p.peak, p.rollPeak) * START_RATIO && baseline < QUIET_BASELINE &&
+                isSideways(lx, ly, lz, mag)) {
                 candStart = atMs; peakX = lx; peakY = ly; peakZ = lz; peakMag = mag; maxJerk = jerk
+                rollHold = 0
             } else {
                 baseline += BASELINE_ALPHA * (mag - baseline)
             }
@@ -108,18 +126,46 @@ class ShakeDetector(sensitivity: Int = 2) {
         }
 
         if (atMs - candStart > WINDOW_MS) {
-            candStart = -1L; peakMag = 0f; maxJerk = 0f
+            candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
             baseline += BASELINE_ALPHA * (mag - baseline)
             return false
         }
         if (jerk > maxJerk) maxJerk = jerk
         if (mag > peakMag) { peakMag = mag; peakX = lx; peakY = ly; peakZ = lz }
 
+        // Roll flick: one-sided sideways tilt, no reversal needed. The
+        // phone must end up genuinely tilted — gravity direction rotated
+        // past the preset angle, lateral (x) dominant, raw magnitude back
+        // near 1 g — and stay there briefly. A bump's raw vector only
+        // swings while its magnitude is far from 1 g, then returns upright.
+        val rawMag = sqrt(x * x + y * y + z * z)
+        val gMag = sqrt(gx * gx + gy * gy + gz * gz)
+        val cosAngle = if (rawMag > 0.1f && gMag > 0.1f)
+            ((x * gx + y * gy + z * gz) / (rawMag * gMag)).coerceIn(-1f, 1f) else 1f
+        val angleDeg = Math.toDegrees(kotlin.math.acos(cosAngle.toDouble())).toFloat()
+        val lateral = peakMag > 0f && kotlin.math.abs(peakX) >= LATERAL_RATIO * peakMag
+        val uprightStart = gMag > 0.1f && kotlin.math.abs(gy) >= UPRIGHT_RATIO * gMag
+        if (peakMag >= p.rollPeak && maxJerk >= p.rollJerk && lateral && uprightStart &&
+            angleDeg >= p.rollAngle && rawMag in (GRAVITY * 0.85f)..(GRAVITY * 1.15f)) {
+            // Angle must be settling, not sweeping through (walking sway
+            // passes the threshold at speed; a held tilt stays put).
+            rollHold = if (rollHold == 0 ||
+                kotlin.math.abs(angleDeg - prevRollAngle) <= ROLL_STABLE_DEG) rollHold + 1 else 1
+            prevRollAngle = angleDeg
+            if (rollHold >= ROLL_HOLD_SAMPLES) {
+                lastTriggerAt = atMs
+                candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
+                return true
+            }
+        } else if (angleDeg < p.rollAngle * 0.7f) {
+            rollHold = 0
+        }
+
         // Reversal: acceleration now points back along the peak direction.
         val projection = if (peakMag > 0f) (lx * peakX + ly * peakY + lz * peakZ) / peakMag else 0f
         if (peakMag >= p.peak && projection <= -p.reverse && maxJerk >= p.jerk) {
             lastTriggerAt = atMs
-            candStart = -1L; peakMag = 0f; maxJerk = 0f
+            candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHold = 0
             return true
         }
         return false
@@ -135,13 +181,20 @@ class ShakeDetector(sensitivity: Int = 2) {
 
     companion object {
         const val GRAVITY = 9.81f
-        const val WINDOW_MS = 500L
+        const val WINDOW_MS = 650L
         const val COOLDOWN_MS = 1_500L
         private const val GRAVITY_TAU_MS = 300f
         private const val START_RATIO = 0.45f
         private const val QUIET_BASELINE = 2.2f
         private const val BASELINE_ALPHA = 0.08f
         private const val MAX_GRAVITY_COS = 0.65f
+        /** Peak must be mostly along the phone's lateral (x) axis for a roll. */
+        private const val LATERAL_RATIO = 0.55f
+        /** Roll only counts from a roughly upright hold (gravity along y). */
+        private const val UPRIGHT_RATIO = 0.5f
+        /** Tilted-at-~1 g samples required (~120 ms at 25 Hz). */
+        private const val ROLL_HOLD_SAMPLES = 3
+        private const val ROLL_STABLE_DEG = 7f
     }
 }
 
@@ -155,7 +208,12 @@ class ShakeDetector(sensitivity: Int = 2) {
  * nothing and costs nothing), at 25 Hz — the lowest rate that still catches
  * a flick responsively. No wakelock anywhere.
  */
-class ShakeVolumeMonitor(private val ctx: Context, private val prefs: Prefs) : SensorEventListener {
+class ShakeVolumeMonitor(
+    private val ctx: Context,
+    private val prefs: Prefs,
+    /** Island-slider style (1.2.0): true if the island took the flick. */
+    private val onIslandVolume: (() -> Boolean)? = null,
+) : SensorEventListener {
     private val sensors = ctx.getSystemService(SensorManager::class.java)
     private val detector = ShakeDetector(prefs.shakeSensitivity)
     private var registered = false
@@ -221,6 +279,9 @@ class ShakeVolumeMonitor(private val ctx: Context, private val prefs: Prefs) : S
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun showVolumePanel() {
+        // Island slider is the default style; fall back to the system panel
+        // when the island is off or a ringing call owns it.
+        if (prefs.shakeVolumeStyle == 0 && onIslandVolume?.invoke() == true) return
         val am = ctx.getSystemService(AudioManager::class.java) ?: return
         try {
             // ADJUST_SAME: show the system panel without changing the volume.

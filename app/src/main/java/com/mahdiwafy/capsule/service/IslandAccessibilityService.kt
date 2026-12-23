@@ -50,7 +50,7 @@ class IslandAccessibilityService : AccessibilityService() {
         when (key) {
             Prefs.ISLAND_ON -> applyOnOff()
             Prefs.NOTE -> {}
-            Prefs.SHAKE_VOLUME, Prefs.SHAKE_SENSITIVITY -> shake?.refresh()
+            Prefs.SHAKE_VOLUME, Prefs.SHAKE_SENSITIVITY, Prefs.SHAKE_VOLUME_STYLE -> shake?.refresh()
             else -> overlay?.onSettingsChanged()
         }
     }
@@ -76,7 +76,7 @@ class IslandAccessibilityService : AccessibilityService() {
         if (prefs.islandOn) overlay = IslandOverlay(this, prefs) { performGlobalAction(it) }.also { it.attach() }
         IslandToggleTile.refresh(this)
         monitor = SystemEventMonitor(this, prefs).also { it.start() }
-        shake = ShakeVolumeMonitor(this, prefs).also { it.start() }
+        shake = ShakeVolumeMonitor(this, prefs) { overlay?.showVolume() == true }.also { it.start() }
         IslandTools.restore(this)
         com.mahdiwafy.capsule.core.modules.ModuleRegistry.start(this)
 
