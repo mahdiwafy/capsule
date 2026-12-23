@@ -95,6 +95,19 @@ class Prefs(context: Context) {
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
     val privacyDotOffsetYDp get() = sp.getInt(PRIVACY_DOT_OFFSET_Y, 0)
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
+    /** Landscape poni width scale % (1.4.4); 100 = 1.4.3 content width.
+     *  Pill min/max remain hard bounds around the scaled width. */
+    val poniWidthScale get() = sp.getInt(PONI_WIDTH_SCALE, 100).coerceIn(60, 160) / 100f
+    /** Landscape poni length (hanging height) scale % (1.4.4);
+     *  100 = 1.4.3 height (0.82 x compactH). Queue circles follow it. */
+    val poniLengthScale get() = sp.getInt(PONI_LENGTH_SCALE, 100).coerceIn(60, 160) / 100f
+    /** Queue-circle size scale % (1.4.4); 100 = 1.4.3 (compactH in
+     *  portrait, poni height in landscape, 34dp cap for call-left). */
+    val circleSizeScale get() = sp.getInt(CIRCLE_SIZE_SCALE, 100).coerceIn(60, 140) / 100f
+    /** Landscape side-pill size scale % (1.4.4); 100 = 1.4.3. */
+    val sidePillScale get() = sp.getInt(SIDE_PILL_SCALE, 100).coerceIn(70, 140) / 100f
+    /** Privacy dot diameter dp (1.4.4); default 7 = PrivacyDotLogic.SIZE_DP. */
+    val privacyDotSizeDp get() = sp.getInt(PRIVACY_DOT_SIZE, PrivacyDotLogic.SIZE_DP).coerceIn(4, 14)
     val widthScale get() = sp.getInt(WIDTH_SCALE, 100) / 100f
     val heightScale get() = sp.getInt(HEIGHT_SCALE, 100) / 100f
     /** 0 = square corners, 100 = full pill. */
@@ -121,7 +134,8 @@ class Prefs(context: Context) {
 
     fun resetLook() = sp.edit().remove(WIDTH_SCALE).remove(HEIGHT_SCALE).remove(ROUNDNESS)
         .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y)
-        .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y).apply()
+        .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y)
+        .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove(CIRCLE_SIZE_SCALE).remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -206,6 +220,11 @@ class Prefs(context: Context) {
         const val PILL_MAX_WIDTH = "pill_max_width"
         const val PRIVACY_DOT_OFFSET_X = "privacy_dot_offset_x"
         const val PRIVACY_DOT_OFFSET_Y = "privacy_dot_offset_y"
+        const val PONI_WIDTH_SCALE = "poni_width_scale"
+        const val PONI_LENGTH_SCALE = "poni_length_scale"
+        const val CIRCLE_SIZE_SCALE = "circle_size_scale"
+        const val SIDE_PILL_SCALE = "side_pill_scale"
+        const val PRIVACY_DOT_SIZE = "privacy_dot_size"
         const val PILL_MIN_WIDTH_MAX_DP = 260
         const val PILL_MAX_WIDTH_DEFAULT_DP = 340
         const val PILL_MAX_WIDTH_MIN_DP = 180

@@ -8,6 +8,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.mahdiwafy.capsule.PageActivity
 import com.mahdiwafy.capsule.R
 import com.mahdiwafy.capsule.core.Haptics
 import com.mahdiwafy.capsule.core.IslandDebug
@@ -25,7 +26,12 @@ import com.mahdiwafy.capsule.ui.hig.Hig
 import com.mahdiwafy.capsule.ui.hig.Sheet
 
 /** The pages behind each Settings row. Each builds into [column]; [refresh] rebuilds it. */
-class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, private val column: LinearLayout) {
+class SettingsPages(
+    private val a: AppCompatActivity, private val hig: Hig, private val column: LinearLayout,
+    /** 1.4.4: called with the prefs key that just changed so the pinned
+     *  decoy preview follows the slider being dragged, live. */
+    private val onPreviewChange: (String?) -> Unit = {},
+) {
     private val prefs = Prefs(a)
     private fun toast(t: String) = Toast.makeText(a, t, Toast.LENGTH_LONG).show()
 
@@ -33,6 +39,12 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         column.removeAllViews()
         when (key) {
             PAGE_LOOK -> look()
+            PAGE_LOOK_THEME -> lookTheme()
+            PAGE_LOOK_IDLE -> idle()
+            PAGE_LOOK_SIZE -> lookSize()
+            PAGE_LOOK_LANDSCAPE -> lookLandscape()
+            PAGE_LOOK_POPUPS -> lookPopups()
+            PAGE_LOOK_FIT -> lookFit()
             PAGE_SHOWS -> shows()
             PAGE_BEHAVIOUR -> behaviour()
             PAGE_APPS -> apps()
@@ -46,26 +58,51 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
     }
 
     private fun sw(s: Hig.Section, title: String, key: String, def: Boolean, subtitle: String? = null) =
-        s.add(hig.toggle(title, prefs.sp.getBoolean(key, def), subtitle) { prefs.set(key, it) })
+        s.add(hig.toggle(title, prefs.sp.getBoolean(key, def), subtitle) { prefs.set(key, it); onPreviewChange(key) })
 
     private fun slider(s: Hig.Section, title: String, key: String, from: Float, to: Float, def: Float, unit: String = "",
                        step: Float = 1f, format: ((Float) -> String)? = null) =
         s.add(hig.slider(title, from, to, prefs.sp.getInt(key, def.toInt()).toFloat(), step = step,
-            format = format ?: { "${it.toInt()}$unit" }) { prefs.setInt(key, it.toInt()) })
+            format = format ?: { "${it.toInt()}$unit" }) { prefs.setInt(key, it.toInt()); onPreviewChange(key) })
 
-    // ---- Look and fit ----
+    // ---- Look: hub + one customization page per topic (1.4.4).
+    // Every page gets the pinned decoy preview (PageActivity), which
+    // follows the slider being dragged live. ----
     private fun look() {
+        val s = hig.section(column)
+        s.add(hig.nav("Theme", R.drawable.ic_palette, Hig.Tile.PURPLE, value = Themes.byId(prefs.theme).name) {
+            PageActivity.open(a, PAGE_LOOK_THEME)
+        })
+        s.add(hig.nav("When Idle", R.drawable.ic_eye, Hig.Tile.BLUE, value = prefs.idleStyle.label) {
+            PageActivity.open(a, PAGE_LOOK_IDLE)
+        })
+        s.add(hig.nav("Size", R.drawable.ic_tune, Hig.Tile.INDIGO) { PageActivity.open(a, PAGE_LOOK_SIZE) })
+        s.add(hig.nav("Landscape", R.drawable.ic_island, Hig.Tile.TEAL) { PageActivity.open(a, PAGE_LOOK_LANDSCAPE) })
+        s.add(hig.nav("Pop-ups", R.drawable.ic_bell, Hig.Tile.ORANGE) { PageActivity.open(a, PAGE_LOOK_POPUPS) })
+        s.add(hig.nav("Fit", R.drawable.ic_hand, Hig.Tile.GREEN) { PageActivity.open(a, PAGE_LOOK_FIT) })
+        val r = hig.section(column)
+        r.add(hig.action("Reset", destructive = true) { prefs.resetLook(); onPreviewChange(null); build(PAGE_LOOK) })
+    }
+
+    private fun lookTheme() {
         val t = hig.section(column, "Theme")
         Themes.all.forEach { th ->
             t.add(hig.row(th.name, leading = View(a).apply { background = circle(th.bg).apply { setStroke(hig.dp(1), 0x55888888) }; layoutParams = LinearLayout.LayoutParams(hig.dp(28), hig.dp(28)) },
                 trailing = if (prefs.theme == th.id) hig.text("✓", Hig.Style.HEADLINE, hig.blue) else null,
-                onClick = { prefs.sp.edit().putString(Prefs.THEME, th.id).apply(); build(PAGE_LOOK) }))
+                onClick = { prefs.sp.edit().putString(Prefs.THEME, th.id).apply(); onPreviewChange(Prefs.THEME); build(PAGE_LOOK_THEME) }))
         }
-        idle()
-        val size = hig.section(column, "Size")
+        val s = hig.section(column)
+        slider(s, "Opacity", Prefs.OPACITY, 20f, 100f, 100f, "%")
+        sw(s, "Outline", Prefs.HAIRLINE_OUTLINE, true, "Hairline edge highlight")
+        sw(s, "Glow outline", Prefs.OUTLINE, false)
+    }
+
+    private fun lookSize() {
+        val size = hig.section(column, "Pill")
         slider(size, "Width", Prefs.WIDTH_SCALE, 60f, 180f, 100f, "%")
-        // 1.4.3: pill min/max width. Minimum 0 = Auto (the automatic
-        // floor); maximum defaults to 340 dp. Content ellipsizes inside.
+        // Pill min/max width (1.4.3). Minimum 0 = Auto (the automatic
+        // floor); maximum defaults to 340 dp. The decoy shows the exact
+        // minimum/maximum while these sliders move.
         slider(size, "Minimum width", Prefs.PILL_MIN_WIDTH, 0f,
             Prefs.PILL_MIN_WIDTH_MAX_DP.toFloat(), 0f, step = 10f,
             format = { if (it.toInt() == 0) "Auto" else "${it.toInt()} dp" })
@@ -74,26 +111,39 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             Prefs.PILL_MAX_WIDTH_DEFAULT_DP.toFloat(), " dp", step = 10f)
         slider(size, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
         slider(size, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
-        slider(size, "Opacity", Prefs.OPACITY, 20f, 100f, 100f, "%")
-        sw(size, "Outline", Prefs.HAIRLINE_OUTLINE, true, "Hairline edge highlight")
-        sw(size, "Glow outline", Prefs.OUTLINE, false)
-        slider(size, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")
+        val c = hig.section(column, "Circles")
+        slider(c, "Circle size", Prefs.CIRCLE_SIZE_SCALE, 60f, 140f, 100f, "%")
+        val m = hig.section(column, "Motion")
+        slider(m, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")
+    }
+
+    private fun lookLandscape() {
+        val s = hig.section(column, "Poni")
+        slider(s, "Width", Prefs.PONI_WIDTH_SCALE, 60f, 160f, 100f, "%")
+        slider(s, "Length", Prefs.PONI_LENGTH_SCALE, 60f, 160f, 100f, "%")
+        val c = hig.section(column, "Circles & Side Pill")
+        slider(c, "Circle size", Prefs.CIRCLE_SIZE_SCALE, 60f, 140f, 100f, "%")
+        slider(c, "Side pill", Prefs.SIDE_PILL_SCALE, 70f, 140f, 100f, "%")
+    }
+
+    private fun lookPopups() {
         val pop = hig.section(column, "Pop-ups")
         pop.add(hig.segmented("Width", listOf("Narrow", "Standard", "Wide"), prefs.popupWidth) {
-            prefs.setInt(Prefs.POPUP_WIDTH, it) // segmented glides in place; no rebuild
+            prefs.setInt(Prefs.POPUP_WIDTH, it); onPreviewChange(Prefs.POPUP_WIDTH)
         })
         sw(pop, "Larger text", Prefs.POPUP_LARGE_TEXT, false)
+    }
+
+    private fun lookFit() {
         val fit = hig.section(column, "Fit", "Calibrate shows the resting island in red.")
         sw(fit, "Calibrate", Prefs.CALIBRATE, false)
         slider(fit, "Camera hole size", Prefs.HOLE_ADJUST, -20f, 30f, 0f, " px")
         slider(fit, "Move sideways", Prefs.OFFSET_X, -60f, 60f, 0f, " dp")
         slider(fit, "Move down", Prefs.OFFSET_Y, -20f, 40f, 0f, " dp")
-        // 1.4.3: privacy dot position, offset from its automatic spot
-        // (camera axis, snug left of the hole). 0 = automatic.
-        slider(fit, "Privacy dot sideways", Prefs.PRIVACY_DOT_OFFSET_X, -40f, 40f, 0f, " dp")
-        slider(fit, "Privacy dot down", Prefs.PRIVACY_DOT_OFFSET_Y, -40f, 40f, 0f, " dp")
-        val r = hig.section(column)
-        r.add(hig.action("Reset", destructive = true) { prefs.resetLook(); build(PAGE_LOOK) })
+        val dot = hig.section(column, "Privacy Dot")
+        slider(dot, "Sideways", Prefs.PRIVACY_DOT_OFFSET_X, -40f, 40f, 0f, " dp")
+        slider(dot, "Down", Prefs.PRIVACY_DOT_OFFSET_Y, -40f, 40f, 0f, " dp")
+        slider(dot, "Size", Prefs.PRIVACY_DOT_SIZE, 4f, 14f, 7f, " dp")
     }
 
     private fun check() = hig.text("✓", Hig.Style.HEADLINE, hig.blue)
@@ -104,7 +154,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         val s = hig.section(column, "When Idle")
         com.mahdiwafy.capsule.core.IdleInfo.Style.entries.reversed().forEach { st ->
             s.add(hig.row(st.label, trailing = if (st == style) check() else null, onClick = {
-                prefs.setIdleStyle(st); build(PAGE_LOOK)
+                prefs.setIdleStyle(st); onPreviewChange(Prefs.IDLE_STYLE); build(PAGE_LOOK_IDLE)
             }).apply { contentDescription = st.label + if (st == style) ", selected" else "" })
         }
         if (style == com.mahdiwafy.capsule.core.IdleInfo.Style.INFO) {
@@ -113,7 +163,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
                 val all = com.mahdiwafy.capsule.core.IdleInfo.Item.entries
                 val cur = if (left) prefs.idleLeft else prefs.idleRight
                 Sheet.choices(a, if (left) "Left" else "Right", all.map { it.label }, all.indexOf(cur)) { i ->
-                    prefs.setIdleItem(left, all[i]); build(PAGE_LOOK)
+                    prefs.setIdleItem(left, all[i]); onPreviewChange(null); build(PAGE_LOOK_IDLE)
                 }
             }
             items.add(hig.nav("Left", value = prefs.idleLeft.label) { pick(true) })
@@ -166,7 +216,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         sh.add(hig.segmented("Volume slider style",
             listOf("System", "Dynamic Island", "Panel"),
             volumeStyles.indexOf(prefs.volumeSliderStyle).coerceAtLeast(0)) {
-            prefs.setVolumeSliderStyle(volumeStyles[it]) // no rebuild: thumb glides
+            prefs.setVolumeSliderStyle(volumeStyles[it]); onPreviewChange(Prefs.VOLUME_SLIDER_STYLE)
         })
         val h = hig.section(column, "Hide")
         sw(h, "Message text on lock screen", Prefs.PRIVACY_LOCK, true)
@@ -401,9 +451,14 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
 
     companion object {
         const val PAGE_LOOK = "look"; const val PAGE_SHOWS = "shows"; const val PAGE_BEHAVIOUR = "behaviour"; const val PAGE_APPS = "apps"
+        const val PAGE_LOOK_THEME = "look_theme"; const val PAGE_LOOK_IDLE = "look_idle"
+        const val PAGE_LOOK_SIZE = "look_size"; const val PAGE_LOOK_LANDSCAPE = "look_landscape"
+        const val PAGE_LOOK_POPUPS = "look_popups"; const val PAGE_LOOK_FIT = "look_fit"
         const val PAGE_TOOLS = "tools"; const val PAGE_INBOX = "inbox"; const val PAGE_SMART = "smart"; const val PAGE_POPUPS = "popups"
         const val PAGE_GESTURES = "gestures"; const val PAGE_DIAGNOSTICS = "diagnostics"
-        val TITLES = mapOf(PAGE_LOOK to "Look", PAGE_SHOWS to "Content", PAGE_BEHAVIOUR to "Behaviour", PAGE_APPS to "Apps",
+        val TITLES = mapOf(PAGE_LOOK to "Look", PAGE_LOOK_THEME to "Theme", PAGE_LOOK_IDLE to "When Idle",
+            PAGE_LOOK_SIZE to "Size", PAGE_LOOK_LANDSCAPE to "Landscape", PAGE_LOOK_POPUPS to "Pop-ups",
+            PAGE_LOOK_FIT to "Fit", PAGE_SHOWS to "Content", PAGE_BEHAVIOUR to "Behaviour", PAGE_APPS to "Apps",
             PAGE_TOOLS to "Tools", PAGE_INBOX to "Inbox", PAGE_SMART to "Smart Inbox", PAGE_POPUPS to "Pop-ups",
             PAGE_GESTURES to "Gestures", PAGE_DIAGNOSTICS to "Diagnostics")
     }

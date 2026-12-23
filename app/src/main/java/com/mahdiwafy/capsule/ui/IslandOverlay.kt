@@ -284,7 +284,7 @@ class IslandOverlay(
         if (!anchoredDotAttached) return
         val show = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
             prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
-        val size = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
+        val size = dp(prefs.privacyDotSizeDp)
         // 1.4.0: centre derived automatically from the cutout bounds
         // (geo.camCenterX/Y + geo.camD from computeGeo) — snug left of
         // the hole in portrait with centre Y exactly on the camera
@@ -685,7 +685,7 @@ class IslandOverlay(
         pill.addView(ghost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         privacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
         privacyDot.isVisible = false
-        pill.addView(privacyDot, FrameLayout.LayoutParams(dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL))
+        pill.addView(privacyDot, FrameLayout.LayoutParams(dp(prefs.privacyDotSizeDp), dp(prefs.privacyDotSizeDp), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL))
         pillWrap.addView(pillShadow, FrameLayout.LayoutParams(geo.idleW + pillShadow.pad * 2, geo.idleH + pillShadow.pad * 2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         pillWrap.addView(pill, FrameLayout.LayoutParams(geo.idleW, geo.idleH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         // Pill first: queue circles draw above it when they clamp onto
@@ -784,7 +784,7 @@ class IslandOverlay(
         sidePill.addView(sideBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(14), Gravity.BOTTOM or Gravity.END))
         sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
         sidePrivacyDot.isVisible = false
-        sidePill.addView(sidePrivacyDot, FrameLayout.LayoutParams(dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), Gravity.CENTER))
+        sidePill.addView(sidePrivacyDot, FrameLayout.LayoutParams(dp(prefs.privacyDotSizeDp), dp(prefs.privacyDotSizeDp), Gravity.CENTER))
         sideWrap.addView(sideShadow, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
         sideWrap.addView(sidePill, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
         sideWrap.visibility = View.INVISIBLE
@@ -1277,7 +1277,7 @@ class IslandOverlay(
         // Single privacy dot, at the camera: side pill wins over poni.
         sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
         sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(
-            geo.camD, dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP),
+            geo.camD, dp(prefs.privacyDotSizeDp),
             dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP))
         sidePrivacyDot.alpha = 1f
         sidePrivacyDot.isVisible = false // 1.3.8 anchored dot window
@@ -1297,7 +1297,7 @@ class IslandOverlay(
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
             if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
-        val w = (geo.compactH * 0.82f).roundToInt() + dp(4)
+        val w = (((geo.compactH * 0.82f).roundToInt() + dp(4)) * prefs.sidePillScale).roundToInt() // 1.4.4
         // A real Capsule pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
@@ -1305,12 +1305,12 @@ class IslandOverlay(
         // sits in the middle (gap = camD + 6dp), icon in the slot above
         // it, timer/text in the slot below; the old fixed 140/180/160dp
         // (poni21) left long empty ends around a small icon and timer.
-        val contentEach = when (a.kind) {
+        val contentEach = (when (a.kind) {
             Kind.MEDIA, Kind.PROGRESS -> dp(24) // icon + equaliser/ring
             Kind.TIMER, Kind.CALL -> dp(38) // rotated chrono text
             Kind.NAVIGATION, Kind.LIVE -> dp(42) // rotated short text
             else -> dp(30)
-        }
+        } * prefs.sidePillScale).roundToInt()
         val h = MorphLogic.sidePillHeightPx(geo.camD, dp(6), contentEach)
             .coerceAtMost(geo.screenH - dp(16))
         lockSide(w, h)
@@ -1627,10 +1627,10 @@ class IslandOverlay(
         privacyDot.alpha = 1f
         privacyOffsetX = if (!geo.landscape)
             com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(
-                geo.camD, dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP),
+                geo.camD, dp(prefs.privacyDotSizeDp),
                 dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP))
         else com.mahdiwafy.capsule.core.PrivacyDotLogic.poniOffsetXPx(geo.camSideLeft, dp(44))
-        val dotPx = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
+        val dotPx = dp(prefs.privacyDotSizeDp)
         privacyDot.layoutParams = when {
             !geo.landscape ->
                 FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER_HORIZONTAL or Gravity.TOP)
@@ -1824,7 +1824,7 @@ class IslandOverlay(
                     // below poni18 0.92x/~42dp that felt too tall). Avatar
                     // 0.52x -> 0.62x compactH keeps it proportional inside.
                     // Invisible 96dp grab zone kept.
-                    val h = (g.compactH * 0.82f).roundToInt()
+                    val h = MorphLogic.poniHeightPx(g.compactH, prefs.poniLengthScale) // 1.4.4 user length
                     // 1.3.6: content-sized poni — no camera gap to span
                     // in landscape, so the old 280-420dp width was mostly
                     // empty black between icon and text.
@@ -1838,8 +1838,8 @@ class IslandOverlay(
                         g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
                     val poniFloor = max(dp(150),
                         if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0)
-                    val w = MorphLogic.clampPillWidthPx(
-                        leftNeed + rightNeed + dp(16), poniFloor, poniCap)
+                    val w = MorphLogic.poniWidthPx(
+                        leftNeed + rightNeed + dp(16), prefs.poniWidthScale, poniFloor, poniCap)
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
                 } else {
@@ -2004,11 +2004,11 @@ class IslandOverlay(
                     response = 0.34f, dampingRatio = 0.86f, speed = prefs.animSpeed)
             }
         }
-        val size = when {
-            geo.landscape -> (geo.compactH * 0.82f).roundToInt() // 1.4.2 = poni height, aligned
+        val size = MorphLogic.circleSizePx(when {
+            geo.landscape -> MorphLogic.poniHeightPx(geo.compactH, prefs.poniLengthScale) // poni height, aligned
             callLeft -> minOf(geo.compactH, dp(34))
             else -> geo.compactH
-        }
+        }, prefs.circleSizeScale) // 1.4.4 user circle size
         callLeftSize = size
         // Keep the reserved width while a circle is shrinking out, so the pill
         // recentres on the spring instead of jumping when the queue empties.

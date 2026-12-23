@@ -116,6 +116,21 @@ class MorphLogicTest {
         assertEquals(one, two)
     }
 
+    @Test fun poniAndCircleUserScalesDefaultTo143() {
+        // Scale 1.0 = 1.4.3 geometry exactly.
+        assertEquals(82, MorphLogic.poniHeightPx(100, 1f))
+        assertEquals(123, MorphLogic.poniHeightPx(100, 1.5f))
+        assertEquals(49, MorphLogic.poniHeightPx(100, 0.6f))
+        assertEquals(600, MorphLogic.poniWidthPx(600, 1f, 450, 900))
+        assertEquals(780, MorphLogic.poniWidthPx(600, 1.3f, 450, 900))
+        // Hard bounds still win over the user scale.
+        assertEquals(900, MorphLogic.poniWidthPx(600, 1.6f, 450, 900))
+        assertEquals(450, MorphLogic.poniWidthPx(600, 0.6f, 450, 900))
+        assertEquals(100, MorphLogic.circleSizePx(100, 1f))
+        assertEquals(140, MorphLogic.circleSizePx(100, 1.4f))
+        assertEquals(60, MorphLogic.circleSizePx(100, 0.6f))
+    }
+
     @Test fun expandedCirclesStackBehindPill() {
         // Circle fully inside expanded pill width: centre offset +
         // radius == pill half width, nothing pokes out sideways.

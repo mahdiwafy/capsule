@@ -1,6 +1,6 @@
 # Capsule — Instruksi Final (beku, satu halaman)
 
-Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.3. Aturan lama yang bertentangan kalah.
+Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.4. Aturan lama yang bertentangan kalah.
 QC lama tidak reliable: diganti unit test + test HP asli oleh Wafy.
 Jangan klaim QC lolos.
 
@@ -24,7 +24,18 @@ Jangan klaim QC lolos.
   (ellipsize di dalam batas), bukan pill melebar tanpa batas.
 - Expand: circle ketumpuk di belakang pill sampai tidak kelihatan,
   bukan kegeser ke samping.
-- Circle landscape sejajar poni, ukuran sama dengan poni.
+- Circle landscape sejajar poni, ukuran sama dengan poni (skala
+  circle user mengalikan ukuran dasar itu; default 100% = sama).
+- Kustomisasi dibuka semua (1.4.4): lebar + panjang poni landscape,
+  ukuran circle, ukuran side pill, ukuran privacy dot — selain pill
+  min/max, posisi dot, tinggi/lebar pill, offset, hole, roundness,
+  opacity, pop-up yang sudah ada. Default semua = perilaku 1.4.3.
+- Setiap halaman kustomisasi (Look: Theme/When Idle/Size/Landscape/
+  Pop-ups/Fit, dan Behaviour) punya decoy pill yang selalu tampak
+  ter-pin di atas daftar setting, mengikuti yang di-custom secara
+  live saat slider digeser: slider min width decoy selebar min,
+  max width selebar max, begitu juga poni/dot/circle/offset.
+  Bukan preview statis.
 
 ## Dieliminasi
 OTP extraction, tools duplikat QS, plugin eksternal, halo/blur,

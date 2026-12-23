@@ -86,6 +86,21 @@ object MorphLogic {
         return min(minPx, maxPx) to maxPx
     }
 
+    /** Landscape poni hanging height (1.4.4): 0.82 x compactH (1.4.3)
+     *  times the user's length scale; scale 1 keeps 1.4.3 exactly. */
+    fun poniHeightPx(compactHPx: Int, lengthScale: Float): Int =
+        (compactHPx * 0.82f * lengthScale).toInt().coerceAtLeast(1)
+
+    /** Landscape poni width (1.4.4): content width times the user's
+     *  width scale, clamped into the hard floor/cap (pill min/max and
+     *  the poni design floor/cap resolved by the caller). */
+    fun poniWidthPx(contentWPx: Int, widthScale: Float, floorPx: Int, capPx: Int): Int =
+        clampPillWidthPx((contentWPx * widthScale).toInt(), floorPx, capPx)
+
+    /** Queue-circle diameter (1.4.4): base size times user scale. */
+    fun circleSizePx(basePx: Int, scale: Float): Int =
+        (basePx * scale).toInt().coerceAtLeast(1)
+
     /** Clamp a content-sized width into resolved [pillBoundsPx]. */
     fun clampPillWidthPx(wPx: Int, minPx: Int, maxPx: Int): Int =
         wPx.coerceIn(min(minPx, maxPx), maxPx)

@@ -27,6 +27,12 @@ class BackupTest {
             "pill_max_width" to 300,
             "privacy_dot_offset_x" to -12,
             "privacy_dot_offset_y" to 8,
+            // 1.4.4 settings: poni/circle/side-pill/dot sizes.
+            "poni_width_scale" to 130,
+            "poni_length_scale" to 80,
+            "circle_size_scale" to 120,
+            "side_pill_scale" to 90,
+            "privacy_dot_size" to 10,
         ),
         "plugins" to mapOf<String, Any?>("enabled_weather" to true, "enabled_calendar" to false),
         "plugin_calendar" to mapOf<String, Any?>("lead" to 30, "calendars" to setOf("4", "7")),
@@ -54,6 +60,11 @@ class BackupTest {
         assertEquals(300, data.files["island"]?.get("pill_max_width"))
         assertEquals(-12, data.files["island"]?.get("privacy_dot_offset_x"))
         assertEquals(8, data.files["island"]?.get("privacy_dot_offset_y"))
+        assertEquals(130, data.files["island"]?.get("poni_width_scale"))
+        assertEquals(80, data.files["island"]?.get("poni_length_scale"))
+        assertEquals(120, data.files["island"]?.get("circle_size_scale"))
+        assertEquals(90, data.files["island"]?.get("side_pill_scale"))
+        assertEquals(10, data.files["island"]?.get("privacy_dot_size"))
         assertEquals(false, data.files["plugins"]?.get("enabled_calendar"))
         assertEquals(setOf("4", "7"), data.files["plugin_calendar"]?.get("calendars"))
         assertEquals(-7.25f, data.files["plugin_weather"]?.get("lat"))
