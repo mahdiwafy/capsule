@@ -1,5 +1,11 @@
 # Changelog
 
+## Capsule 1.3.9 (23 Dec 2026): Privacy dot position, relaxed call circle, Pill time slider
+- **Privacy dot nudged right and down** (4dp right, 3dp down in portrait; closer/right in landscape): still one anchored dot snug left of the camera at camera-row centre, no blink — Wafy's screenshot showed it glued to the pill's top-left edge.
+- **Call circle placement relaxed:** the persistent active call no longer slides rigidly to the far left over the green chip; it stays as the adjacent queue circle beside the notification. The fresh message keeps the main spot for its full duration and is never displaced by the call.
+- **Preview time clarified + new Pill time slider** (Settings -> Behaviour): Preview time is auto-expand -> auto-shrink only. The compact pill afterwards previously stayed a fixed 6s (message) / 3s (generic); Pill time (0-15s, default 6s) now controls how long the notification stays in pill shape before leaving.
+- **QC:** frame-sequence render `qc-139-frames.png`, unit tests, Redroid real notification (see docs/QC.md section 10).
+
 ## Capsule 1.3.8 (23 Dec 2026): Anchored privacy dot, landscape volume in side pill
 - **One privacy dot, anchored to the camera in its own tiny overlay window.** The 1.3.7 in-pill dots swapped between the main pill and the landscape side pill on every morph, so in Wafy's landscape video the dot blinked, vanished and jumped to the right in expanded. Now a single 7dp dot window sits snug left of the punch-hole in portrait and above the camera in landscape, independent of morph/state — it cannot blink, duplicate or move while the island morphs underneath it. In-pill dot views never show.
 - **Landscape Dynamic Island volume lives in the side pill.** Vertical media (+ in-call during a call) sliders morph inside the side pill at the camera; the poni yields instead of growing a 320dp card over the side pill. Relative sliding unchanged.

@@ -18,7 +18,8 @@ object Demo {
         generation++
         val ctx = context.applicationContext
         val now = System.currentTimeMillis()
-        val peekMs = Prefs(ctx).peekSeconds * 1000L
+        val prefs = Prefs(ctx)
+        val peekMs = prefs.peekSeconds * 1000L
         IslandRepository.upsert(
             IslandActivity(
                 id = "demo:msg", kind = Kind.MESSAGE, packageName = ctx.packageName,
@@ -31,7 +32,7 @@ object Demo {
                     }),
                     IslandAction("Mark read", onClick = { IslandRepository.remove("demo:msg") }),
                 ),
-                peek = true, peekMs = peekMs, expiresAt = now + peekMs + 6000, contentHash = now.toInt(),
+                peek = true, peekMs = peekMs, expiresAt = now + peekMs + prefs.pillSeconds * 1000L, contentHash = now.toInt(),
             )
         )
     }

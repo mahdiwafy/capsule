@@ -108,7 +108,10 @@ class Prefs(context: Context) {
 
     fun resetLook() = sp.edit().remove(WIDTH_SCALE).remove(HEIGHT_SCALE).remove(ROUNDNESS)
         .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y).apply()
-    val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5)
+    /** Expanded preview duration: auto-expand -> auto-shrink. */
+    val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
+    /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
+    val pillSeconds get() = sp.getInt(PILL_SECONDS, 6).coerceIn(0, 15)
 
     // Island tools (one page, poni34; layout sanitized by ToolLayout)
     var tools: List<String>
@@ -199,6 +202,7 @@ class Prefs(context: Context) {
         const val SEEN_APPS = "seen_apps"
         const val BLOCKED_APPS = "blocked_apps"
         const val PEEK_SECONDS = "peek_seconds"
+        const val PILL_SECONDS = "pill_seconds"
         const val NOTE = "note"
         const val TOOLS = "tools"
         const val INBOX_ENABLED = "inbox_enabled"

@@ -269,7 +269,7 @@ object NotificationParser {
                 lines = if (lines.size > 1) lines else emptyList(),
                 icon = icon, image = avatar, accent = accent, compactText = t ?: label,
                 contentIntent = n.contentIntent, actions = actions.take(3), appLabel = label,
-                peek = fresh, peekMs = peekMs, expiresAt = now + peekMs + 6000,
+                peek = fresh, peekMs = peekMs, expiresAt = now + peekMs + prefs.pillSeconds * 1000L,
                 contentHash = Objects.hash(t?.toString(), body?.toString(), lines.joinToString("\n"), msgCount, msgStamp, msgNumber, msgSub),
             )
         }
@@ -284,7 +284,7 @@ object NotificationParser {
                 lines = if (genLines.size > 1) genLines else emptyList(),
                 icon = icon, image = large, accent = accent, compactText = label,
                 contentIntent = n.contentIntent, actions = actions.take(3), appLabel = label,
-                peek = true, peekMs = peekMs, expiresAt = now + peekMs + 3000,
+                peek = true, peekMs = peekMs, expiresAt = now + peekMs + prefs.pillSeconds * 1000L,
                 contentHash = Objects.hash(title?.toString(), text?.toString(), genLines.joinToString("\n")),
             )
         }

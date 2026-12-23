@@ -133,6 +133,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         sw(s, "Tap to preview", Prefs.TAP_PREVIEW, true)
         sw(s, "Pop open", Prefs.PEEK, true, "New messages and calls")
         slider(s, "Preview time", Prefs.PEEK_SECONDS, 2f, 10f, 5f, " s")
+        slider(s, "Pill time", Prefs.PILL_SECONDS, 0f, 15f, 6f, " s")
         s.add(hig.segmented("Haptics", listOf("Off", "Soft", "Normal", "Strong"), prefs.hapticIntensity) { level ->
             prefs.setHapticIntensity(level)
             Haptics.play(a, Haptics.Moment.TAP, level) // no rebuild: thumb glides

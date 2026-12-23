@@ -101,8 +101,8 @@ tidak mengecek daftar ini).
 - [ ] **Notifikasi saat call**: ringing tertinggi & eksklusif;
   **active call di bawah semua notifikasi** (message/system/generic
   ambil main spot portrait/poni, compact + expanded), call jadi
-  circle kecil di **kiri jauh menutup green chip sistem** selama
-  notifikasi tampil (bukan kanan, bukan hilang saat expanded),
+  circle kecil **di samping notifikasi** (kiri/kanan bebas,
+  1.3.9 — tidak kaku kiri jauh; bukan hilang saat expanded),
   kembali morph halus hanya setelah notifikasi expire/dismiss —
   tidak ada timer yang menyambar balik. Landscape: side pill
   mengalah (tidak dobel), tap circle kiri buka kartu call.
@@ -172,3 +172,11 @@ Redroid: notifikasi nyata + screenshot berurutan bila tersedia.
 Bukti render frame-sequence `docs/screenshots/app/qc-138-frames.png`;
 unit test penuh + assembleRelease; Redroid notifikasi nyata dicatat di
 laporan rilis. Batas: Redroid tanpa punch-hole/One UI/green chip Samsung.
+
+## 10. Hasil QC 1.3.9
+
+Frame-sequence `docs/screenshots/app/qc-139-frames.png`: dot satu,
+posisi kanan/bawah baru sama persis tiap frame, call circle adjacent
+di samping notifikasi (tidak kiri jauh kaku), pesan tidak tergeser.
+Preview time = expand->shrink; Pill time slider 0-15s default 6s
+mengatur durasi pill sebelum hilang. Redroid dicatat di laporan rilis.

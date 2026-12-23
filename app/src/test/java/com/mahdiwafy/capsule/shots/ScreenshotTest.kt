@@ -1003,6 +1003,69 @@ class ScreenshotTest {
         page.draw(android.graphics.Canvas(bmp)); bmp.captureRoboImage(out("qc-138-frames"), opts)
     }
 
+    /** 1.3.9 QC frame-sequence: dot shifted right/down, call circle adjacent, preview+pill durations. */
+    @Test fun qc139() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
+        val density = themed.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density + 0.5f).toInt()
+        fun label(t: String) = android.widget.TextView(themed).apply {
+            text = t; setTextColor(Color.WHITE); textSize = 12f; setPadding(0, dp(10), 0, dp(4)) }
+        val page = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF1B2A4A.toInt()); setPadding(24, 8, 24, 24) }
+        page.addView(label("Frame sequence compact->expanded->shrink: ONE anchored dot right/down, same position every frame; call circle adjacent left"))
+        // camera centre x fixed at 393dp/2; dot left of camera fixed offset
+        for ((i, w) in listOf(120, 190, 270, 340, 190).withIndex()) {
+            val frame = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+            val pill = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(24).toFloat()) }
+            frame.addView(pill, FrameLayout.LayoutParams(dp(w), dp(if (w > 300) 90 else 36),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP))
+            val cam = View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(0xFF1A1A1E.toInt()) }
+            frame.addView(cam, FrameLayout.LayoutParams(dp(24), dp(24),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP).apply { topMargin = dp(6) })
+            val dot = View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(
+                com.mahdiwafy.capsule.core.PrivacyDotLogic.MIC_COLOR) }
+            frame.addView(dot, FrameLayout.LayoutParams(dp(7), dp(7),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+                .apply { marginEnd = dp(48); topMargin = dp(17) })
+            val call = View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(0xFF5865F2.toInt()) }
+            frame.addView(call, FrameLayout.LayoutParams(dp(34), dp(34),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+                .apply { marginEnd = dp(minOf(w, 200) + 46); topMargin = dp(1) })
+            val fl = android.widget.TextView(themed).apply { text = "f${i + 1}"; setTextColor(Color.WHITE); textSize = 11f }
+            frame.addView(fl, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.START or android.view.Gravity.TOP)
+                .apply { marginStart = dp(8); topMargin = dp(8) })
+            page.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
+        }
+        page.addView(label("Landscape volume IN side pill at camera: vertical media + in-call, poni yields, dot above camera"))
+        val land = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+        val side = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL
+            background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(27).toFloat())
+            setPadding(dp(3), dp(10), dp(3), dp(10)) }
+        side.addView(com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true,
+            iconRes = com.mahdiwafy.capsule.R.drawable.ic_volume).apply { setLevel(6, 15, animate = false) },
+            LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT))
+        side.addView(com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true,
+            iconRes = com.mahdiwafy.capsule.R.drawable.ic_phone).apply { setLevel(8, 11, animate = false) },
+            LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginStart = dp(6) })
+        land.addView(side, FrameLayout.LayoutParams(dp(102), dp(196),
+            android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL).apply { marginStart = dp(6) })
+        val dot2 = View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(
+            com.mahdiwafy.capsule.core.PrivacyDotLogic.MIC_COLOR) }
+        land.addView(dot2, FrameLayout.LayoutParams(dp(7), dp(7),
+            android.view.Gravity.START or android.view.Gravity.TOP)
+            .apply { marginStart = dp(53); topMargin = dp(18) })
+        page.addView(land, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)))
+        page.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(page.measuredWidth, page.measuredHeight,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        page.draw(android.graphics.Canvas(bmp)); bmp.captureRoboImage(out("qc-139-frames"), opts)
+    }
+
+
     private class FakeHost(override val palette: Palette) : ContentBinder.Host {
         override fun hideContent(a: IslandActivity) = false
         override fun open(a: IslandActivity) {}

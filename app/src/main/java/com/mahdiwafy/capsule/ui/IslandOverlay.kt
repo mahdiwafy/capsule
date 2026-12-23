@@ -277,11 +277,11 @@ class IslandOverlay(
         val size = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
         val cxPx: Int; val cyPx: Int
         if (geo.landscape) {
-            cxPx = geo.camCenterX
-            cyPx = geo.camCenterY + com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(geo.camD, dp(9)).toInt()
+            cxPx = geo.camCenterX + dp(3)
+            cyPx = geo.camCenterY + com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(geo.camD, dp(5)).toInt()
         } else {
-            cxPx = geo.cx + com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(geo.camGap, dp(9)).toInt()
-            cyPx = geo.top + com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(geo.compactH)
+            cxPx = geo.cx + com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(geo.camGap, dp(5)).toInt()
+            cyPx = geo.top + com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(geo.compactH) + dp(3)
         }
         val x = cxPx - size / 2; val y = cyPx - size / 2
         val color = com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value)
@@ -302,6 +302,7 @@ class IslandOverlay(
     private var callLeftActive = false
     private var callLeftProg = 0f
     private var callLeftSize = 0
+    private var callCircleLeftPx = 0
     private val callLeftSpring = SpringMotion(1, settlePos = 0.004f, settleVel = 0.05f) { v ->
         callLeftProg = v[0].coerceIn(0f, 1f); applyCallLeft()
     }
@@ -1087,7 +1088,7 @@ class IslandOverlay(
                 userExpandedNotificationId = null
                 if (touchHeldNotificationId != id) {
                     val a = IslandRepository.get(id)
-                    releaseNotificationHold(id, if (a != null) previewMsFor(a) + 6_000L else 0L)
+                    releaseNotificationHold(id, if (a != null) previewMsFor(a) + prefs.pillSeconds * 1000L else 0L)
                 }
             }
         }
@@ -1219,7 +1220,7 @@ class IslandOverlay(
         sideBadge.isVisible = false // queue circle replaces the +N badge
         // Single privacy dot, at the camera: side pill wins over poni.
         sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
-        sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(geo.camD, dp(9))
+        sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(geo.camD, dp(5))
         sidePrivacyDot.alpha = 1f
         sidePrivacyDot.isVisible = false // 1.3.8 anchored dot window
         // Second ongoing activity: small circle beyond one end of the pill.
@@ -1554,7 +1555,7 @@ class IslandOverlay(
         privacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
         privacyDot.alpha = 1f
         privacyOffsetX = if (!geo.landscape)
-            com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(geo.camGap, dp(9))
+            com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(geo.camGap, dp(5))
         else com.mahdiwafy.capsule.core.PrivacyDotLogic.poniOffsetXPx(geo.camSideLeft, dp(44))
         val dotPx = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
         privacyDot.layoutParams = when {
@@ -1903,11 +1904,12 @@ class IslandOverlay(
     }
 
     /**
-     * Far-left call circle position (1.3.7): translation only, no
-     * per-frame layout. The left host stays reserved beside the island
-     * (pill stays centred on the camera); the circle slides from there
-     * to x=8dp over Samsung's green ongoing-call chip as callLeftProg
-     * springs 0->1, and back when the notification finishes.
+     * Call circle position (1.3.9): Wafy relaxed the rigid far-left
+     * placement — the persistent call simply stays as the adjacent
+     * queue circle beside the notification (left host, reserved width,
+     * pill centred on camera). What matters is the fresh message keeps
+     * the main spot for its full preview+pill duration and is never
+     * displaced by the call. No translation slide.
      */
     private fun applyCallLeft() {
         if (!::geo.isInitialized) return
@@ -1918,9 +1920,8 @@ class IslandOverlay(
         }
         val rootW = if (params.width > 1) params.width else geo.screenW
         val groupW = bubbleW * 2 + pillBoxW.coerceAtLeast(curW)
-        val circleScreenLeft = params.x + (rootW - groupW) / 2f
-        val targetLeft = dp(8).toFloat()
-        leftBubble.translationX = (targetLeft - circleScreenLeft) * callLeftProg
+        callCircleLeftPx = (params.x + (rootW - groupW) / 2f).toInt()
+        leftBubble.translationX = 0f
         updateCallLeftTouch()
     }
 
@@ -1928,7 +1929,7 @@ class IslandOverlay(
         if (!callLeftTouchAttached || !::geo.isInitialized) return
         val show = callLeftActive && leftBubble.isVisible && callLeftSize > 0
         val size = if (show) max(callLeftSize, dp(40)) else 1
-        val x = if (show) dp(8) - (size - callLeftSize) / 2 else 0
+        val x = if (show) callCircleLeftPx - (size - callLeftSize) / 2 else 0
         val top = geo.top + if (geo.landscape) 0 else dp(prefs.offsetY)
         val y = if (show) top + max(0, (geo.compactH - callLeftSize) / 2) - (size - callLeftSize) / 2 else 0
         if (callLeftApplied[0] == x && callLeftApplied[1] == y &&
@@ -3388,7 +3389,7 @@ class IslandOverlay(
         userExpandedNotificationId = null
         if (touchHeldNotificationId == id) return // finger still down; endNotificationTouch releases
         val a = IslandRepository.get(id)
-        releaseNotificationHold(id, if (extend && a != null) previewMsFor(a) + 6_000L else 0L)
+        releaseNotificationHold(id, if (extend && a != null) previewMsFor(a) + prefs.pillSeconds * 1000L else 0L)
     }
 
     /** Finger down / dragging on a notification: preview timer and expiry pause. */
@@ -3418,12 +3419,12 @@ class IslandOverlay(
             userExpandedNotificationId == id && expandedId == id -> Unit // still user-opened; hold stays
             expandedId == id && isNotification(a) -> {
                 val preview = previewMsFor(a)
-                releaseNotificationHold(id, preview + 6_000L)
+                releaseNotificationHold(id, preview + prefs.pillSeconds * 1000L)
                 scheduleCollapse(preview)
             }
             primary?.id == id && mode == Mode.COMPACT && isNotification(a) ->
-                releaseNotificationHold(id, previewMsFor(a) + 6_000L)
-            else -> releaseNotificationHold(id, previewMsFor(a) + 6_000L)
+                releaseNotificationHold(id, previewMsFor(a) + prefs.pillSeconds * 1000L)
+            else -> releaseNotificationHold(id, previewMsFor(a) + prefs.pillSeconds * 1000L)
         }
     }
 
@@ -3520,7 +3521,7 @@ class IslandOverlay(
             if (touchHeldNotificationId == expA.id) touchHeldNotificationId = null
             // Held long past its original expiry: give the compact form a
             // normal grace period instead of vanishing the moment it shrinks.
-            releaseNotificationHold(expA.id, if (wasHeld) previewMsFor(expA) + 6_000L else 0L)
+            releaseNotificationHold(expA.id, if (wasHeld) previewMsFor(expA) + prefs.pillSeconds * 1000L else 0L)
         }
         expandedId = null
         if (wasInput) endInput()
