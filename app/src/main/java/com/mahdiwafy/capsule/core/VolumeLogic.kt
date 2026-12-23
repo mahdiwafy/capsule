@@ -10,24 +10,26 @@ import kotlin.math.roundToInt
  */
 object VolumeLogic {
     /**
-     * Volume slider style (1.3.0), stored as its ordinal under
-     * [Prefs.VOLUME_SLIDER_STYLE]: the vertical pill at the right edge
-     * (default), the horizontal pill under the island, or Android's own
+     * Volume slider style, stored as its ordinal under
+     * [Prefs.VOLUME_SLIDER_STYLE]: the tools panel with the vertical
+     * pill on its right side (default since 1.3.1; ordinal 0 was the
+     * standalone vertical pill in 1.3.0, so that choice becomes the
+     * panel), the horizontal pill under the island, or Android's own
      * volume panel.
      */
-    enum class Style { VERTICAL_PILL, HORIZONTAL_PILL, SYSTEM }
+    enum class Style { PANEL, HORIZONTAL_PILL, SYSTEM }
 
     /**
-     * Resolve the stored style. [stored] is the 1.3.0 value (null when
+     * Resolve the stored style. [stored] is the 1.3.0+ value (null when
      * absent — fresh install or a backup from before 1.3.0); [legacy] is
      * the 1.2.0 two-way value (0 = island slider, 1 = system panel), so an
      * old "System slider" choice survives the upgrade and an old island
-     * choice becomes the new default, the vertical pill.
+     * choice becomes the new default, the panel.
      */
     fun style(stored: Int?, legacy: Int): Style = when {
-        stored != null -> Style.entries.getOrElse(stored) { Style.VERTICAL_PILL }
+        stored != null -> Style.entries.getOrElse(stored) { Style.PANEL }
         legacy == 1 -> Style.SYSTEM
-        else -> Style.VERTICAL_PILL
+        else -> Style.PANEL
     }
 
     /**

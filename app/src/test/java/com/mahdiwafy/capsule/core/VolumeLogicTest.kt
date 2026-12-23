@@ -23,19 +23,21 @@ class VolumeLogicTest {
         }
     }
 
-    @Test fun styleDefaultsToVerticalPillAndMigratesLegacy() {
-        // Fresh install / no stored choice: vertical pill.
-        assertEquals(VolumeLogic.Style.VERTICAL_PILL, VolumeLogic.style(null, 0))
-        // 1.2.0 backup: island slider -> vertical pill, system stays system.
-        assertEquals(VolumeLogic.Style.VERTICAL_PILL, VolumeLogic.style(null, 0))
+    @Test fun styleDefaultsToPanelAndMigratesLegacy() {
+        // Fresh install / no stored choice: the panel.
+        assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(null, 0))
+        // 1.2.0 backup: island slider -> panel, system stays system.
+        assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(null, 0))
         assertEquals(VolumeLogic.Style.SYSTEM, VolumeLogic.style(null, 1))
-        // 1.3.0 stored choice wins over the legacy key, all three styles.
-        assertEquals(VolumeLogic.Style.VERTICAL_PILL, VolumeLogic.style(0, 1))
+        // Stored choice wins over the legacy key, all three styles.
+        // Ordinal 0 was the standalone vertical pill in 1.3.0; it is the
+        // panel since 1.3.1, so that choice carries over to the panel.
+        assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(0, 1))
         assertEquals(VolumeLogic.Style.HORIZONTAL_PILL, VolumeLogic.style(1, 0))
         assertEquals(VolumeLogic.Style.SYSTEM, VolumeLogic.style(2, 0))
         // Corrupt values fall back to the default, never crash.
-        assertEquals(VolumeLogic.Style.VERTICAL_PILL, VolumeLogic.style(99, 0))
-        assertEquals(VolumeLogic.Style.VERTICAL_PILL, VolumeLogic.style(-1, 1))
+        assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(99, 0))
+        assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(-1, 1))
     }
 
     @Test fun touchFractionVerticalAndHorizontal() {

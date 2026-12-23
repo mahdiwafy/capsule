@@ -60,8 +60,9 @@ class Prefs(context: Context) {
     /** 1 hard shake only, 2 normal, 3 light shake. */
     val shakeSensitivity get() = sp.getInt(SHAKE_SENSITIVITY, 2).coerceIn(1, 3)
     /**
-     * Volume slider style (1.3.0): Vertical pill (default), Horizontal
-     * pill, or System slider. Migrates the 1.2.0 two-way choice; the old
+     * Volume slider style: Panel with vertical pill (default, 1.3.1),
+     * Horizontal pill, or System slider. Migrates the 1.2.0 two-way
+     * choice; the old
      * key is kept in sync so a backup restored into 1.2.0 still means
      * island-vs-system there.
      */

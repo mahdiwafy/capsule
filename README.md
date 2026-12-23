@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.png" width="120" alt="Capsule logo — a black pill on white">
+
 # Capsule
 
 **A living capsule around your camera hole for Android 12+ phones.**
@@ -19,10 +21,10 @@ stay at the camera. At rest it shrinks into the camera hole and disappears.
 - **Call priority** — ringing calls expand first, then shrink to a compact pill with a single Answer button; swipe up to decline.
 - **Spring morphing** — interruptible Apple-style springs, shared-element transitions, sticky activities with queue circles (no auto-rotation).
 - **Internal plugins** — Calendar (native Calendar Provider, Google Calendar included) and Weather (Open-Meteo, no API key), built into the app.
-- **One-page tools panel** — long-press the island: weather and next agenda at a glance, plus a few useful tools. No paging, no duplicates of the control panel.
+- **One-page tools panel** — long-press the island (or flick, see below): weather and next agenda stacked on the left where no tap is needed, the vertical volume pill and tools on the right. No paging, no duplicates of the control panel.
 - **Indonesian payments** — GoPay, DANA, OVO, ShopeePay, SeaBank, Jago and QRIS success cards.
 - **Per-gesture haptics** — distinct feel for tap, expand, dismiss, queue swap, answer/decline, with intensity setting.
-- **Flick for volume** — one light sideways flick springs up a volume pill: vertical at the right edge by default, horizontal under the island, or Android's own panel (**Settings → Behaviour → Shake → Volume slider style**). Drag or tap the pill; no physical buttons needed.
+- **Flick for volume** — one light sideways flick morphs the island open into the tools panel with a vertical volume pill on its right side (drag or tap it; flick again or wait a few seconds to shrink back). Prefer a horizontal pill under the island, or Android's own panel? **Settings → Behaviour → Shake → Volume slider style**.
 - **Backup & restore** — every setting, plugin choice and layout to one file; restore after reinstalling, then just re-grant permissions.
 - **Battery first** — event-driven updates, sensors only while the screen is on, no wakelocks.
 - **Built-in updates** — checks GitHub Releases at most once a day on open (plus Check for Updates in Settings → About), notifies you, and downloads only when you tap. Never installs silently; Android always confirms.

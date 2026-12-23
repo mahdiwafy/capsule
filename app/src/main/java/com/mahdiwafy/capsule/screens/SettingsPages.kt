@@ -144,7 +144,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             prefs.setInt(Prefs.SHAKE_SENSITIVITY, it + 1) // no rebuild: thumb glides
         })
         sh.add(hig.segmented("Volume slider style",
-            listOf("Vertical pill", "Horizontal pill", "System slider"),
+            listOf("Panel", "Horizontal pill", "System slider"),
             prefs.volumeSliderStyle.ordinal) {
             prefs.setVolumeSliderStyle(
                 com.mahdiwafy.capsule.core.VolumeLogic.Style.entries[it]) // no rebuild: thumb glides

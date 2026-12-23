@@ -29,9 +29,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The flick volume slider as one full capsule (1.3.0), in either
- * orientation: a rounded pill track, a clean fill that grows from the
- * bottom (vertical) or the left (horizontal), the speaker inside the
+ * The volume slider as one full capsule, in either orientation: a
+ * rounded pill track, a clean fill that grows from the bottom
+ * (vertical, inside the tools panel since 1.3.1) or the left
+ * (horizontal, in its own overlay window), the speaker inside the
  * pill at the quiet end and a small percent at the loud end. Nothing
  * else — no thumb, no ticks, no card around it.
  *
@@ -87,8 +88,8 @@ class VolumePillView(
         if (animate && shownFraction != targetFraction) {
             val from = shownFraction
             fillAnimator = ValueAnimator.ofFloat(from, targetFraction).apply {
-                duration = 220
-                interpolator = PathInterpolator(0.32f, 0.72f, 0f, 1f)
+                duration = 180
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
                 addUpdateListener { shownFraction = it.animatedValue as Float; invalidate() }
                 start()
             }
@@ -189,12 +190,13 @@ class VolumePillView(
 }
 
 /**
- * Owns the volume pill's own overlay window (1.3.0), separate from the
- * island: the vertical pill hugs the right edge — clear of the middle of
- * the screen — and the horizontal pill floats under the island. Both
- * spring in, take drags and taps over a generous touch area, tick
- * haptically per stream step, follow hardware-button changes, and shrink
- * away after [AUTO_HIDE_MS] untouched (or on an outside tap).
+ * Owns the horizontal volume pill's own overlay window, floating under
+ * the island. (The vertical pill moved into the tools panel in 1.3.1 —
+ * a standalone pill at the screen edge read as the system slider, not
+ * as part of Capsule.) Springs in, takes drags and taps over a
+ * generous touch area, ticks haptically per stream step, follows
+ * hardware-button changes, and shrinks away after [AUTO_HIDE_MS]
+ * untouched (or on an outside tap).
  */
 class VolumePillOverlay(
     private val ctx: Context,
@@ -218,15 +220,15 @@ class VolumePillOverlay(
 
     val isShowing get() = view != null
 
-    /** Show the pill for [style]; false only for the system style (caller shows the panel). */
+    /** Show the horizontal pill; false for panel/system styles (caller handles those). */
     fun show(style: VolumeLogic.Style): Boolean {
-        if (style == VolumeLogic.Style.SYSTEM) return false
+        if (style != VolumeLogic.Style.HORIZONTAL_PILL) return false
         val am = ctx.getSystemService(AudioManager::class.java)
         val stream = VolumeLogic.chooseStream(am?.mode ?: 0)
         val max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
         var level = VolumeLogic.clampLevel(am?.getStreamVolume(stream) ?: 0, max)
         val call = VolumeLogic.isCallStream(stream)
-        vertical = style == VolumeLogic.Style.VERTICAL_PILL
+        vertical = false
 
         hideNow()
         val gen = ++generation
@@ -289,24 +291,10 @@ class VolumePillOverlay(
         val screenW = bounds.width()
         val screenH = bounds.height()
         val landscape = screenW > screenH
-        val w: Int
-        val h: Int
-        val x: Int
-        val y: Int
-        if (vertical) {
-            w = ctx.dp(92)
-            h = min(ctx.dp(340), (screenH * 0.46f).roundToInt())
-                .coerceAtLeast(min(ctx.dp(260), screenH - ctx.dp(48)))
-            // Right edge: the touch area runs to the screen edge, the drawn
-            // pill floats ~14 dp in from it, centred a touch above middle.
-            x = screenW - w - ctx.dp(2)
-            y = ((screenH - h) / 2 - ctx.dp(24)).coerceAtLeast(ctx.dp(24))
-        } else {
-            w = min(ctx.dp(340), screenW - ctx.dp(24))
-            h = ctx.dp(92)
-            x = (screenW - w) / 2
-            y = if (landscape) ctx.dp(18) else ctx.dp(64)
-        }
+        val w = min(ctx.dp(340), screenW - ctx.dp(24))
+        val h = ctx.dp(92)
+        val x = (screenW - w) / 2
+        val y = if (landscape) ctx.dp(18) else ctx.dp(64)
         val lp = WindowManager.LayoutParams(
             w, h,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -338,7 +326,7 @@ class VolumePillOverlay(
         // past a whisper): scale + fade + a short slide from its edge.
         spring.snap(0f)
         applyProgress(0f)
-        spring.animateTo(floatArrayOf(1f), response = 0.42f, dampingRatio = 0.82f,
+        spring.animateTo(floatArrayOf(1f), response = 0.34f, dampingRatio = 0.86f,
             speed = prefs.animSpeed)
         scheduleAutoHide()
 
@@ -368,15 +356,10 @@ class VolumePillOverlay(
         val scale = 0.86f + 0.14f * t
         v.scaleX = scale
         v.scaleY = scale
-        v.pivotX = if (vertical) v.width.toFloat() else v.width / 2f
+        v.pivotX = v.width / 2f
         v.pivotY = v.height / 2f
-        if (vertical) {
-            v.translationX = (1f - t) * ctx.dp(28)
-            v.translationY = 0f
-        } else {
-            v.translationX = 0f
-            v.translationY = -(1f - t) * ctx.dp(18)
-        }
+        v.translationX = 0f
+        v.translationY = -(1f - t) * ctx.dp(18)
     }
 
     private fun scheduleAutoHide() {
@@ -389,7 +372,7 @@ class VolumePillOverlay(
         val v = view ?: return
         handler.removeCallbacks(autoHide)
         val gen = generation
-        spring.animateTo(floatArrayOf(0f), response = 0.34f, dampingRatio = 0.9f,
+        spring.animateTo(floatArrayOf(0f), response = 0.28f, dampingRatio = 0.92f,
             speed = prefs.animSpeed) {
             if (gen == generation && view === v) hideNow()
         }

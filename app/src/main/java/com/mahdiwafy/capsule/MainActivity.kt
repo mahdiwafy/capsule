@@ -109,7 +109,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshSoon() {
         if (refreshPending) return
         refreshPending = true
-        content.post { refreshPending = false; if (!isFinishing) tabs[current].refresh() }
+        content.post { refreshPending = false; if (!isFinishing) refreshCurrent() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -124,21 +124,35 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // Pick up plugin/permission changes made while we were away.
+        // Skip the rebuild if show() just refreshed (onCreate -> onResume
+        // used to rebuild the whole page twice before first paint).
         ModuleRegistry.rescan()
-        tabs[current].refresh()
+        if (System.currentTimeMillis() - lastRefreshAt > 800) refreshCurrent()
         bar.badge(TAB_ISLAND, if (!Setup.ready(this)) "!" else null)
         if (UpdateChecker.pending(this) != null) bar.badge(TAB_SETTINGS, "1")
     }
 
+    private var lastRefreshAt = 0L
+    private fun refreshCurrent() {
+        lastRefreshAt = System.currentTimeMillis()
+        tabs[current].refresh()
+    }
+
     private fun show(i: Int) {
         val target = i.coerceIn(0, 2)
-        val changed = target != current || content.childCount == 0
+        val first = content.childCount == 0
+        val changed = target != current || first
         current = target
         content.removeAllViews()
         content.addView(tabs[current].root)
+        // Touch response first: pill glide + page settle start on this
+        // frame. refresh() rebuilds the whole page (removeAllViews +
+        // re-create every row) — running it synchronously here blocked
+        // the first animation frames and made tab taps feel dead.
         bar.select(current)
-        tabs[current].refresh()
-        if (changed) hig.settle(tabs[current].root, fromY = 8)
+        if (changed) hig.settle(tabs[current].root, fromY = 6)
+        if (first) refreshCurrent()
+        else content.post { if (!isFinishing) refreshCurrent() }
     }
 
     /** Called by the Island tab once it knows the unread count. */

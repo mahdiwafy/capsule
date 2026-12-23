@@ -1,1 +1,1 @@
-<set xmlns:android="http://schemas.android.com/apk/res/android"><translate android:fromYDelta="0" android:toYDelta="100%" android:duration="380" android:interpolator="@interpolator/capsule_smooth"/></set>
+<set xmlns:android="http://schemas.android.com/apk/res/android"><translate android:fromYDelta="0" android:toYDelta="100%" android:duration="240" android:interpolator="@interpolator/capsule_smooth"/></set>

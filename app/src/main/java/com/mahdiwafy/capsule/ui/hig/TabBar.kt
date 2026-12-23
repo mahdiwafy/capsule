@@ -70,7 +70,12 @@ class TabBar(private val hig: Hig, private val items: List<Pair<String, Int>>, p
             cells += cell; icons += iv; labels += tv; badges += badge
         }
         addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeIndicator(animate = false) }
+        // Only a real width change re-places the indicator; snapping on
+        // every layout pass (badge, insets) killed the glide mid-flight.
+        var lastWidth = 0
+        addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+            if (r - l != lastWidth) { lastWidth = r - l; placeIndicator(animate = false) }
+        }
     }
 
     private fun placeIndicator(animate: Boolean) {

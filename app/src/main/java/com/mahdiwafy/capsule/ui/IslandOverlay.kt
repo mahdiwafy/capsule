@@ -133,6 +133,10 @@ class IslandOverlay(
         /** Long-press the circle: every running activity in a list. */
         const val STACK_ID = "__stack"
         const val SIDE_STACK_ID = "__side_stack"
+        /** Flick-opened panel shrinks back after this long untouched. */
+        const val PANEL_SHAKE_MS = 6_000L
+        /** Long-press panel shrink timer after touching the volume pill. */
+        const val PANEL_IDLE_MS = 10_000L
         fun isPanel(id: String?) = id == TOOLS_ID || id == INBOX_ID || id == STACK_ID ||
             id == SIDE_STACK_ID
     }
@@ -141,7 +145,8 @@ class IslandOverlay(
     private val wm = base.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val binder = ContentBinder(ctx, this)
-    /** Flick volume pill (1.3.0): its own window at the right edge / under the island. */
+    /** Horizontal flick volume pill: its own window under the island. The
+     *  vertical pill lives inside the tools panel (1.3.1, see buildPanelVolume). */
     private val volumePill = VolumePillOverlay(ctx, prefs) { haptic(it) }
     private fun dp(v: Int) = ctx.dp(v)
     private fun dp(v: Float) = ctx.dp(v)
@@ -1425,7 +1430,8 @@ class IslandOverlay(
                     // One page (poni34): weather + agenda cards, then the tool grid.
                     if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
                     val info = panelInfo.ifEmpty { panelInfoPlaceholders() }
-                    binder.expanded { buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) }, g.landscape, input) }
+                    binder.expanded { buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) }, g.landscape, input,
+                        if (input == null) buildPanelVolume() else null) }
                 } else if (expandedId == INBOX_ID) {
                     binder.expanded { buildInbox(topPad, inboxCache, inboxUnread, isLocked()) }
                 } else if (expandedId == STACK_ID) {
@@ -1436,9 +1442,16 @@ class IslandOverlay(
                     binder.expanded { buildExpanded(a!!, topPad, if (inputFor == a.id) input else null) }
                 }
                 expandedHost.addView(content)
+                // The tools panel (info + vertical slider + tool grid) is
+                // taller than a notification card; give it room to show whole.
+                val heightCap = when {
+                    g.landscape -> (g.screenH * 0.8f).roundToInt()
+                    expandedId == TOOLS_ID -> (g.screenH * 0.78f).roundToInt()
+                    else -> g.screenH / 2
+                }
                 content.measure(
                     View.MeasureSpec.makeMeasureSpec(g.expandedW, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(if (g.landscape) (g.screenH * 0.66f).roundToInt() else g.screenH / 2, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(heightCap, View.MeasureSpec.AT_MOST),
                 )
                 applyLook(a)
                 val eh = max(content.measuredHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt())
@@ -1689,12 +1702,18 @@ class IslandOverlay(
         else d.setStroke(0, Color.TRANSPARENT)
     }
 
+    /** Panel was opened by the flick: it auto-shrinks sooner (see showVolume). */
+    private var panelViaShake = false
+
     /**
-     * Flick volume (1.3.0): spring the volume pill in — vertical at the
-     * right edge by default, horizontal under the island, per Settings
-     * -> Behaviour -> Shake -> Volume slider style. False = the pill
-     * cannot take it (island off, ringing call owns the island, input
-     * open, system style) and the caller falls back to the system panel.
+     * Flick volume (1.3.1): by default the flick morphs the island open
+     * into the tools panel — weather/agenda info on the left, the
+     * vertical volume pill on the right of the panel — per Settings ->
+     * Behaviour -> Shake -> Volume slider style (Panel / Horizontal
+     * pill / System slider). Flicking again while the panel is open
+     * shrinks it back. False = cannot take it (island off, ringing call
+     * owns the island, input open, system style) and the caller falls
+     * back to the system panel.
      */
     fun showVolume(): Boolean {
         if (!attached || input != null || !prefs.islandOn) return false
@@ -1702,7 +1721,99 @@ class IslandOverlay(
         val style = prefs.volumeSliderStyle
         if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM) return false
         haptic(Haptics.Moment.EXPAND_SNAP)
-        return volumePill.show(style)
+        if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.HORIZONTAL_PILL) {
+            return volumePill.show(style)
+        }
+        if (expandedId == TOOLS_ID) {
+            panelViaShake = false
+            collapse()
+            return true
+        }
+        volumePill.hideNow()
+        panelViaShake = true
+        expand(TOOLS_ID)
+        if (expandedId != TOOLS_ID) { panelViaShake = false; return false }
+        scheduleCollapse(PANEL_SHAKE_MS)
+        return true
+    }
+
+    /**
+     * The vertical volume pill inside the tools panel (1.3.1): full
+     * capsule on the panel's right side, fill rising from the bottom,
+     * speaker + percent inside, drag or tap, a haptic tick per stream
+     * step, follows hardware-button changes while the panel is open.
+     * Controls the media stream, or the call stream during a call.
+     * Touching it holds the panel open; letting go re-arms the shrink
+     * timer (sooner when the flick opened the panel).
+     */
+    private fun buildPanelVolume(): View {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        val stream = com.mahdiwafy.capsule.core.VolumeLogic.chooseStream(am?.mode ?: 0)
+        val max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
+        var level = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
+            am?.getStreamVolume(stream) ?: 0, max)
+        val call = com.mahdiwafy.capsule.core.VolumeLogic.isCallStream(stream)
+        val pill = VolumePillView(ctx, vertical = true, outline = prefs.hairlineOutline)
+        fun describe() {
+            pill.contentDescription = (if (call) "Call volume " else "Media volume ") +
+                com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max) + " percent"
+        }
+        fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
+            val clamped = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(newLevel, max)
+            if (clamped != level) {
+                level = clamped
+                if (fromUser) {
+                    // No FLAG_SHOW_UI: this panel IS the volume UI.
+                    try { am?.setStreamVolume(stream, level, 0) } catch (_: Exception) {}
+                    haptic(Haptics.Moment.THRESHOLD) // one tick per step
+                }
+            }
+            pill.setLevel(level, max, animateFill)
+            describe()
+        }
+        applyLevel(level, fromUser = false, animateFill = false)
+        pill.onStep = { delta ->
+            applyLevel(level + delta, fromUser = true, animateFill = true)
+            scheduleCollapse(if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS)
+        }
+        var dragging = false
+        pill.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    dragging = true
+                    handler.removeCallbacks(collapseRunnable)
+                    collapseDeadlineUptime = 0L
+                    val pad = pill.touchPad.toFloat()
+                    val fraction = com.mahdiwafy.capsule.core.VolumeLogic.touchFraction(
+                        vertical = true, x = e.x - pad, y = e.y - pad,
+                        width = (v.width - pad * 2).coerceAtLeast(1f),
+                        height = (v.height - pad * 2).coerceAtLeast(1f),
+                    )
+                    // A tap glides the fill to the spot; a drag tracks the finger.
+                    applyLevel(
+                        com.mahdiwafy.capsule.core.VolumeLogic.fractionToLevel(fraction, max),
+                        fromUser = true,
+                        animateFill = e.actionMasked == MotionEvent.ACTION_DOWN,
+                    )
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    scheduleCollapse(if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS)
+                    true
+                }
+                else -> false
+            }
+        }
+        // Stay in sync if hardware buttons / another app change the volume.
+        addTicker {
+            if (!dragging && expandedId == TOOLS_ID) {
+                val now = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
+                    am?.getStreamVolume(stream) ?: level, max)
+                if (now != level) applyLevel(now, fromUser = false, animateFill = true)
+            }
+        }
+        return pill
     }
 
     /** Full outer top margin for the expanded card: side margin of the card
@@ -1754,10 +1865,11 @@ class IslandOverlay(
 
     /**
      * Morph the pill to a new size. Normally a real spring (mass-stiffness-damping,
-     * integrated per frame): expand gets Apple's slight overshoot (ζ≈0.80,
-     * response≈0.42s), collapse is a touch more damped (ζ≈0.88). Retargeting
-     * mid-flight keeps position and velocity, so reversing feels fluid.
-     * Reduced motion falls back to a short decelerate resize.
+     * integrated per frame): expand is fast and front-loaded with only a
+     * whisper of overshoot (ζ≈0.86, response≈0.34s since 1.3.1 — 0.42s
+     * felt sluggish), collapse a touch more damped (ζ≈0.92, ≈0.28s).
+     * Retargeting mid-flight keeps position and velocity, so reversing
+     * feels fluid. Reduced motion falls back to a short decelerate resize.
      */
     private fun animateTo(w: Int, h: Int, r: Float, onEnd: (() -> Unit)? = null) {
         springTargetW = w; springTargetH = h
@@ -1810,8 +1922,8 @@ class IslandOverlay(
         springStartDist = max(1f, kotlin.math.hypot((w - curW).toFloat(), (h - curH).toFloat()))
         spring.animateTo(
             floatArrayOf(w.toFloat(), h.toFloat(), r),
-            response = if (expanding) 0.42f else 0.38f,
-            dampingRatio = if (expanding) 0.80f else 0.88f,
+            response = if (expanding) 0.34f else 0.28f,
+            dampingRatio = if (expanding) 0.86f else 0.92f,
             speed = prefs.animSpeed,
         ) {
             setWindow(w, h)
@@ -2679,6 +2791,7 @@ class IslandOverlay(
     private fun callPeekMs(): Long = maxOf(prefs.peekSeconds * 1000L, 8_000L)
 
     fun collapse() {
+        panelViaShake = false
         handler.removeCallbacks(collapseRunnable)
         collapseDeadlineUptime = 0L
         val wasInput = input != null

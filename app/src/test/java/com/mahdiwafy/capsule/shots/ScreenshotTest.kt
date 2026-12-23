@@ -121,7 +121,7 @@ class ScreenshotTest {
             val shake = hig.segmented("Sensitivity", listOf("Hard", "Normal", "Light"), 1) {}
             s2.add(shake)
             s2.add(hig.segmented("Volume slider style",
-                listOf("Vertical pill", "Horizontal pill", "System slider"), 0) {})
+                listOf("Panel", "Horizontal pill", "System slider"), 0) {})
             // Z-order + contrast assertions on both pickers.
             listOf(haptics to 2, shake to 1).forEach { (box, sel) ->
                 val track = box.getChildAt(1) as ViewGroup
@@ -279,38 +279,52 @@ class ScreenshotTest {
     }
 
     /**
-     * 1.3.0: the volume pill in both orientations — vertical hugging the
-     * right edge (fill from the bottom), horizontal under where the island
-     * sits (fill from the left). Speaker inside the pill, small percent.
+     * 1.3.1: shake opens the tools panel — weather/agenda info stacked
+     * on the left (no tap needed), the vertical volume pill on the
+     * panel's right, tools shifted right below it. The horizontal pill
+     * style is shown underneath for comparison.
      */
-    @Test fun volumePills() {
+    @Test fun volumePanel() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
-        val frame = FrameLayout(themed).apply { setBackgroundColor(0xFF1B2A4A.toInt()) }
+        val binder = ContentBinder(themed, FakeHost(Themes.byId("black")))
         val density = themed.resources.displayMetrics.density
         fun dp(v: Int) = (v * density + 0.5f).toInt()
-        val horizontal = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true)
-            .apply { setLevel(10, 15, animate = false) }
-        frame.addView(horizontal, FrameLayout.LayoutParams(dp(340), dp(92),
-            android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(64) })
+        val frame = FrameLayout(themed).apply { setBackgroundColor(0xFF1B2A4A.toInt()); setPadding(24, 24, 24, 24) }
+        val col = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
+        val info = listOf(
+            ContentBinder.InfoCard(com.mahdiwafy.capsule.R.drawable.ic_partly,
+                "29° · Partly cloudy", "Bojonegoro · H 32° L 24° · AQI 58", 0xFF64D2FF.toInt()) {},
+            ContentBinder.InfoCard(com.mahdiwafy.capsule.R.drawable.ic_event,
+                "Basis Data class", "Tomorrow 09:00–10:40 · A10.01.19", 0xFF0A84FF.toInt()) {},
+        )
+        val cells = listOf(
+            ContentBinder.ToolCell("note", "Pin note",
+                androidx.core.content.ContextCompat.getDrawable(themed, com.mahdiwafy.capsule.R.drawable.ic_note), true, false),
+            ContentBinder.ToolCell("inbox", "Inbox",
+                androidx.core.content.ContextCompat.getDrawable(themed, com.mahdiwafy.capsule.R.drawable.ic_inbox), true, false),
+            ContentBinder.ToolCell("otp", "Copy OTP",
+                androidx.core.content.ContextCompat.getDrawable(themed, com.mahdiwafy.capsule.R.drawable.ic_key), true, false),
+        )
         val vertical = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true)
             .apply { setLevel(10, 15, animate = false) }
-        frame.addView(vertical, FrameLayout.LayoutParams(dp(92), dp(340),
-            android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END).apply { marginEnd = dp(2) })
-        // A quiet level too: fill below the speaker, icon/percent stay white.
-        val quiet = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true)
-            .apply { setLevel(1, 15, animate = false) }
-        frame.addView(quiet, FrameLayout.LayoutParams(dp(92), dp(340),
-            android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START).apply { marginStart = dp(24) })
+        val panel = binder.buildTools(dp(40), info, cells, landscape = false, input = null, volume = vertical)
+            .apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, 64f) }
+        col.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val horizontal = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true)
+            .apply { setLevel(10, 15, animate = false) }
+        col.addView(horizontal, LinearLayout.LayoutParams(dp(340), dp(92)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(20)
+        })
         org.junit.Assert.assertEquals(67, vertical.percent)
         org.junit.Assert.assertEquals(67, horizontal.percent)
-        org.junit.Assert.assertEquals(7, quiet.percent)
+        frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         frame.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.EXACTLY))
-        frame.layout(0, 0, 786, 1500)
-        val bmp = android.graphics.Bitmap.createBitmap(786, 1500, android.graphics.Bitmap.Config.ARGB_8888)
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(frame.measuredWidth, frame.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
         frame.draw(android.graphics.Canvas(bmp))
-        bmp.captureRoboImage(out("volume-01-pills"), opts)
+        bmp.captureRoboImage(out("volume-01-panel"), opts)
     }
 
     private class FakeHost(override val palette: Palette) : ContentBinder.Host {

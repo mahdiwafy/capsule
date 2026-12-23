@@ -41,23 +41,33 @@ import com.google.android.material.slider.Slider
 class Hig(val ctx: Context) {
 
     /**
-     * One motion language for the whole settings UI (1.2.0): a single
-     * duration and the soft iOS-style ease-out curve
-     * cubic-bezier(0.32, 0.72, 0, 1) — fast start, long gentle landing,
-     * no overshoot bounce. Everything (page switch, tab pill, segmented
-     * thumb, sheet, tile refresh) uses this; the XML window animations
-     * mirror it via @interpolator/capsule_smooth. 380 ms reads smooth
-     * without feeling slow.
+     * One motion language for the whole settings UI: a single short
+     * duration and a front-loaded Apple-style ease-out curve,
+     * cubic-bezier(0.22, 1, 0.36, 1) — most of the travel happens in the
+     * first third, then a long gentle landing, never any overshoot.
+     * Touch response is immediate: the first frame already moves most
+     * of the way. Everything (page switch, tab pill, segmented thumb,
+     * sheet, tile refresh) uses this; the XML window animations mirror
+     * it via @interpolator/capsule_smooth. 240 ms since 1.3.1 — the
+     * 1.2.0 pairing (380 ms, cubic-bezier(0.32, 0.72, 0, 1)) felt
+     * sluggish and ease-in-out-like by comparison.
      */
     object Motion {
-        const val DURATION = 380L
-        fun interpolator() = PathInterpolator(0.32f, 0.72f, 0f, 1f)
+        const val DURATION = 240L
+        // Cached: allocating a PathInterpolator per animation (tab pill,
+        // every segmented label, every colour fade) was pure churn on
+        // the touch path.
+        private val curve = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+        fun interpolator(): PathInterpolator = curve
     }
+
+    private val argb = ArgbEvaluator()
+    private val mediumTypeface: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     /** Cross-fade a colour with the shared curve (selected-state changes). */
     fun animateColor(from: Int, to: Int, apply: (Int) -> Unit) {
         if (from == to) { apply(to); return }
-        ValueAnimator.ofObject(ArgbEvaluator(), from, to).apply {
+        ValueAnimator.ofObject(argb, from, to).apply {
             duration = Motion.DURATION; interpolator = Motion.interpolator()
             addUpdateListener { apply(it.animatedValue as Int) }
             start()
@@ -137,10 +147,11 @@ class Hig(val ctx: Context) {
 
     fun mp() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-    /** Soft settle for content appearing (tab switch, page switch). */
-    fun settle(v: View, fromY: Int = 10) {
+    /** Soft settle for content appearing (tab switch, page switch).
+     *  Starts partly visible: alpha 0 read as a dead first frame. */
+    fun settle(v: View, fromY: Int = 8) {
         v.animate().cancel()
-        v.alpha = 0f; v.translationY = dp(fromY).toFloat()
+        v.alpha = 0.35f; v.translationY = dp(fromY).toFloat()
         v.animate().alpha(1f).translationY(0f).setDuration(Motion.DURATION)
             .setInterpolator(Motion.interpolator()).start()
     }
@@ -358,16 +369,20 @@ class Hig(val ctx: Context) {
         fun segWidth() = if (track.width > 0) (track.width - dp(4)) / labels.size.coerceAtLeast(1) else 0
         fun thumbTarget() = (current * segWidth()).toFloat()
         lateinit var texts: List<TextView>
+        var previous = current
         fun render(animate: Boolean) {
             texts.forEachIndexed { i, tv ->
                 val target = if (i == current) label else secondary
-                if (animate) animateColor(tv.currentTextColor, target) { tv.setTextColor(it) }
+                // Only the two labels that change cross-fade; animating
+                // every label allocated an animator per segment per tap.
+                if (animate && (i == current || i == previous))
+                    animateColor(tv.currentTextColor, target) { tv.setTextColor(it) }
                 else tv.setTextColor(target)
-                tv.typeface = if (i == current) Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    else Typeface.DEFAULT
+                tv.typeface = if (i == current) mediumTypeface else Typeface.DEFAULT
                 tv.contentDescription = (title?.plus(": ") ?: "") + labels[i] +
                     if (i == current) ", selected" else ""
             }
+            previous = current
             box.contentDescription = listOfNotNull(title, labels.getOrNull(current)).joinToString(", ")
             if (segWidth() > 0) {
                 if (animate) thumb.animate().translationX(thumbTarget())

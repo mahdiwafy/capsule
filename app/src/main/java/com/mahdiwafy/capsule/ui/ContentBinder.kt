@@ -389,12 +389,18 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     class InfoCard(val iconRes: Int, val title: String, val subtitle: String, val accent: Int, val onClick: () -> Unit)
 
     /**
-     * poni34 one-page panel: weather + next agenda are always visible at the top,
-     * the (few, non-quick-settings) tools sit in one grid below. No horizontal
-     * paging, nothing to swipe sideways. Portrait: 4 tool columns; landscape
-     * poni: 8, so the whole panel stays short enough for the wide card.
+     * One-page panel (poni34; rearranged 1.3.1 for a phone whose left
+     * screen edge is damaged): information that never needs a tap —
+     * weather and next agenda, stacked — lives on the LEFT, and
+     * everything you slide or tap lives on the RIGHT: the vertical
+     * volume pill beside the info cards, and the tool grid below it
+     * shifted into the right portion of the card. Shake opens this
+     * panel by default (Settings -> Behaviour -> Shake -> Volume
+     * slider style); long-press opens the same panel. Landscape poni:
+     * shorter info/slider row, tool grid full width (the panel floats
+     * centre-screen there, away from the damaged edge).
      */
-    fun buildTools(topPad: Int, info: List<InfoCard>, cells: List<ToolCell>, landscape: Boolean, input: InputState?): View {
+    fun buildTools(topPad: Int, info: List<InfoCard>, cells: List<ToolCell>, landscape: Boolean, input: InputState?, volume: View? = null): View {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), topPad, dp(16), dp(16))
@@ -405,34 +411,55 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             col.addView(inputRow(input, Colors.YELLOW), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
             return col
         }
-        if (info.isNotEmpty()) {
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            info.forEachIndexed { i, card ->
-                row.addView(infoCard(card), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i > 0) marginStart = dp(8)
+        // Info left, volume pill right, one row.
+        val mainRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val infoCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        info.forEachIndexed { i, card ->
+            infoCol.addView(infoCard(card, fillHeight = true),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    if (i > 0) topMargin = dp(8)
                 })
-            }
-            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
+        mainRow.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        if (volume != null) {
+            mainRow.addView(volume, LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.MATCH_PARENT)
+                .apply { marginStart = dp(10) })
+        }
+        col.addView(mainRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(if (landscape) 168 else 252)))
+        // Tools: right portion in portrait, full width in landscape.
+        val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         if (cells.isEmpty()) {
-            col.addView(label("No tools yet — add some in the app under Capsule tools", pal.fg2, 13f, maxLines = 2).apply { gravity = Gravity.CENTER },
+            grid.addView(label("No tools yet — add some in the app under Capsule tools", pal.fg2, 13f, maxLines = 2).apply { gravity = Gravity.CENTER },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
-            return col
+        } else {
+            val cols = if (landscape) 8 else 3
+            cells.chunked(cols).forEach { chunk ->
+                val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                chunk.forEach { c -> row.addView(toolButton(c) { host.tool(c.id) }.apply { setOnLongClickListener { host.toolLongPress(c.id); true } },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
+                repeat(cols - chunk.size) { row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f)) }
+                grid.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            }
         }
-        val cols = if (landscape) 8 else 4
-        cells.chunked(cols).forEach { chunk ->
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            chunk.forEach { c -> row.addView(toolButton(c) { host.tool(c.id) }.apply { setOnLongClickListener { host.toolLongPress(c.id); true } },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
-            repeat(cols - chunk.size) { row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f)) }
-            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        if (landscape) {
+            col.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        } else {
+            val toolsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            // Left spacer mirrors the info column: tappable tools stay
+            // clear of the damaged left edge, under the slider side.
+            toolsRow.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+            toolsRow.addView(grid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f)
+                .apply { marginStart = dp(10) })
+            col.addView(toolsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         return col
     }
 
-    private fun infoCard(card: InfoCard): View {
+    private fun infoCard(card: InfoCard, fillHeight: Boolean = false): View {
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            if (fillHeight) gravity = Gravity.CENTER_VERTICAL
             background = rounded(pal.surface, dp(18).toFloat())
             foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
             setPadding(dp(12), dp(10), dp(12), dp(10))

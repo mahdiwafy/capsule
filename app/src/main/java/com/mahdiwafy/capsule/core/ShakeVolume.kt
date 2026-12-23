@@ -279,7 +279,7 @@ class ShakeVolumeMonitor(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun showVolumePanel() {
-        // A pill style is the default; fall back to the system panel when
+        // The panel is the default; fall back to the system panel when
         // the island is off or a ringing call owns it.
         if (prefs.volumeSliderStyle != VolumeLogic.Style.SYSTEM &&
             onIslandVolume?.invoke() == true) return

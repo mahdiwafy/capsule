@@ -52,7 +52,13 @@ object Haptics {
             }
             // USAGE_TOUCH lets One UI/Android touch-feedback and intensity
             // settings govern the result instead of bypassing them.
-            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+            // VibrationAttributes is API 33+; on 31/32 fall back plainly
+            // (unguarded, this threw and haptics silently never fired).
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+            } else {
+                @Suppress("DEPRECATION") vibrator.vibrate(effect)
+            }
         } catch (_: Exception) {
         }
     }
