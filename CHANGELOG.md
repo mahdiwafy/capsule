@@ -1,5 +1,10 @@
 # Changelog
 
+## Capsule 1.4.1 (23 Dec 2026): Answered call is ordinary ongoing, measured pill width
+- Ringing priority one; answered call priority 45 below message/system/flashlight(88)/timer/media/live/progress, not forced side/preferred, swipeable queue, never disappears while answered.
+- Compact pill width measured from content, length floor removed; landscape poni content-sized.
+- QC automatic measurement + frame-sequence qc-141-frames.png + Redroid video.
+
 ## Capsule 1.4.0 (23 Dec 2026): Camera-centred geometry, automatic measurement QC
 - **Island always centred on the camera.** Root cause of the expanded card shifting right (and compact text sliding behind the punch-hole): queue circles lived in a horizontal LinearLayout group with the pill, both hosts reserved symmetrically, and a compensation translation double-counted — whenever only one side had a circle (expanded portrait shows only the left/call circle) the pill stayed shifted ~bubbleW/2 right, and a near-full-width card plus circles overflowed the screen. Now the root is a FrameLayout with the pill centred by gravity (window centred on the camera), circles are translation-placed beside the pill's current width and clamp on screen over a wide card's top corner. One circle, two circles, or none: the island centre never moves.
 - **Compact text stops before the camera.** Pill width is measured from the real trailing text and grows symmetrically around the camera (equal left/right slots, camera gap centred); past the screen-minus-circles cap the label ellipsizes inside its slot at the camera-gap edge. The trailing label is hard-bounded to its slot (was WRAP_CONTENT measuring past it on long titles like "GDGOC UNESA...").

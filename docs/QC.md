@@ -245,3 +245,6 @@ circle, frame-sequence morph 5 frame. Hasil ukur otomatis
   (island-01/island-06) sudah gagal di HEAD 1.3.9 sebelum perubahan
   1.4.0 (drift render lama) — bukan regresi 1.4.0, tidak di-record
   ulang diam-diam.
+
+## 13. Hasil QC 1.4.1
+Active call = ongoing biasa prioritas 45, di bawah message/system/senter(88)/timer/media/live/progress; ringing tetap 100 eksklusif. Call tidak dipaksa side/preferred, bisa digeser queue, tidak hilang selama diangkat. Pill compact lebar terukur konten tanpa lantai factor. Bukti qc-141-frames.png + ukur otomatis + video Redroid di laporan rilis.

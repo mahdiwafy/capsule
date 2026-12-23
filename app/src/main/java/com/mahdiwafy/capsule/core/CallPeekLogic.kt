@@ -24,11 +24,11 @@ object CallPeekLogic {
      * Wafy (1.3.6): a RINGING call is still priority one, but once
      * answered it drops BELOW a message peek (85) — the message takes
      * the main spot and the active call becomes the queue circle/dot,
-     * returning when the message finishes. 65 keeps it above media.
+     * returning when the message finishes. 45 = ordinary ongoing: below message/system/timer/media/live/progress, swipeable in queue, never disappears while answered (1.4.1).
      */
     fun effectivePriority(kind: Kind, incoming: Boolean, base: Int): Int = when {
         kind == Kind.CALL && incoming -> 100
-        kind == Kind.CALL -> 65
+        kind == Kind.CALL -> 45
         else -> base
     }
 

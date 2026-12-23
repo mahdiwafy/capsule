@@ -1274,6 +1274,75 @@ class ScreenshotTest {
         results.forEach { println("QC140-MEASURE $it PASS") }
     }
 
+    @Test fun qc141() {
+        // 1.4.1: answered call = ordinary ongoing (45) below message/system/
+        // flashlight(88); compact pill width measured from content, no floor.
+        val active = com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(
+            com.mahdiwafy.capsule.core.Kind.CALL, false, 100)
+        check(active == 45 && active < 88 &&
+            active < com.mahdiwafy.capsule.core.Kind.MESSAGE.basePriority &&
+            active < com.mahdiwafy.capsule.core.Kind.SYSTEM.basePriority) { "active call priority $active" }
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
+        val binder = ContentBinder(themed, FakeHost(Themes.byId("black")))
+        val density = themed.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density + 0.5f).toInt()
+        val screenW = 786; val camGap = dp(34); val compactH = dp(36)
+        val sidePad = (compactH * 0.18f).toInt(); val avatar = (compactH * 0.74f).toInt()
+        val paint = android.graphics.Paint().apply { typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f, themed.resources.displayMetrics) }
+        val timerW = kotlin.math.ceil(paint.measureText("15:04")).toInt()
+        val pillW = com.mahdiwafy.capsule.ui.MorphLogic.compactWidthPx(
+            sidePad + avatar, sidePad + timerW, camGap, 0, screenW - dp(24))
+        println("QC141-MEASURE activeCallPriority=$active flashlight=88 message=85 system=90 pillW=${pillW}px pillDp=${pillW / density} (tol <230dp)")
+        check(pillW < dp(230)) { "compact call pill too long: ${pillW}px" }
+        val page = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF1B2A4A.toInt()); setPadding(0, 8, 0, 24) }
+        fun label(t: String) = android.widget.TextView(themed).apply { text = t
+            setTextColor(Color.WHITE); textSize = 12f; setPadding(dp(8), dp(10), 0, dp(4)) }
+        val call = IslandActivity(id = "qc141:call", kind = com.mahdiwafy.capsule.core.Kind.CALL,
+            packageName = "com.discord", title = "Discord", accent = 0xFF5865F2.toInt(),
+            compactText = "15:04", chronoBase = System.currentTimeMillis() - 904_000, contentHash = 51)
+        val torch = IslandActivity(id = "qc141:torch", kind = com.mahdiwafy.capsule.core.Kind.TOOL,
+            packageName = ctx.packageName, title = "Flashlight", text = "Tap to turn off",
+            accent = 0xFFFFD60A.toInt(), compactText = "On", priority = 88, contentHash = 52)
+        // Frame sequence: call compact -> torch takes main, call circle -> back.
+        for ((i, act) in listOf(call, torch, call).withIndex()) {
+            page.addView(label("f${i + 1} ${act.title} main (priority ${if (act === call) active else 88}), other queues as circle"))
+            val frame = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+            val w = if (act === call) pillW else dp(170)
+            val pill = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, compactH / 2f) }
+            val cl = FrameLayout(themed); val cr = FrameLayout(themed)
+            binder.bindCompact(act, cl, cr, avatar)
+            val row = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL }
+            cl.setPadding(sidePad, 0, 0, 0); cr.setPadding(0, 0, sidePad, 0)
+            row.addView(cl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            row.addView(View(themed), LinearLayout.LayoutParams(camGap, 1))
+            row.addView(cr, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            pill.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            frame.addView(pill, FrameLayout.LayoutParams(w, compactH,
+                android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL))
+            val circle = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.circle(Color.BLACK)
+                .apply { setStroke(dp(1), 0x33FFFFFF) } }
+            circle.addView(View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(
+                if (act === call) 0xFFFFD60A.toInt() else 0xFF5865F2.toInt()) },
+                FrameLayout.LayoutParams(dp(18), dp(18), android.view.Gravity.CENTER))
+            frame.addView(circle, FrameLayout.LayoutParams(dp(34), dp(34),
+                android.view.Gravity.TOP or android.view.Gravity.START)
+                .apply { marginStart = screenW / 2 + w / 2 + dp(6); topMargin = dp(1) })
+            page.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        }
+        page.measure(View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(page.measuredWidth, page.measuredHeight,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        page.draw(android.graphics.Canvas(bmp)); bmp.captureRoboImage(out("qc-141-frames"), opts)
+        println("QC141-MEASURE frameSequence=call->torch->call PASS")
+    }
+
+
     private class FakeHost(override val palette: Palette) : ContentBinder.Host {
         override fun hideContent(a: IslandActivity) = false
         override fun open(a: IslandActivity) {}

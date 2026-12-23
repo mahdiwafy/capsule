@@ -160,6 +160,7 @@ class SystemEventMonitor(private val ctx: Context, private val prefs: Prefs) {
                         icon = ContextCompat.getDrawable(ctx, R.drawable.ic_torch), tintIcon = true,
                         accent = Colors.YELLOW, compactText = "On",
                         onTap = { IslandTools.toggleTorch(ctx) },
+                        priority = 88, // flashlight is a system state: above an answered call (1.4.1)
                         actions = listOf(IslandAction("Turn off", style = ActionStyle.NEGATIVE, onClick = { IslandTools.toggleTorch(ctx) })),
                         contentHash = 1,
                     )

@@ -1017,7 +1017,7 @@ class IslandOverlay(
             .filter { isVisible(it) }
             .sortedWith(compareByDescending<IslandActivity> { com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) }.thenByDescending { it.updatedAt }.thenBy { it.id })
         // A new call takes the island back from whatever the user switched to.
-        preferredId = com.mahdiwafy.capsule.core.IslandStack.keepPreferred(preferredId, visible, previousIds, { it.id }, { it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) })
+        preferredId = com.mahdiwafy.capsule.core.IslandStack.keepPreferred(preferredId, visible, previousIds, { it.id }, { (it.kind == Kind.CALL && it.incoming) || (it.peek && it.kind == Kind.MESSAGE) })
         // Poni24: the shown activity is sticky. Periodic updates (timer tick,
         // download progress, reconcile re-adding state) used to re-sort by
         // updatedAt and rotate the island every second or two. Keep showing
@@ -1026,7 +1026,7 @@ class IslandOverlay(
         if (preferredId == null) {
             val shown = visible.firstOrNull { it.id == shownPrimaryId }
             val takeover = visible.any { it.id !in previousIds && it.id != shownPrimaryId &&
-                (it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) ||
+                ((it.kind == Kind.CALL && it.incoming) || (it.peek && it.kind == Kind.MESSAGE) ||
                     (shown != null && com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) > com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(shown.kind, shown.incoming, shown.priority))) }
             if (shown != null && !takeover) preferredId = shown.id
         }
@@ -1034,11 +1034,11 @@ class IslandOverlay(
         // re-posting every second must not steal the camera pill back); only a brand-new
         // call takes it over, same rule as the main island.
         val ongoingVisible = visible.filter { !isNotification(it) }
-        sidePreferredId = com.mahdiwafy.capsule.core.IslandStack.keepPreferred(sidePreferredId, ongoingVisible, previousIds, { it.id }, { it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) })
+        sidePreferredId = com.mahdiwafy.capsule.core.IslandStack.keepPreferred(sidePreferredId, ongoingVisible, previousIds, { it.id }, { (it.kind == Kind.CALL && it.incoming) || (it.peek && it.kind == Kind.MESSAGE) })
         if (sidePreferredId == null) {
             val shownSide = ongoingVisible.firstOrNull { it.id == shownSideId }
             val sideTakeover = ongoingVisible.any { it.id !in previousIds && it.id != shownSideId &&
-                (it.kind == Kind.CALL || (shownSide != null && it.priority > shownSide.priority)) }
+                ((it.kind == Kind.CALL && it.incoming) || (shownSide != null && com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) > com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(shownSide.kind, shownSide.incoming, shownSide.priority))) }
             if (shownSide != null && !sideTakeover) sidePreferredId = shownSide.id
         }
         previousIds = visible.mapTo(HashSet()) { it.id }
@@ -1054,7 +1054,7 @@ class IslandOverlay(
         activeCall = call?.takeIf { !it.incoming }
         if (call == null || !call.incoming) callShrunkId = null
         if (call != null) {
-            sidePreferredId = call.id
+            if (call.incoming) sidePreferredId = call.id // answered call: ordinary ongoing, no forced side spot (1.4.1)
             if (call.incoming) {
                 preferredId = call.id
                 stickyPeekId = call.id
@@ -1271,7 +1271,7 @@ class IslandOverlay(
         sidePrivacyDot.isVisible = false // 1.3.8 anchored dot window
         // Second ongoing activity: small circle beyond one end of the pill.
         // During a call nothing queues beside it (call is priority number one).
-        sideQueueNext = if (a.kind == Kind.CALL) null
+        sideQueueNext = if (a.kind == Kind.CALL && a.incoming) null
             else sideStack.all.firstOrNull { it.id != a.id }
         bindSideBubble()
         (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD + dp(6)
@@ -1794,9 +1794,9 @@ class IslandOverlay(
                         act.kind == Kind.PROGRESS -> (avatarPx * 0.8f).roundToInt()
                         act.chronoBase > 0 -> measureCompactText(
                             com.mahdiwafy.capsule.core.chronoText(act), 14f)
-                        else -> measureCompactText(
+                        else -> minOf(measureCompactText(
                             if (hidden) (act.appLabel ?: "Message")
-                            else (act.compactText ?: act.title), 13f)
+                            else (act.compactText ?: act.title), 13f), dp(120))
                     }
                     rightNeed = sidePad + trailingW
                 }
@@ -1815,7 +1815,7 @@ class IslandOverlay(
                     val cap = if (act.kind == Kind.CALL && act.incoming) dp(340) else dp(300)
                     // Poni stays centred; circles clamp beside it, and
                     // the width cap leaves room for them when present.
-                    val w = dp(176 + textLen * 8).coerceIn(dp(200),
+                    val w = (leftNeed + rightNeed + dp(16)).coerceIn(dp(150),
                         minOf(cap, g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160)))
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
@@ -1825,7 +1825,7 @@ class IslandOverlay(
                     // the floor, screen minus queue circles as the cap.
                     val maxW = (g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(g.camGap + dp(40))
                     val w = MorphLogic.compactWidthPx(
-                        leftNeed, rightNeed, g.camGap, g.compactW + extra, maxW)
+                        leftNeed, rightNeed, g.camGap, 0, maxW) // 1.4.1 measured content only, no length floor
                     lockHost(compactRow, w, g.compactH)
                     animateTo(w, g.compactH, pillRadius(g.compactH))
                 }

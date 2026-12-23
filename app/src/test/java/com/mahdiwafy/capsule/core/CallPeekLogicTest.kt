@@ -54,9 +54,17 @@ class CallPeekLogicTest {
     @Test fun activeCallBelowMessageRingingHighest() {
         // Wafy 1.3.6: answered call = queue dot under a message peek.
         assertEquals(100, CallPeekLogic.effectivePriority(Kind.CALL, true, 100))
-        assertEquals(65, CallPeekLogic.effectivePriority(Kind.CALL, false, 100))
-        assertTrue(CallPeekLogic.effectivePriority(Kind.CALL, false, 100) <
-            CallPeekLogic.effectivePriority(Kind.MESSAGE, false, Kind.MESSAGE.basePriority))
+        assertEquals(45, CallPeekLogic.effectivePriority(Kind.CALL, false, 100))
+        val active = CallPeekLogic.effectivePriority(Kind.CALL, false, 100)
+        // 1.4.1: answered call is ordinary ongoing — below message, system
+        // (incl. flashlight priority 88), timer, media, live, progress.
+        assertTrue(active < Kind.MESSAGE.basePriority)
+        assertTrue(active < Kind.SYSTEM.basePriority)
+        assertTrue(active < 88)
+        assertTrue(active < Kind.TIMER.basePriority)
+        assertTrue(active < Kind.MEDIA.basePriority)
+        assertTrue(active < Kind.LIVE.basePriority)
+        assertTrue(active < Kind.PROGRESS.basePriority)
     }
 
     @Test fun noCallPeeksAsBefore() {
