@@ -154,3 +154,21 @@ expanded + call circle kiri jauh, ringing, volume dual, panel) dan
 Privacy dot dicek per state: compact, expanded, landscape side pill +
 poni, volume, call ringing/active + call-kiri, panel shake — satu
 ukuran/warna/posisi kiri kamera, tidak blink saat morph.
+
+## 8. Frame-sequence morph QC (permanen, 1.3.8)
+
+Screenshot statis tidak cukup: 1.3.7 lolos QC statis tapi di video
+Wafy privacy dot blink/pindah antar state. Setiap perubahan morph/
+dot/volume/call wajib dicek sebagai **urutan frame** (minimal 5 frame:
+compact → morph awal → tengah → expanded → shrink), dilihat berurutan.
+Checklist per frame: dot satu, posisi sama persis, tidak blink/hilang/
+dobel/pindah kanan; tidak ada frame hitam kosong; teks tidak terpotong;
+volume menyatu island/side pill; call kiri menutup green chip.
+Render bukti: `qc-138-frames.png` (frame morph + side-pill volume).
+Redroid: notifikasi nyata + screenshot berurutan bila tersedia.
+
+## 9. Hasil QC 1.3.8
+
+Bukti render frame-sequence `docs/screenshots/app/qc-138-frames.png`;
+unit test penuh + assembleRelease; Redroid notifikasi nyata dicatat di
+laporan rilis. Batas: Redroid tanpa punch-hole/One UI/green chip Samsung.
