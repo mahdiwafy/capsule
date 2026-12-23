@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -16,39 +15,38 @@ import android.view.animation.PathInterpolator
 import androidx.core.content.ContextCompat
 import com.mahdiwafy.capsule.R
 import com.mahdiwafy.capsule.core.VolumeLogic
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The volume slider as one full capsule, in either orientation: a
- * rounded pill track, a clean fill that grows from the bottom
- * (vertical, inside the tools panel) or the left (horizontal, the
- * island morphs down into a slim ~260x48dp pill below the punch-hole
- * camera since 1.3.4 — expanding around the hole let the camera slice
- * through the old near-white fill), the speaker inside the pill at
- * the quiet end and a small percent at the loud end. Nothing else —
- * no thumb, no ticks, no card around it.
+ * One volume slider as a thin Apple-style row/column (1.3.5 redesign):
+ * a small icon, a slim 6dp track with a muted fill, and the percent —
+ * nothing else. Before 1.3.5 each slider was a full 48dp capsule pill
+ * (fill slab + icon + percent inside it), and two of them stacked in a
+ * call made a fat oval that covered the UI. Now the island morphs into
+ * a slim rounded-rect card below the punch-hole camera holding one
+ * thin row (media), or two thin rows in a call (media + in-call); the
+ * panel and the landscape island use the same thin track vertically
+ * (icon on top, percent at the bottom, 48dp wide instead of 64dp).
  *
  * Sliding is RELATIVE (1.3.2): the level follows the finger's delta
- * from where the drag started (see VolumeLogic.relativeLevel), so a
- * tap never jumps the volume to the tapped spot.
+ * from where the drag started (see VolumeLogic.relativeLevel), mapped
+ * over the drawn track length ([dragSpanPx]), so a tap never jumps
+ * the volume to the tapped spot.
  *
- * The view is larger than the pill it draws: the extra margin is touch
- * room, so a finger landing beside the pill still drags it.
- *
- * Draw path allocates nothing: paints, rects, path, interpolator and
- * the percent string are cached (percent text rebuilt only when the
- * level actually changes).
+ * Draw path allocates nothing: paints, rects, interpolator and the
+ * percent string are cached (percent text rebuilt only when the level
+ * actually changes). No layout/resize per frame — the morph only
+ * clips/translates (1.3.2 lesson).
  */
 class VolumePillView(
     ctx: Context,
     val vertical: Boolean,
-    private val outline: Boolean,
+    @Suppress("UNUSED_PARAMETER") outline: Boolean,
     touchPadDp: Int = 8,
     iconRes: Int = R.drawable.ic_volume,
 ) : View(ctx) {
 
-    /** Touch margin around the drawn pill, each side. */
+    /** Kept for callers that sized touch room around the old pill. */
     val touchPad: Int = ctx.dp(touchPadDp)
 
     var percent: Int = 0
@@ -64,31 +62,41 @@ class VolumePillView(
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TRACK }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = ctx.dp(1f).toFloat()
-        color = 0x33FFFFFF
-    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textSize = ctx.dp(13f).toFloat()
+        color = Color.WHITE
     }
     private val icon: Drawable? = ContextCompat.getDrawable(ctx, iconRes)
-    private val pill = RectF()
+    private val track = RectF()
     private val fillRect = RectF()
-    private val strokeRect = RectF()
-    private val clip = Path()
 
     // Cached dp geometry (no dp() math in onDraw).
-    private val iconSize = ctx.dp(24)
-    private val iconInset = ctx.dp(28).toFloat()
-    private val pctInsetV = ctx.dp(24).toFloat()
-    private val pctInsetH = ctx.dp(32).toFloat()
+    private val iconSize = ctx.dp(18)
+    private val trackThick = ctx.dp(6).toFloat()
+    private val trackRadius = trackThick / 2f
+    // Horizontal row: icon centre, track ends, percent right edge.
+    private val hIconCx = ctx.dp(22).toFloat()
+    private val hTrackStart = ctx.dp(40).toFloat()
+    private val hTrackEndInset = ctx.dp(54).toFloat()
+    private val hPctRightInset = ctx.dp(14).toFloat()
+    // Vertical column: icon centre from top, track ends, percent centre
+    // from the bottom.
+    private val vIconCy = ctx.dp(14).toFloat()
+    private val vTrackStart = ctx.dp(30).toFloat()
+    private val vTrackEndInset = ctx.dp(30).toFloat()
+    private val vPctBottomInset = ctx.dp(14).toFloat()
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         isClickable = true
+    }
+
+    /** Length of the drawn track: a full-track drag = 0→100%. */
+    fun dragSpanPx(): Float = if (vertical) {
+        (height - vTrackStart - vTrackEndInset).coerceAtLeast(1f)
+    } else {
+        (width - hTrackStart - hTrackEndInset).coerceAtLeast(1f)
     }
 
     /** Set the level; [animate] glides the fill (hardware keys), a drag sets it directly. */
@@ -122,47 +130,44 @@ class VolumePillView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val pad = touchPad.toFloat()
-        pill.set(pad, pad, width - pad, height - pad)
-        val radius = min(pill.width(), pill.height()) / 2f
-        canvas.drawRoundRect(pill, radius, radius, trackPaint)
-
-        // Fill, clipped to the capsule so its leading edge stays pill-shaped.
         val f = shownFraction.coerceIn(0f, 1f)
-        if (f > 0f) {
-            if (vertical) {
-                val top = pill.bottom - pill.height() * f
-                fillRect.set(pill.left, top, pill.right, pill.bottom)
-            } else {
-                val right = pill.left + pill.width() * f
-                fillRect.set(pill.left, pill.top, right, pill.bottom)
-            }
-            clip.reset()
-            clip.addRoundRect(pill, radius, radius, Path.Direction.CW)
-            canvas.save()
-            canvas.clipPath(clip)
-            canvas.drawRect(fillRect, fillPaint)
-            canvas.restore()
-        }
-        if (outline) {
-            val inset = strokePaint.strokeWidth / 2f
-            strokeRect.set(pill.left + inset, pill.top + inset, pill.right - inset, pill.bottom - inset)
-            canvas.drawRoundRect(strokeRect, radius - inset, radius - inset, strokePaint)
-        }
-
-        // Speaker at the quiet end, percent at the loud end. Both stay
-        // white: the track is island-black and the fill a muted grey
-        // (1.3.4), so white reads on either side of the fill edge.
         val iconCx: Float
         val iconCy: Float
-        val pctCx: Float
-        val pctCy: Float
         if (vertical) {
-            iconCx = pill.centerX(); iconCy = pill.bottom - iconInset
-            pctCx = pill.centerX(); pctCy = pill.top + pctInsetV
+            val cx = width / 2f
+            val top = vTrackStart
+            val bottom = height - vTrackEndInset
+            track.set(cx - trackThick / 2f, top, cx + trackThick / 2f, bottom)
+            canvas.drawRoundRect(track, trackRadius, trackRadius, trackPaint)
+            if (f > 0f) {
+                // Fill rises from the bottom; at least a round cap tall
+                // so a low level still reads as a dot, not a sliver.
+                val fillTop = (bottom - (bottom - top) * f)
+                    .coerceAtMost(bottom - trackThick)
+                fillRect.set(track.left, fillTop, track.right, bottom)
+                canvas.drawRoundRect(fillRect, trackRadius, trackRadius, fillPaint)
+            }
+            iconCx = cx; iconCy = vIconCy
+            textPaint.textAlign = Paint.Align.CENTER
+            val baseline = height - vPctBottomInset -
+                (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(percentText, cx, baseline, textPaint)
         } else {
-            iconCx = pill.left + iconInset; iconCy = pill.centerY()
-            pctCx = pill.right - pctInsetH; pctCy = pill.centerY()
+            val cy = height / 2f
+            val left = hTrackStart
+            val right = width - hTrackEndInset
+            track.set(left, cy - trackThick / 2f, right, cy + trackThick / 2f)
+            canvas.drawRoundRect(track, trackRadius, trackRadius, trackPaint)
+            if (f > 0f) {
+                val fillRight = (left + (right - left) * f)
+                    .coerceAtLeast(left + trackThick)
+                fillRect.set(left, track.top, fillRight, track.bottom)
+                canvas.drawRoundRect(fillRect, trackRadius, trackRadius, fillPaint)
+            }
+            iconCx = hIconCx; iconCy = cy
+            textPaint.textAlign = Paint.Align.RIGHT
+            val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(percentText, width - hPctRightInset, baseline, textPaint)
         }
         icon?.let {
             it.setTint(Color.WHITE)
@@ -173,9 +178,6 @@ class VolumePillView(
             )
             it.draw(canvas)
         }
-        textPaint.color = Color.WHITE
-        val baseline = pctCy - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(percentText, pctCx, baseline, textPaint)
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -192,10 +194,10 @@ class VolumePillView(
     }
 
     companion object {
-        // Dark like the island itself; the fill is a muted grey, not the
-        // old near-white slab that glared (and showed the camera hole).
-        private val TRACK = 0xF2000000.toInt()
-        private val FILL = 0xFF636366.toInt()
+        // Thin track on island-black: dark grey rail, muted light fill
+        // (not the old near-white slab), white icon/percent.
+        private val TRACK = 0xFF3A3A3C.toInt()
+        private val FILL = 0xFFD1D1D6.toInt()
         private val FILL_INTERPOLATOR = PathInterpolator(0.22f, 1f, 0.36f, 1f)
     }
 }

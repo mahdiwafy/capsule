@@ -307,31 +307,48 @@ class ScreenshotTest {
                 androidx.core.content.ContextCompat.getDrawable(themed, com.mahdiwafy.capsule.R.drawable.ic_key), true, false),
         )
         val vertical = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true)
-            .apply { setLevel(10, 15, animate = false) }
+            .apply { setLevel(6, 15, animate = false) }
+        val verticalCall = com.mahdiwafy.capsule.ui.VolumePillView(
+            themed, vertical = true, outline = true,
+            iconRes = com.mahdiwafy.capsule.R.drawable.ic_phone)
+            .apply { setLevel(8, 11, animate = false) }
         val volumeBox = LinearLayout(themed).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(vertical, LinearLayout.LayoutParams(dp(64),
+            addView(vertical, LinearLayout.LayoutParams(dp(48),
                 ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(verticalCall, LinearLayout.LayoutParams(dp(48),
+                ViewGroup.LayoutParams.MATCH_PARENT).apply { marginStart = dp(6) })
         }
         val panel = binder.buildTools(dp(40), info, cells, landscape = false, input = null, volume = volumeBox)
             .apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, 64f) }
         col.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // 1.3.4: slim dark horizontal pill below the camera (~260x48dp).
-        val horizontal = com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true, touchPadDp = 4)
-            .apply { setLevel(10, 15, animate = false) }
-        col.addView(horizontal, LinearLayout.LayoutParams(dp(260), dp(48)).apply {
+        // 1.3.5: slim rounded-rect volume card below the camera —
+        // one thin row (264x44dp), two thin rows in a call (264x76dp).
+        fun volumeCard(call: Boolean): View {
+            val box = LinearLayout(themed).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+                background = com.mahdiwafy.capsule.ui.rounded(
+                    Color.BLACK, dp(if (call) 24 else 20).toFloat())
+                addView(com.mahdiwafy.capsule.ui.VolumePillView(
+                    themed, vertical = false, outline = true, touchPadDp = 4)
+                    .apply { setLevel(6, 15, animate = false) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+                if (call) addView(com.mahdiwafy.capsule.ui.VolumePillView(
+                    themed, vertical = false, outline = true, touchPadDp = 4,
+                    iconRes = com.mahdiwafy.capsule.R.drawable.ic_phone)
+                    .apply { setLevel(8, 11, animate = false) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+            }
+            return box
+        }
+        col.addView(volumeCard(false), LinearLayout.LayoutParams(dp(264), dp(44)).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(20)
         })
-        // 1.3.4: second in-call slider (phone icon), only during a call.
-        val callPill = com.mahdiwafy.capsule.ui.VolumePillView(
-            themed, vertical = false, outline = true, touchPadDp = 4,
-            iconRes = com.mahdiwafy.capsule.R.drawable.ic_phone)
-            .apply { setLevel(4, 5, animate = false) }
-        col.addView(callPill, LinearLayout.LayoutParams(dp(260), dp(48)).apply {
-            gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(8)
+        col.addView(volumeCard(true), LinearLayout.LayoutParams(dp(264), dp(76)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(12)
         })
-        org.junit.Assert.assertEquals(67, vertical.percent)
-        org.junit.Assert.assertEquals(67, horizontal.percent)
+        org.junit.Assert.assertEquals(40, vertical.percent)
         frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         frame.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
@@ -423,14 +440,14 @@ class ScreenshotTest {
         row.addView(side, LinearLayout.LayoutParams(dp(36), sideH))
         val media = com.mahdiwafy.capsule.ui.VolumePillView(
             themed, vertical = true, outline = true).apply { setLevel(10, 15, false) }
-        row.addView(media, LinearLayout.LayoutParams(dp(64), dp(196))
+        row.addView(media, LinearLayout.LayoutParams(dp(48), dp(176))
             .apply { marginStart = dp(24) })
         val callPill = com.mahdiwafy.capsule.ui.VolumePillView(
             themed, vertical = true, outline = true,
             iconRes = com.mahdiwafy.capsule.R.drawable.ic_phone)
             .apply { setLevel(4, 5, false) }
-        row.addView(callPill, LinearLayout.LayoutParams(dp(64), dp(196))
-            .apply { marginStart = dp(8) })
+        row.addView(callPill, LinearLayout.LayoutParams(dp(48), dp(176))
+            .apply { marginStart = dp(6) })
         col.addView(row, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { topMargin = dp(16) })
@@ -441,6 +458,178 @@ class ScreenshotTest {
             col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
         col.draw(android.graphics.Canvas(bmp))
         bmp.captureRoboImage(out("visual-134"), opts)
+    }
+
+    /**
+     * 1.3.5 QC gate renders (docs/QC.md): every state the dual-slider
+     * redesign touches, labelled, at the exact dp sizes the overlay
+     * uses — single slider, dual slider under a punch-hole camera with
+     * the privacy dot in the card corner, shake panel, landscape
+     * vertical sliders, notification peek, call ringing, call active.
+     * These must be LOOKED at before release, not just generated.
+     */
+    @Test fun qc135() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
+        val binder = ContentBinder(themed, FakeHost(Themes.byId("black")))
+        val density = themed.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density + 0.5f).toInt()
+        fun label(text: String) = android.widget.TextView(themed).apply {
+            this.text = text; setTextColor(Color.WHITE); textSize = 12f
+            setPadding(0, dp(14), 0, dp(6))
+        }
+        fun slider(vertical: Boolean, level: Int, max: Int, call: Boolean = false) =
+            com.mahdiwafy.capsule.ui.VolumePillView(
+                themed, vertical = vertical, outline = true, touchPadDp = 4,
+                iconRes = if (call) com.mahdiwafy.capsule.R.drawable.ic_phone
+                    else com.mahdiwafy.capsule.R.drawable.ic_volume)
+                .apply { setLevel(level, max, animate = false) }
+        fun volumeCard(call: Boolean, privacyDot: Boolean): View {
+            val box = LinearLayout(themed).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+                addView(slider(false, 6, 15),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+                if (call) addView(slider(false, 8, 11, call = true),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+            }
+            val wrap = FrameLayout(themed).apply {
+                background = com.mahdiwafy.capsule.ui.rounded(
+                    Color.BLACK, dp(if (call) 24 else 20).toFloat())
+            }
+            wrap.addView(box, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            if (privacyDot) wrap.addView(View(themed).apply {
+                background = com.mahdiwafy.capsule.ui.circle(0xFFFF9F0A.toInt())
+            }, FrameLayout.LayoutParams(dp(8), dp(8),
+                android.view.Gravity.START or android.view.Gravity.TOP)
+                .apply { marginStart = dp(10); topMargin = dp(4) })
+            return wrap
+        }
+        fun shoot(col: LinearLayout, name: String) {
+            col.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+            val bmp = android.graphics.Bitmap.createBitmap(
+                col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+            col.draw(android.graphics.Canvas(bmp))
+            bmp.captureRoboImage(out(name), opts)
+        }
+        fun page() = LinearLayout(themed).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF1B2A4A.toInt()); setPadding(24, 8, 24, 24)
+        }
+
+        // --- volume states ---
+        val vol = page()
+        vol.addView(label("1. Single slider (media 40%) — 264x44dp card"))
+        vol.addView(volumeCard(call = false, privacyDot = false),
+            LinearLayout.LayoutParams(dp(264), dp(44)).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        vol.addView(label("2. Dual slider in call (media 40% + in-call 73%) — 264x76dp, punch hole above, privacy dot in card corner"))
+        // Punch-hole camera above the card: the card must clear it.
+        vol.addView(View(themed).apply {
+            background = com.mahdiwafy.capsule.ui.circle(0xFF111111.toInt())
+        }, LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+        vol.addView(volumeCard(call = true, privacyDot = true),
+            LinearLayout.LayoutParams(dp(264), dp(76)).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        vol.addView(label("3. Shake panel (info left, dual thin sliders right)"))
+        val info = listOf(
+            ContentBinder.InfoCard(com.mahdiwafy.capsule.R.drawable.ic_partly,
+                "29° · Partly cloudy", "Bojonegoro · H 32° L 24° · AQI 58", 0xFF64D2FF.toInt()) {},
+            ContentBinder.InfoCard(com.mahdiwafy.capsule.R.drawable.ic_event,
+                "Basis Data class", "Tomorrow 09:00–10:40 · A10.01.19", 0xFF0A84FF.toInt()) {},
+        )
+        val cells = listOf(
+            ContentBinder.ToolCell("note", "Pin note",
+                androidx.core.content.ContextCompat.getDrawable(themed, com.mahdiwafy.capsule.R.drawable.ic_note), true, false),
+            ContentBinder.ToolCell("inbox", "Inbox",
+                androidx.core.content.ContextCompat.getDrawable(themed, com.mahdiwafy.capsule.R.drawable.ic_inbox), true, false),
+            ContentBinder.ToolCell("otp", "Copy OTP",
+                androidx.core.content.ContextCompat.getDrawable(themed, com.mahdiwafy.capsule.R.drawable.ic_key), true, false),
+        )
+        val panelBox = LinearLayout(themed).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(slider(true, 6, 15), LinearLayout.LayoutParams(dp(48),
+                ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(slider(true, 8, 11, call = true), LinearLayout.LayoutParams(dp(48),
+                ViewGroup.LayoutParams.MATCH_PARENT).apply { marginStart = dp(6) })
+        }
+        vol.addView(binder.buildTools(dp(40), info, cells, landscape = false,
+            input = null, volume = panelBox)
+            .apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, 64f) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT))
+        vol.addView(label("4. Landscape vertical sliders (dual, 48dp columns, 176dp tall)"))
+        val landCard = FrameLayout(themed).apply {
+            background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(24).toFloat())
+        }
+        val landBox = LinearLayout(themed).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(slider(true, 6, 15), LinearLayout.LayoutParams(dp(48),
+                ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(slider(true, 8, 11, call = true), LinearLayout.LayoutParams(dp(48),
+                ViewGroup.LayoutParams.MATCH_PARENT).apply { marginStart = dp(6) })
+        }
+        landCard.addView(landBox, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        vol.addView(landCard, LinearLayout.LayoutParams(dp(102), dp(176)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        shoot(vol, "qc-135-volume")
+
+        // --- island states the redesign must not break ---
+        val states = page()
+        fun expanded(a: IslandActivity, topPadDp: Int, privacyDot: Boolean): View {
+            val wrap = FrameLayout(themed)
+            wrap.addView(binder.buildExpanded(a, dp(topPadDp), null)
+                .apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, 64f) },
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (privacyDot) wrap.addView(View(themed).apply {
+                background = com.mahdiwafy.capsule.ui.circle(0xFFFF9F0A.toInt())
+            }, FrameLayout.LayoutParams(dp(8), dp(8),
+                android.view.Gravity.START or android.view.Gravity.TOP)
+                .apply { marginStart = dp(14); topMargin = dp(12) })
+            return wrap
+        }
+        val notif = IslandActivity(
+            id = "qc:notif", kind = com.mahdiwafy.capsule.core.Kind.MESSAGE,
+            packageName = "com.discord", title = "Discord",
+            text = "Wafy: notification peeking over the active call",
+            accent = 0xFF5865F2.toInt(), compactText = "Discord", appLabel = "Discord",
+            peek = true, contentHash = 11)
+        states.addView(label("5. Notification peek / expanded (privacy dot inside top-left)"))
+        states.addView(expanded(notif, 42, privacyDot = true),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT))
+        val ringing = IslandActivity(
+            id = "qc:ringing", kind = com.mahdiwafy.capsule.core.Kind.CALL,
+            packageName = ctx.packageName, title = "Rahul", text = "Incoming call",
+            icon = androidx.core.content.ContextCompat.getDrawable(
+                themed, com.mahdiwafy.capsule.R.drawable.ic_phone),
+            tintIcon = true, accent = com.mahdiwafy.capsule.core.Colors.GREEN,
+            compactText = "Call", incoming = true,
+            actions = listOf(
+                IslandAction("Decline", style = com.mahdiwafy.capsule.core.ActionStyle.NEGATIVE, onClick = {}),
+                IslandAction("Answer", style = com.mahdiwafy.capsule.core.ActionStyle.POSITIVE, onClick = {}),
+            ), peek = true, peekMs = 0, contentHash = 12)
+        states.addView(label("6. Call ringing (expanded)"))
+        states.addView(expanded(ringing, 42, privacyDot = false),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT))
+        val active = ringing.copy(
+            id = "qc:active", text = "On call", incoming = false,
+            chronoBase = System.currentTimeMillis() - 42_000,
+            actions = listOf(IslandAction("End",
+                style = com.mahdiwafy.capsule.core.ActionStyle.NEGATIVE, onClick = {})),
+            contentHash = 13)
+        states.addView(label("7. Call active (expanded, privacy dot inside)"))
+        states.addView(expanded(active, 42, privacyDot = true),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT))
+        shoot(states, "qc-135-states")
     }
 
     private class FakeHost(override val palette: Palette) : ContentBinder.Host {

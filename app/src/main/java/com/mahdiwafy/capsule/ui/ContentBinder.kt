@@ -430,8 +430,8 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             // Galaxy A51: prewarm -> panel info load -> rebuild -> FATAL
             // "child already has a parent", service marked crashed).
             (volume.parent as? ViewGroup)?.removeView(volume)
-            // Slider 64dp wide; 1.3.4 container wraps one pill, or two
-            // (media + in-call) during a call.
+            // Thin slider columns 48dp wide (1.3.5); container wraps
+            // one, or two (media + in-call) during a call.
             mainRow.addView(volume, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
                 .apply { marginStart = dp(8) })

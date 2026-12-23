@@ -1421,7 +1421,12 @@ class IslandOverlay(
         // under Android's own green system dot in the screen corner,
         // reading as an ugly double dot. Top-start is inside the black
         // card, far from the system dot, beside the header row.
-        privacyDot.layoutParams = if (target == Mode.EXPANDED)
+        privacyDot.layoutParams = if (target == Mode.EXPANDED && expandedId == VOLUME_ID && !geo.landscape)
+            // Slim volume card (1.3.5): dot in the card's top-start
+            // corner, clear of the first slider row's icon below it —
+            // still inside the island, far from the system dot.
+            FrameLayout.LayoutParams(dp(8), dp(8), Gravity.START or Gravity.TOP).apply { marginStart = dp(10); topMargin = dp(4) }
+        else if (target == Mode.EXPANDED)
             FrameLayout.LayoutParams(dp(8), dp(8), Gravity.START or Gravity.TOP).apply { marginStart = dp(14); topMargin = dp(12) }
         else
             FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) }
@@ -1588,11 +1593,14 @@ class IslandOverlay(
                 expandedHost.isVisible = true
                 val topPad = if (g.landscape) dp(16) else g.compactH + dp(6)
                 if (expandedId == VOLUME_ID) {
-                    // Horizontal pill (1.3.4): the island morphs DOWN into
-                    // a slim ~260x48dp pill below the punch-hole camera
+                    // Volume card (1.3.5): the island morphs DOWN into a
+                    // slim rounded-rect card below the punch-hole camera
                     // (see expandedTopOffset) — expanding around the hole
-                    // let the camera slice through the fill. No separate
-                    // overlay window.
+                    // let the camera slice through the fill. Thin slider
+                    // rows (icon + 6dp track + percent), not stacked
+                    // capsule pills: one row 264x44dp, two rows in a call
+                    // 264x76dp (was a 260x104dp oval, radius = half the
+                    // height). No separate overlay window.
                     volumeDropped = true
                     // Dynamic Island style follows the island's
                     // orientation (1.3.4): portrait horizontal pill
@@ -1610,16 +1618,16 @@ class IslandOverlay(
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                         if (callActive) landCallVolumeController().let { c ->
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                        ew = if (callActive) dp(64) * 2 + dp(8) else dp(64)
-                        eh = dp(196)
+                        ew = if (callActive) dp(48) * 2 + dp(6) else dp(48)
+                        eh = dp(176)
                     } else {
                         box = horizontalVolumeBox(callActive)
                         horizontalVolumeController().let { c ->
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                         if (callActive) horizontalCallVolumeController().let { c ->
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                        ew = minOf(dp(260), g.screenW - dp(24))
-                        eh = if (callActive) dp(48) * 2 + dp(8) else dp(48)
+                        ew = minOf(dp(264), g.screenW - dp(24))
+                        eh = if (callActive) dp(76) else dp(44)
                     }
                     if (expandedHost.getChildAt(0) !== box) {
                         expandedHost.removeAllViews()
@@ -1630,7 +1638,9 @@ class IslandOverlay(
                     applyLook(a)
                     lockHost(expandedHost, ew, eh)
                     if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
-                    animateTo(ew, eh, eh / 2f)
+                    // Rounded-rect card radius, never eh/2 (that made
+                    // the dual-slider card a fat oval in 1.3.4).
+                    animateTo(ew, eh, dp(if (callActive) 24 else 20).toFloat())
                     if (swap) fadeIn(expandedHost, morphOutHost)
                 } else if (expandedId == TOOLS_ID && input == null) {
                     // Cached panel view: morph starts this frame, no rebuild.
@@ -2021,13 +2031,13 @@ class IslandOverlay(
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (!dragging) { dragging = true; startX = e.x; startY = e.y; startLevel = level }
-                        val pad = pill.touchPad * 2
+                        val span = pill.dragSpanPx()
                         applyLevel(
                             com.mahdiwafy.capsule.core.VolumeLogic.relativeLevel(
                                 startLevel, max, pill.vertical,
                                 dx = e.x - startX, dy = e.y - startY,
-                                width = (v.width - pad).coerceAtLeast(1).toFloat(),
-                                height = (v.height - pad).coerceAtLeast(1).toFloat(),
+                                width = span,
+                                height = span,
                             ),
                             fromUser = true, animateFill = false,
                         )
@@ -2104,15 +2114,16 @@ class IslandOverlay(
             holdMs = { if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS },
         ).also { panelCallVolume = it }
 
-    /** Panel sliders side by side: media always, in-call only in a call. */
+    /** Panel sliders side by side: media always, in-call only in a call.
+     *  Thin 48dp columns since 1.3.5 (was 64dp capsule pills). */
     private fun panelVolumeBox(): LinearLayout {
         val box = panelVolumeBox ?: LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(panelVolumeController().pill,
-                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT))
+                LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
             addView(panelCallVolumeController().pill,
-                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT)
-                    .apply { marginStart = dp(8) })
+                LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT)
+                    .apply { marginStart = dp(6) })
         }.also { panelVolumeBox = it }
         panelCallVolumeController().pill.isVisible = callActive()
         return box
@@ -2134,15 +2145,16 @@ class IslandOverlay(
             holdMs = { VOLUME_PILL_MS },
         ).also { horizontalCallVolume = it }
 
-    /** Horizontal sliders stacked: media always, in-call only in a call. */
+    /** Horizontal thin rows stacked (1.3.5): media always, in-call only
+     *  in a call. 32dp rows + 6dp card padding = 44dp single / 76dp dual. */
     private fun horizontalVolumeBox(callActive: Boolean): LinearLayout {
         val box = horizontalVolumeBox ?: LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
             addView(horizontalVolumeController().pill,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
             addView(horizontalCallVolumeController().pill,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
-                    .apply { topMargin = dp(8) })
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
         }.also { horizontalVolumeBox = it }
         horizontalCallVolumeController().pill.isVisible = callActive
         return box
@@ -2164,15 +2176,15 @@ class IslandOverlay(
             holdMs = { VOLUME_PILL_MS },
         ).also { landCallVolume = it }
 
-    /** Landscape Dynamic Island sliders: vertical, side by side. */
+    /** Landscape Dynamic Island sliders: thin vertical columns, side by side. */
     private fun landVolumeBox(callActive: Boolean): LinearLayout {
         val box = landVolumeBox ?: LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(landVolumeController().pill,
-                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT))
+                LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
             addView(landCallVolumeController().pill,
-                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT)
-                    .apply { marginStart = dp(8) })
+                LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT)
+                    .apply { marginStart = dp(6) })
         }.also { landVolumeBox = it }
         landCallVolumeController().pill.isVisible = callActive
         return box
