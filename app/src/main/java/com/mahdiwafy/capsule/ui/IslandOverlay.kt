@@ -472,6 +472,22 @@ class IslandOverlay(
     private var sideFromH = 0; private var sideToH = 0
     private var expandedId: String? = null
     private var stickyPeekId: String? = null
+    /** Horizontal volume pill is dropped below the camera (1.3.4); kept
+     *  through the collapse morph after expandedId clears, so the pill
+     *  slides back up into the island instead of snapping to the hole. */
+    private var volumeDropped = false
+    /** Landscape poni notification peeking over an active call: returns
+     *  the poni to empty after the preview (the call stays on the side). */
+    private var callPoniPeekId: String? = null
+    private val callPoniReturn = Runnable {
+        val id = callPoniPeekId; callPoniPeekId = null
+        if (id != null && expandedId == null && userExpandedNotificationId != id &&
+            preferredId == id) {
+            val call = IslandRepository.activities.value.values
+                .firstOrNull { it.kind == Kind.CALL && !it.incoming && isVisible(it) }
+            if (call != null) { preferredId = call.id; refresh() }
+        }
+    }
     /** Ringing call the user (or the peek timeout) shrank to compact: refresh must not force it back open. */
     private var callShrunkId: String? = null
     /** Notification the user opened themselves: no preview timer while it stays expanded. */
@@ -493,7 +509,14 @@ class IslandOverlay(
     private var cachedToolsKey = ""
     private var cachedToolsHeight = 0
     private var panelVolume: VolumeController? = null
+    private var panelCallVolume: VolumeController? = null
+    private var panelVolumeBox: LinearLayout? = null
     private var horizontalVolume: VolumeController? = null
+    private var horizontalCallVolume: VolumeController? = null
+    private var horizontalVolumeBox: LinearLayout? = null
+    private var landVolume: VolumeController? = null
+    private var landCallVolume: VolumeController? = null
+    private var landVolumeBox: LinearLayout? = null
     @Volatile private var inboxCache: List<InboxEntry> = emptyList()
     @Volatile private var inboxUnread = 0
     private val suppressedPeekIds = mutableSetOf<String>()
@@ -715,7 +738,9 @@ class IslandOverlay(
 
     fun onSettingsChanged() {
         cachedToolsView = null; cachedToolsKey = "" // style/tools may have changed
-        panelVolume = null; horizontalVolume = null
+        panelVolume = null; panelCallVolume = null; panelVolumeBox = null
+        horizontalVolume = null; horizontalCallVolume = null; horizontalVolumeBox = null
+        landVolume = null; landCallVolume = null; landVolumeBox = null
         if (!attached) return
         geo = computeGeo()
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap
@@ -914,18 +939,20 @@ class IslandOverlay(
             if (shownSide != null && !sideTakeover) sidePreferredId = shownSide.id
         }
         previousIds = visible.mapTo(HashSet()) { it.id }
-        // A call is priority number one. While one is ringing or active, ordinary
-        // notifications must not take over peek/expanded/compact (a WhatsApp group
-        // message once pushed the ringing call off the island): they stay queued
-        // in the repository and only surface after the call ends. The call also
-        // wins over every other ongoing activity, whatever the user had selected.
+        // A RINGING call is priority number one: ordinary notifications must
+        // not take over peek/expanded/compact (a WhatsApp group message once
+        // pushed the ringing call off the island). An ACTIVE call is
+        // different (1.3.4): it keeps the main spot and the side pill, but
+        // important notifications peek briefly over it and then the island
+        // returns to the call, with the queue circle beside the call
+        // showing what is waiting. Before, any call filtered notifications
+        // out entirely, so nothing surfaced during a long call.
         val call = visible.firstOrNull { it.kind == Kind.CALL }
         if (call == null || !call.incoming) callShrunkId = null
         if (call != null) {
-            preferredId = call.id
             sidePreferredId = call.id
-            val expAct = visible.firstOrNull { it.id == expandedId }
             if (call.incoming) {
+                preferredId = call.id
                 stickyPeekId = call.id
                 if (callShrunkId != call.id && expandedId != call.id) {
                     // Ringing opens expanded first (priority one), then shrinks to the
@@ -933,18 +960,21 @@ class IslandOverlay(
                     expandedId = call.id
                     rescheduleCollapse(callPeekMs())
                 }
-            } else if (expAct != null && isNotification(expAct)) {
-                expandedId = null
+            } else if (preferredId == null || visible.none { it.id == preferredId }) {
+                // Active call is the resting primary; a peek or a user swap
+                // to a notification is not forced back on every refresh.
+                preferredId = call.id
             }
         }
         // Landscape splits the island in two: app notifications go to the top poni,
         // ongoing activities (music, timer, navigation, call…) stay at the side camera.
-        // During a call the poni/main island is the call's alone: no notifications in it.
-        val mainVisible = when {
-            call != null && geo.landscape -> if (call.incoming) visible.filter { it.id == call.id } else emptyList() // ongoing call lives on the side pill; poni stays empty
-            call != null -> visible.filter { !isNotification(it) }
-            geo.landscape -> visible.filter { isNotification(it) }
-            else -> visible
+        // Ringing: the poni is the call's alone. Active call: important
+        // notifications peek in the poni while the call stays on the side.
+        val mainVisible = visible.filter {
+            com.mahdiwafy.capsule.core.CallPeekLogic.showsInMain(
+                it.kind, geo.landscape,
+                ringingCall = call?.incoming == true,
+                activeCall = call != null && !call.incoming)
         }
         stack = com.mahdiwafy.capsule.core.IslandStack.arrange(mainVisible, preferredId) { it.id }
         primary = stack.primary
@@ -1088,15 +1118,18 @@ class IslandOverlay(
         // A real Capsule pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
-        // Poni21: the landscape camera pill felt far too short, so stretch
-        // its length notably (88/118/100 -> 140/180/160dp). Width, full
-        // rounding around the camera and the queue circle are unchanged;
-        // the extra length gives icon + text/duration room to breathe.
-        val h = when (a.kind) {
-            Kind.MEDIA, Kind.PROGRESS -> dp(140)
-            Kind.TIMER, Kind.NAVIGATION, Kind.LIVE, Kind.CALL -> dp(180)
-            else -> dp(160)
-        }.coerceAtMost(geo.screenH - dp(16))
+        // 1.3.4: length is only what the camera + content need. The hole
+        // sits in the middle (gap = camD + 6dp), icon in the slot above
+        // it, timer/text in the slot below; the old fixed 140/180/160dp
+        // (poni21) left long empty ends around a small icon and timer.
+        val contentEach = when (a.kind) {
+            Kind.MEDIA, Kind.PROGRESS -> dp(36) // icon + equaliser/ring
+            Kind.TIMER, Kind.CALL -> dp(52) // rotated chrono text
+            Kind.NAVIGATION, Kind.LIVE -> dp(56) // rotated short text
+            else -> dp(44)
+        }
+        val h = MorphLogic.sidePillHeightPx(geo.camD, dp(6), contentEach)
+            .coerceAtMost(geo.screenH - dp(16))
         lockSide(w, h)
         animateSide(w, h)
         stopTicking()
@@ -1348,9 +1381,15 @@ class IslandOverlay(
     private fun render(target: Mode, a: IslandActivity?) {
         val privacyNow = prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value)
         // Queue circles around the displayed activity: next on the right, previous on
-        // the left. A call never has a queue beside it.
-        val queue = if (a == null || a.kind == Kind.CALL || isPanel(expandedId)) emptyList()
-            else stack.all.filter { it.kind != Kind.CALL }
+        // the left. A ringing call never has a queue beside it; an active
+        // call does (1.3.4) so waiting notifications stay visible/tappable,
+        // and the call itself circles beside a notification shown over it.
+        val queue = when {
+            a == null || isPanel(expandedId) -> emptyList()
+            a.kind == Kind.CALL && a.incoming -> emptyList()
+            a.kind == Kind.CALL -> stack.all.filter { it.id != a.id }
+            else -> stack.all.filter { it.kind != Kind.CALL || !it.incoming }
+        }
         val qi = queue.indexOfFirst { it.id == a?.id }
         queueNext = if (qi >= 0 && queue.size > 1) queue[(qi + 1) % queue.size] else null
         queuePrev = if (qi >= 0 && queue.size > 2) queue[(qi - 1 + queue.size) % queue.size] else null
@@ -1376,10 +1415,14 @@ class IslandOverlay(
         val g = geo
         val privacy = prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value)
         privacyDot.background = circle(if (IslandRepository.cameraInUse.value) 0xFF30D158.toInt() else 0xFFFF9F0A.toInt())
-        // The privacy dot never disappears: compact/idle it sits at the pill end,
-        // expanded it moves to the top-end corner of the card.
+        // Privacy dot stays inside the island (Wafy likes it there):
+        // compact/idle at the pill's right end, expanded at the card's
+        // top-START corner (1.3.4) — the old top-end spot sat directly
+        // under Android's own green system dot in the screen corner,
+        // reading as an ugly double dot. Top-start is inside the black
+        // card, far from the system dot, beside the header row.
         privacyDot.layoutParams = if (target == Mode.EXPANDED)
-            FrameLayout.LayoutParams(dp(8), dp(8), Gravity.END or Gravity.TOP).apply { marginEnd = dp(14); topMargin = dp(12) }
+            FrameLayout.LayoutParams(dp(8), dp(8), Gravity.START or Gravity.TOP).apply { marginStart = dp(14); topMargin = dp(12) }
         else
             FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) }
 
@@ -1545,18 +1588,43 @@ class IslandOverlay(
                 expandedHost.isVisible = true
                 val topPad = if (g.landscape) dp(16) else g.compactH + dp(6)
                 if (expandedId == VOLUME_ID) {
-                    // Horizontal pill (1.3.2): the island morphs into a slim
-                    // ~280x56dp pill containing the slider — no separate
-                    // overlay window floating under it.
-                    val controller = horizontalVolumeController()
-                    controller.refreshFromSystem()
-                    addTicker { controller.syncFromSystem() }
-                    val ew = minOf(dp(280), g.screenW - dp(24))
-                    val eh = dp(56)
-                    if (expandedHost.getChildAt(0) !== controller.pill) {
+                    // Horizontal pill (1.3.4): the island morphs DOWN into
+                    // a slim ~260x48dp pill below the punch-hole camera
+                    // (see expandedTopOffset) — expanding around the hole
+                    // let the camera slice through the fill. No separate
+                    // overlay window.
+                    volumeDropped = true
+                    // Dynamic Island style follows the island's
+                    // orientation (1.3.4): portrait horizontal pill
+                    // below the camera; landscape vertical pill(s)
+                    // hanging from the poni, matching the vertical
+                    // side island. Two sliders in a call: media
+                    // (speaker) + in-call (phone), relative-sliding.
+                    val callActive = callActive()
+                    val box: View
+                    val ew: Int
+                    val eh: Int
+                    if (g.landscape) {
+                        box = landVolumeBox(callActive)
+                        landVolumeController().let { c ->
+                            c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
+                        if (callActive) landCallVolumeController().let { c ->
+                            c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
+                        ew = if (callActive) dp(64) * 2 + dp(8) else dp(64)
+                        eh = dp(196)
+                    } else {
+                        box = horizontalVolumeBox(callActive)
+                        horizontalVolumeController().let { c ->
+                            c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
+                        if (callActive) horizontalCallVolumeController().let { c ->
+                            c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
+                        ew = minOf(dp(260), g.screenW - dp(24))
+                        eh = if (callActive) dp(48) * 2 + dp(8) else dp(48)
+                    }
+                    if (expandedHost.getChildAt(0) !== box) {
                         expandedHost.removeAllViews()
-                        controller.pill.detachFromParent()
-                        expandedHost.addView(controller.pill,
+                        box.detachFromParent()
+                        expandedHost.addView(box,
                             FrameLayout.LayoutParams(ew, eh, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
                     }
                     applyLook(a)
@@ -1569,6 +1637,8 @@ class IslandOverlay(
                     if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
                     val content = cachedTools(topPad)
                     panelVolume?.let { c -> c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
+                    if (callActive()) panelCallVolume?.let { c ->
+                        c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                     if (expandedHost.getChildAt(0) !== content) {
                         expandedHost.removeAllViews()
                         content.detachFromParent()
@@ -1884,7 +1954,7 @@ class IslandOverlay(
         val style = prefs.volumeSliderStyle
         if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM) return false
         haptic(Haptics.Moment.EXPAND_SNAP)
-        if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.HORIZONTAL_PILL) {
+        if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.DYNAMIC_ISLAND) {
             // Island morphs into the slim horizontal pill (VOLUME_ID);
             // flicking again shrinks it back.
             if (expandedId == VOLUME_ID) { collapse(); return true }
@@ -1913,20 +1983,22 @@ class IslandOverlay(
      * and sliding to 60% from a 70% start lands at 30%, and a tap never
      * jumps the level. Haptic tick per stream step, follows hardware
      * buttons while open, touching holds the island open and letting go
-     * re-arms the shrink timer. Controls media, or call stream in a call.
+     * re-arms the shrink timer. Fixed stream (1.3.4): media and
+     * in-call get separate sliders instead of one switching stream.
      */
     private inner class VolumeController(
         vertical: Boolean,
         touchPadDp: Int,
         private val activeId: String,
+        private val stream: Int,
+        private val label: String,
+        iconRes: Int,
         private val holdMs: () -> Long,
     ) {
-        val pill = VolumePillView(ctx, vertical, prefs.hairlineOutline, touchPadDp)
+        val pill = VolumePillView(ctx, vertical, prefs.hairlineOutline, touchPadDp, iconRes)
         private val am = ctx.getSystemService(android.media.AudioManager::class.java)
-        private var stream = android.media.AudioManager.STREAM_MUSIC
         private var max = 15
         private var level = 0
-        private var call = false
         private var dragging = false
         private var startX = 0f
         private var startY = 0f
@@ -1972,9 +2044,7 @@ class IslandOverlay(
         }
 
         fun refreshFromSystem() {
-            stream = com.mahdiwafy.capsule.core.VolumeLogic.chooseStream(am?.mode ?: 0)
             max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
-            call = com.mahdiwafy.capsule.core.VolumeLogic.isCallStream(stream)
             level = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
                 am?.getStreamVolume(stream) ?: 0, max)
             pill.setLevel(level, max, animate = false)
@@ -1992,8 +2062,7 @@ class IslandOverlay(
             val p = com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max)
             if (p == describedPercent) return
             describedPercent = p
-            pill.contentDescription =
-                (if (call) "Call volume " else "Media volume ") + p + " percent"
+            pill.contentDescription = label + " " + p + " percent"
         }
 
         private fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
@@ -2011,17 +2080,103 @@ class IslandOverlay(
         }
     }
 
+    /** A call is active (not ringing): in-call slider + peeks apply. */
+    private fun callActive(): Boolean =
+        IslandRepository.activities.value.values.any {
+            it.kind == Kind.CALL && !it.incoming && isVisible(it)
+        } || ctx.getSystemService(android.media.AudioManager::class.java)?.mode in
+            setOf(android.media.AudioManager.MODE_IN_CALL,
+                android.media.AudioManager.MODE_IN_COMMUNICATION)
+
     private fun panelVolumeController(): VolumeController =
         panelVolume ?: VolumeController(
             vertical = true, touchPadDp = 8, activeId = TOOLS_ID,
+            stream = android.media.AudioManager.STREAM_MUSIC,
+            label = "Media volume", iconRes = R.drawable.ic_volume,
             holdMs = { if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS },
         ).also { panelVolume = it }
+
+    private fun panelCallVolumeController(): VolumeController =
+        panelCallVolume ?: VolumeController(
+            vertical = true, touchPadDp = 8, activeId = TOOLS_ID,
+            stream = android.media.AudioManager.STREAM_VOICE_CALL,
+            label = "Call volume", iconRes = R.drawable.ic_phone,
+            holdMs = { if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS },
+        ).also { panelCallVolume = it }
+
+    /** Panel sliders side by side: media always, in-call only in a call. */
+    private fun panelVolumeBox(): LinearLayout {
+        val box = panelVolumeBox ?: LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(panelVolumeController().pill,
+                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT))
+            addView(panelCallVolumeController().pill,
+                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT)
+                    .apply { marginStart = dp(8) })
+        }.also { panelVolumeBox = it }
+        panelCallVolumeController().pill.isVisible = callActive()
+        return box
+    }
 
     private fun horizontalVolumeController(): VolumeController =
         horizontalVolume ?: VolumeController(
             vertical = false, touchPadDp = 4, activeId = VOLUME_ID,
+            stream = android.media.AudioManager.STREAM_MUSIC,
+            label = "Media volume", iconRes = R.drawable.ic_volume,
             holdMs = { VOLUME_PILL_MS },
         ).also { horizontalVolume = it }
+
+    private fun horizontalCallVolumeController(): VolumeController =
+        horizontalCallVolume ?: VolumeController(
+            vertical = false, touchPadDp = 4, activeId = VOLUME_ID,
+            stream = android.media.AudioManager.STREAM_VOICE_CALL,
+            label = "Call volume", iconRes = R.drawable.ic_phone,
+            holdMs = { VOLUME_PILL_MS },
+        ).also { horizontalCallVolume = it }
+
+    /** Horizontal sliders stacked: media always, in-call only in a call. */
+    private fun horizontalVolumeBox(callActive: Boolean): LinearLayout {
+        val box = horizontalVolumeBox ?: LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(horizontalVolumeController().pill,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+            addView(horizontalCallVolumeController().pill,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+                    .apply { topMargin = dp(8) })
+        }.also { horizontalVolumeBox = it }
+        horizontalCallVolumeController().pill.isVisible = callActive
+        return box
+    }
+
+    private fun landVolumeController(): VolumeController =
+        landVolume ?: VolumeController(
+            vertical = true, touchPadDp = 8, activeId = VOLUME_ID,
+            stream = android.media.AudioManager.STREAM_MUSIC,
+            label = "Media volume", iconRes = R.drawable.ic_volume,
+            holdMs = { VOLUME_PILL_MS },
+        ).also { landVolume = it }
+
+    private fun landCallVolumeController(): VolumeController =
+        landCallVolume ?: VolumeController(
+            vertical = true, touchPadDp = 8, activeId = VOLUME_ID,
+            stream = android.media.AudioManager.STREAM_VOICE_CALL,
+            label = "Call volume", iconRes = R.drawable.ic_phone,
+            holdMs = { VOLUME_PILL_MS },
+        ).also { landCallVolume = it }
+
+    /** Landscape Dynamic Island sliders: vertical, side by side. */
+    private fun landVolumeBox(callActive: Boolean): LinearLayout {
+        val box = landVolumeBox ?: LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(landVolumeController().pill,
+                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT))
+            addView(landCallVolumeController().pill,
+                LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT)
+                    .apply { marginStart = dp(8) })
+        }.also { landVolumeBox = it }
+        landCallVolumeController().pill.isVisible = callActive
+        return box
+    }
 
     /** Reused views (cached panel, volume pills) must leave their old
      *  parent before joining a new one, or addView throws and takes the
@@ -2038,6 +2193,7 @@ class IslandOverlay(
             append('|').append(panelInfoAt).append('|').append(prefs.tools.joinToString(","))
             append('|').append(prefs.theme).append('|').append(prefs.hairlineOutline)
             append('|').append(prefs.popupLargeText)
+            append('|').append(callActive()) // in-call slider joins/leaves
             for (c in info) append('|').append(c.title).append('/').append(c.subtitle)
         }
         cachedToolsView?.let { if (key == cachedToolsKey) return it }
@@ -2047,7 +2203,7 @@ class IslandOverlay(
         cachedToolsView?.detachFromParent()
         val view = binder.expanded {
             buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) },
-                geo.landscape, null, panelVolumeController().pill)
+                geo.landscape, null, panelVolumeBox())
         }
         val heightCap = if (geo.landscape) (geo.screenH * 0.8f).roundToInt()
             else (geo.screenH * 0.78f).roundToInt()
@@ -2089,11 +2245,26 @@ class IslandOverlay(
         // mid-morph. Side margins still come from the poni28 formula.
         // Landscape poni keeps its float: notch at the edge, card 16dp
         // below it.
-        return if (geo.landscape) geo.expandedMargin else 0
+        if (geo.landscape) return geo.expandedMargin
+        // Horizontal volume pill (1.3.4): drop below the punch-hole so
+        // the camera never cuts through the pill; the drop eases in with
+        // morph height and reverses on collapse (volumeDropped is kept
+        // until the pill is back at compact height). The tools panel
+        // needs no drop: its content already starts below the camera
+        // (topPad = compactH + 6dp), so the vertical pill is clear.
+        if (expandedId == VOLUME_ID || volumeDropped) {
+            if (expandedId != null && expandedId != VOLUME_ID) volumeDropped = false
+            else return MorphLogic.volumeDropPx(geo.compactH, geo.camGap - dp(10), dp(10))
+        }
+        return 0
     }
 
     private fun currentTopOffset(h: Int): Int =
-        MorphLogic.topOffsetPx(h, geo.compactH, expandedTopOffset(), dp(48))
+        // The slim volume pill is only ~12dp taller than compact, so its
+        // drop must complete within that growth or it would settle still
+        // overlapping the camera; cards ease over a longer range.
+        MorphLogic.topOffsetPx(h, geo.compactH, expandedTopOffset(),
+            if (expandedId == VOLUME_ID || volumeDropped) dp(8) else dp(48))
 
     /** Top margin the morphing pill wants at height [h] (camera-centred
      *  when shorter than compact, expanded offset when taller). */
@@ -3120,17 +3291,27 @@ class IslandOverlay(
             return
         }
         if (hiddenByEnvironment() && a.kind != Kind.CALL) return
-        // Never let a notification (or any other activity) peek over a call:
-        // it stays queued and can surface once the call is answered/ended.
-        if (a.kind != Kind.CALL &&
-            IslandRepository.activities.value.values.any { it.kind == Kind.CALL && isVisible(it) }
-        ) return
+        // Ringing call: nothing peeks over it. Active call (1.3.4):
+        // important notifications peek briefly, generic ones only queue.
+        val calls = IslandRepository.activities.value.values
+            .filter { it.kind == Kind.CALL && isVisible(it) }
+        val activeCall = calls.firstOrNull { !it.incoming }
+        if (!com.mahdiwafy.capsule.core.CallPeekLogic.canPeek(
+                a.kind, calls.any { it.incoming }, activeCall != null)) return
         IslandDebug.lastPeek = "$id ${a.kind}"
         // Landscape: ongoing activities peek at the side camera only; the poni is for
         // app notifications (and incoming calls, which need their buttons).
         if (geo.landscape && !isNotification(a) && a.kind != Kind.CALL) { refresh(); return }
         // Don't steal the island from something the user opened themselves (except calls).
-        if (expandedId != null && expandedId != id && stickyPeekId == null && a.kind != Kind.CALL) return
+        // Over an active call, a fresh important peek may replace the
+        // previous auto-peek (Discord firing repeatedly) and may cover the
+        // expanded call card; it returns to the call after the preview.
+        val replacingCallPeek = activeCall != null && expandedId != null && expandedId != id &&
+            userExpandedNotificationId == null && touchHeldNotificationId == null &&
+            (expandedId == activeCall.id ||
+                IslandRepository.get(expandedId!!)?.let { isNotification(it) } == true)
+        if (expandedId != null && expandedId != id && stickyPeekId == null &&
+            a.kind != Kind.CALL && !replacingCallPeek) return
         // A re-post of the notification under the user's finger / opened by
         // them must not restart the preview timer or drop the hold.
         if (expandedId == id && (touchHeldNotificationId == id || userExpandedNotificationId == id)) {
@@ -3144,6 +3325,13 @@ class IslandOverlay(
             preferredId = id
             if (expandedId == id) expandedId = null
             stickyPeekId = null
+            if (activeCall != null) {
+                // Peek only: hand the poni back after the preview; the
+                // call never left the side pill.
+                callPoniPeekId = id
+                handler.removeCallbacks(callPoniReturn)
+                handler.postDelayed(callPoniReturn, a11yTimeout(previewMsFor(a)))
+            }
             refresh()
             return
         }
@@ -3158,6 +3346,11 @@ class IslandOverlay(
         } else if (a.peekMs > 0) {
             stickyPeekId = null
             scheduleCollapse(a.peekMs)
+        } else if (activeCall != null) {
+            // Timed peek over the active call: collapse returns the
+            // island to the compact call (preferredId never moved).
+            stickyPeekId = null
+            scheduleCollapse(previewMsFor(a))
         } else {
             stickyPeekId = id
         }

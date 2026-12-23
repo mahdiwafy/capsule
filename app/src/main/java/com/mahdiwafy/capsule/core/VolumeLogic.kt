@@ -14,10 +14,12 @@ object VolumeLogic {
      * [Prefs.VOLUME_SLIDER_STYLE]: the tools panel with the vertical
      * pill on its right side (default since 1.3.1; ordinal 0 was the
      * standalone vertical pill in 1.3.0, so that choice becomes the
-     * panel), the horizontal pill under the island, or Android's own
-     * volume panel.
+     * panel), the Dynamic Island slider (follows the island's
+     * orientation: horizontal portrait, vertical landscape), or
+     * Android's own volume panel. Settings labels exactly:
+     * System / Dynamic Island / Panel.
      */
-    enum class Style { PANEL, HORIZONTAL_PILL, SYSTEM }
+    enum class Style { PANEL, DYNAMIC_ISLAND, SYSTEM }
 
     /**
      * Resolve the stored style. [stored] is the 1.3.0+ value (null when
@@ -53,6 +55,14 @@ object VolumeLogic {
     }
 
     fun isCallStream(stream: Int) = stream == AudioManager.STREAM_VOICE_CALL
+
+    /** Sliders shown (1.3.4): media always, plus a second in-call
+     *  slider only while a call is active — one slider silently
+     *  switching stream meant the other volume was unreachable.
+     *  Speaker icon = media, phone icon = in-call. */
+    fun streamsFor(callActive: Boolean): List<Int> =
+        if (callActive) listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_VOICE_CALL)
+        else listOf(AudioManager.STREAM_MUSIC)
 
     fun clampLevel(level: Int, max: Int) = level.coerceIn(0, max.coerceAtLeast(0))
 

@@ -14,6 +14,13 @@ class VolumeLogicTest {
             VolumeLogic.chooseStream(AudioManager.MODE_IN_COMMUNICATION))
     }
 
+    @Test fun mediaAlwaysCallSliderOnlyDuringCall() {
+        assertEquals(listOf(AudioManager.STREAM_MUSIC), VolumeLogic.streamsFor(false))
+        assertEquals(
+            listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_VOICE_CALL),
+            VolumeLogic.streamsFor(true))
+    }
+
     @Test fun levelFractionRoundTrip() {
         for (max in listOf(1, 5, 15, 25, 100)) {
             for (level in 0..max) {
@@ -33,7 +40,7 @@ class VolumeLogicTest {
         // Ordinal 0 was the standalone vertical pill in 1.3.0; it is the
         // panel since 1.3.1, so that choice carries over to the panel.
         assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(0, 1))
-        assertEquals(VolumeLogic.Style.HORIZONTAL_PILL, VolumeLogic.style(1, 0))
+        assertEquals(VolumeLogic.Style.DYNAMIC_ISLAND, VolumeLogic.style(1, 0))
         assertEquals(VolumeLogic.Style.SYSTEM, VolumeLogic.style(2, 0))
         // Corrupt values fall back to the default, never crash.
         assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(99, 0))

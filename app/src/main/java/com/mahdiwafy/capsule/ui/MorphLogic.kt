@@ -43,6 +43,22 @@ object MorphLogic {
         }
     }
 
+    /** How far the horizontal volume pill drops below the compact pill's
+     *  top so its top edge clears the punch-hole camera (1.3.4): the
+     *  camera is centred in the compact pill, so its bottom edge sits at
+     *  (compactH + camD) / 2; add a gap below that. The morph eases the
+     *  drop in with height (topOffsetPx), so the pill slides down out of
+     *  the island instead of expanding around the hole and letting the
+     *  camera slice through the light fill. */
+    fun volumeDropPx(compactH: Int, camD: Int, gapPx: Int): Int =
+        (compactH + camD) / 2 + gapPx
+
+    /** Landscape side pill length (1.3.4): just the camera gap plus one
+     *  content slot each side of the hole — icon above, timer/text below
+     *  — no fixed 140-180dp stretch with empty ends. */
+    fun sidePillHeightPx(camD: Int, gapExtraPx: Int, contentEachPx: Int): Int =
+        camD + gapExtraPx + contentEachPx * 2
+
     fun topOffsetPx(h: Int, compactH: Int, fullOffsetPx: Int, rangePx: Int): Int {
         if (fullOffsetPx == 0 || rangePx <= 0) return 0
         val t = ((h - compactH).toFloat() / rangePx).coerceIn(0f, 1f)

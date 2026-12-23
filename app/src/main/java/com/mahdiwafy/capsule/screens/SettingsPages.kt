@@ -143,11 +143,15 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
             (prefs.shakeSensitivity - 1).coerceIn(0, 2)) {
             prefs.setInt(Prefs.SHAKE_SENSITIVITY, it + 1) // no rebuild: thumb glides
         })
+        // Exactly three shake-for-volume variants, in Wafy's order.
+        val volumeStyles = listOf(
+            com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM,
+            com.mahdiwafy.capsule.core.VolumeLogic.Style.DYNAMIC_ISLAND,
+            com.mahdiwafy.capsule.core.VolumeLogic.Style.PANEL)
         sh.add(hig.segmented("Volume slider style",
-            listOf("Panel", "Horizontal pill", "System slider"),
-            prefs.volumeSliderStyle.ordinal) {
-            prefs.setVolumeSliderStyle(
-                com.mahdiwafy.capsule.core.VolumeLogic.Style.entries[it]) // no rebuild: thumb glides
+            listOf("System", "Dynamic Island", "Panel"),
+            volumeStyles.indexOf(prefs.volumeSliderStyle).coerceAtLeast(0)) {
+            prefs.setVolumeSliderStyle(volumeStyles[it]) // no rebuild: thumb glides
         })
         val h = hig.section(column, "Hide")
         sw(h, "Message text on lock screen", Prefs.PRIVACY_LOCK, true)

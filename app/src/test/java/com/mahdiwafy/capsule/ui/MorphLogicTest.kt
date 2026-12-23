@@ -40,6 +40,21 @@ class MorphLogicTest {
         assertEquals(-15, MorphLogic.topOffsetPx(70, 46, -30, 48))
     }
 
+    @Test fun volumePillDropsBelowCamera() {
+        // Compact 108px, camera 78px centred in it: camera bottom at
+        // (108+78)/2 = 93px; with a 30px gap the pill top lands at 123px,
+        // clear of the hole. Drop completes within the slim pill's growth.
+        assertEquals(123, MorphLogic.volumeDropPx(108, 78, 30))
+        assertEquals(123, MorphLogic.topOffsetPx(144, 108, 123, 24))
+        assertEquals(0, MorphLogic.topOffsetPx(108, 108, 123, 24))
+    }
+
+    @Test fun sidePillLengthIsCameraPlusContent() {
+        // Camera 78px + 18px gap padding + 108px content each side.
+        assertEquals(312, MorphLogic.sidePillHeightPx(78, 18, 108))
+        assertEquals(78 + 18 + 156 * 2, MorphLogic.sidePillHeightPx(78, 18, 156))
+    }
+
     @Test fun flipTopNeverAbovePillTop() {
         // Compact avatar at y=110, expanded at y=160, pill top at y=100: full dy.
         assertEquals(-50f, MorphLogic.flipDy(110f, 160f, 100f), 0.001f)

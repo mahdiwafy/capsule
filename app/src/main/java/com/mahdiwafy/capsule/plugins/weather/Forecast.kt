@@ -107,15 +107,32 @@ object Forecast {
 
 /** When the island should speak up. Pure, so the rules are tested. */
 object Alerts {
-    /** Rain starting within this many minutes is worth a heads-up. */
-    const val RAIN_WINDOW_MIN = 45
+    /** Rain within this many minutes is worth a heads-up. Wider than the
+     *  45-minute update job, or rain starting just after a check fell
+     *  outside the window and was already falling (suppressed) by the
+     *  next check — no alert ever fired (1.3.4). */
+    const val RAIN_WINDOW_MIN = 60
+    /** Hourly rain probability that counts as "potential rain". */
+    const val RAIN_CHANCE_ALERT = 70
     /** CPCB "Poor" and worse. */
     const val AQI_ALERT = 201
 
-    /** A rain alert: rain is coming soon, it isn't raining yet, and we haven't said so in the last 2 hours. */
+    /**
+     * A rain alert, at most once per 2 hours: rain coming within the
+     * window, rain already falling (the old rule suppressed exactly
+     * that, so a missed heads-up meant silence), or a high hourly rain
+     * probability in the next hour even when the 15-minute precipitation
+     * stays under the 0.1mm slot threshold.
+     */
     fun rain(s: Snapshot, lastAlertMs: Long, nowMs: Long): Boolean {
-        val m = s.rainInMin ?: return false
-        return m in 1..RAIN_WINDOW_MIN && !Wmo.isWet(s.code) && nowMs - lastAlertMs > 2 * 3600_000L
+        if (nowMs - lastAlertMs <= 2 * 3600_000L) return false
+        if (Wmo.isWet(s.code) || s.rainInMin == 0) return true
+        if (s.rainInMin != null && s.rainInMin <= RAIN_WINDOW_MIN) return true
+        val nowSec = nowMs / 1000
+        return s.hours.any {
+            it.time in (nowSec - 3600)..(nowSec + 3600) &&
+                (it.rainChance >= RAIN_CHANCE_ALERT || Wmo.isWet(it.code))
+        }
     }
 
     /** An air alert when the air turns Poor or worse, once per category per day (again only if it gets worse). */

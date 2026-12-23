@@ -92,8 +92,22 @@ class WeatherLogicTest {
         val s = Forecast.parse(res("forecast.json"), null, now)
         assertTrue(Alerts.rain(s, 0, now * 1000))
         assertFalse(Alerts.rain(s, now * 1000 - 3600_000, now * 1000))
-        assertFalse(Alerts.rain(s.copy(code = 63), 0, now * 1000))    // already raining
-        assertFalse(Alerts.rain(s.copy(rainInMin = null), 0, now * 1000))
+        // Already raining still alerts (1.3.4): suppressing it meant a
+        // heads-up missed between 45-minute job checks stayed silent.
+        assertTrue(Alerts.rain(s.copy(code = 63, rainInMin = 0), 0, now * 1000))
+        assertFalse(Alerts.rain(s.copy(code = 63, rainInMin = 0),
+            now * 1000 - 3600_000, now * 1000)) // dedupe still applies
+        // Rain in 60 min is inside the window (job period is 45 min).
+        assertTrue(Alerts.rain(s.copy(rainInMin = 60), 0, now * 1000))
+        // Potential rain: high hourly probability, no 15-min slot yet.
+        val potential = s.copy(rainInMin = null, hours = s.hours.mapIndexed { i, h ->
+            if (i == 1) h.copy(rainChance = 85) else h.copy(rainChance = 0, code = 3)
+        })
+        assertTrue(Alerts.rain(potential, 0, now * 1000))
+        val dry = s.copy(rainInMin = null, hours = s.hours.map {
+            it.copy(rainChance = 10, code = 3)
+        })
+        assertFalse(Alerts.rain(dry, 0, now * 1000))
     }
 
     @Test fun airAlertWhenPoorAndOnlyIfWorse() {
