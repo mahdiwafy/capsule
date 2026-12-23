@@ -1,5 +1,13 @@
 # Changelog
 
+## Capsule 1.2.0 (23 Dec 2026): Island volume slider, one-sided flick, smoother settings
+- **Island volume slider (new, default):** the sideways flick now morphs the island open with its own volume slider — speaker icon, drag or tap to set the level, percent readout, a haptic tick per step, and it shrinks back after a few untouched seconds. It controls the media stream, or the call stream while you are in a call. Prefer the system panel? **Settings → Behaviour -> Shake → Volume style -> System slider** keeps the old behaviour. If a ringing call owns the island (or the island is off), the flick falls back to the system panel.
+- **Flick sideways, one hentakan:** detection now matches the MacroDroid gesture — phone upright, one fast tilt to ONE side (usually left, right-hand grip) and hold briefly. No wiggle back and forth: a quick roll past ~22 degrees on Light (28 Normal, 36 Hard) with a sharp lateral jerk fires it, and Light is truly light. Walking sway, bumps, slow tilts and pocket use still do not trigger; cooldown unchanged. The old flick-out-and-back still works too.
+- **Outline setting:** **Settings → Look and fit → Outline** turns the hairline edge highlight on or off (on by default, as before) across the portrait pill, landscape poni, queue circles and side pill.
+- **Fixed: selected picker text was invisible.** In Haptics, Sensitivity and every other segmented picker the raised thumb drew over the selected label (its elevation outranked child order), hiding the text; the dark thumb was also darker than its track. Labels now sit above the thumb, the dark thumb is a proper mid-grey, and selected text is readable in light and dark (screenshot-tested). Inbox filter chips got explicit selected colours too.
+- **Smoother settings animation:** one motion language everywhere — 380 ms on a soft iOS-style ease-out curve, no overshoot bounce — for tab switches, the navbar pill, segmented thumbs (which now actually glide in place instead of the page rebuilding), page transitions and bottom sheets (which no longer run two competing animations). Nothing feels slower; it just lands gently.
+- New settings (volume style, outline) are included in backup/restore; old backups restore as before.
+
 ## Capsule 1.1.0 (23 Dec 2026): Floating pill, quieter settings, updates, gentler flick
 - **Floating pill navbar:** Island · Plugins · Settings now float in a detached capsule above the bottom edge, with a springing selection pill, soft shadow and hairline edge. Content scrolls underneath with clearance so nothing hides behind it.
 - **Slide-up sheets:** every picker, confirmation and prompt (including backup/restore and update prompts) is now a bottom sheet card with drag handle and swipe-to-dismiss, not a centre popup.
