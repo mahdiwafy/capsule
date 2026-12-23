@@ -92,6 +92,76 @@ class ScreenshotTest {
         shoot(main(MainActivity.TAB_SETTINGS), "app-11-settings-switch")
     }
 
+    /**
+     * 1.2.0 regression: segmented pickers (Haptics, Sensitivity) with the
+     * selected label readable in light and dark. The 1.1.0 bug was the
+     * elevated thumb drawing over the selected text; assert the label row
+     * sits above the thumb and the selected colour contrasts with it.
+     */
+    @Test fun segmentedPickers() {
+        fun luminance(c: Int): Double {
+            fun ch(v: Int): Double { val x = v / 255.0
+                return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+            return 0.2126 * ch(android.graphics.Color.red(c)) +
+                0.7152 * ch(android.graphics.Color.green(c)) +
+                0.0722 * ch(android.graphics.Color.blue(c))
+        }
+        fun render(night: Boolean, name: String) {
+            if (night) RuntimeEnvironment.setQualifiers("+night")
+            else RuntimeEnvironment.setQualifiers("notnight")
+            val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island)
+            val hig = com.mahdiwafy.capsule.ui.hig.Hig(themed)
+            val page = hig.page("Behaviour")
+            val s1 = hig.section(page.column, "Tap")
+            val haptics = hig.segmented("Haptics", listOf("Off", "Soft", "Normal", "Strong"), 2) {}
+            s1.add(haptics)
+            val s2 = hig.section(page.column, "Shake", "One sideways flick. Screen on and unlocked only.")
+            s2.add(hig.row("Shake for volume", trailing = hig.switch(true, "Shake for volume") {}))
+            val shake = hig.segmented("Sensitivity", listOf("Hard", "Normal", "Light"), 1) {}
+            s2.add(shake)
+            s2.add(hig.segmented("Volume style", listOf("Island slider", "System slider"), 0) {})
+            // Z-order + contrast assertions on both pickers.
+            listOf(haptics to 2, shake to 1).forEach { (box, sel) ->
+                val track = box.getChildAt(1) as ViewGroup
+                val thumb = track.getChildAt(0); val cells = track.getChildAt(1) as ViewGroup
+                org.junit.Assert.assertTrue("labels must sit above thumb",
+                    cells.elevation > thumb.elevation)
+                val tv = cells.getChildAt(sel) as android.widget.TextView
+                val thumbColor = androidx.core.content.ContextCompat.getColor(
+                    themed, com.mahdiwafy.capsule.R.color.hig_segmented_thumb)
+                val l1 = luminance(tv.currentTextColor); val l2 = luminance(thumbColor)
+                val ratio = (maxOf(l1, l2) + 0.05) / (minOf(l1, l2) + 0.05)
+                org.junit.Assert.assertTrue("selected contrast $ratio", ratio >= 4.5)
+            }
+            page.root.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            val h = page.root.measuredHeight.coerceAtLeast(200)
+            page.root.layout(0, 0, 786, h)
+            // Segmented thumbs size themselves in a layout listener; a second
+            // pass (which the real window does automatically) applies it.
+            fun force(v: View) { v.forceLayout()
+                if (v is ViewGroup) for (i in 0 until v.childCount) force(v.getChildAt(i)) }
+            force(page.root)
+            page.root.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            page.root.layout(0, 0, 786, h)
+            // Thumb must actually be sized/placed, not just coloured right.
+            listOf(haptics, shake).forEach { box ->
+                val track = box.getChildAt(1) as ViewGroup
+                val thumb = track.getChildAt(0)
+                org.junit.Assert.assertTrue("thumb w=" + thumb.width + " h=" + thumb.height +
+                    " tx=" + thumb.translationX + " track=" + track.width + " lp=" + thumb.layoutParams.width + "x" + thumb.layoutParams.height + " mw=" + thumb.measuredWidth,
+                    thumb.width > 50 && thumb.height > 20)
+            }
+            val bmp = android.graphics.Bitmap.createBitmap(786, h, android.graphics.Bitmap.Config.ARGB_8888)
+            page.root.draw(android.graphics.Canvas(bmp))
+            bmp.captureRoboImage(out(name), opts)
+        }
+        render(night = false, name = "picker-01-haptics-shake-light")
+        render(night = true, name = "picker-02-haptics-shake-dark")
+    }
+
     /** Catch Me Up sheet in each state (Inbox). */
     @Test fun catchUpSheet() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()

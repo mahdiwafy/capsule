@@ -119,10 +119,9 @@ object Sheet {
                     isDraggable = cancelable
                     isHideable = cancelable
                 }
-                // Spring settle on entry (light overshoot, no bounce loop).
-                it.translationY = hig.dp(24).toFloat()
-                it.animate().translationY(0f).setDuration(320)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(0.7f)).start()
+                // No extra settle here (1.2.0): the window animation alone
+                // slides the sheet up on the shared curve. Layering a second
+                // translation on top made entry feel jerky and too fast.
             }
         }
         dialog.show()

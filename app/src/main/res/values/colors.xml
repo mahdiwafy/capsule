@@ -19,4 +19,5 @@
     <color name="hig_gray_fill">#8E8E93</color>
     <color name="hig_chevron">#C7C7CC</color>
     <color name="hig_switch_off">#E5E5EA</color>
+    <color name="hig_segmented_thumb">#FFFFFF</color>
 </resources>

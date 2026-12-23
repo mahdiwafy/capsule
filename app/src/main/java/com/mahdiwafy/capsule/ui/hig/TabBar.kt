@@ -3,7 +3,6 @@ package com.mahdiwafy.capsule.ui.hig
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -82,8 +81,8 @@ class TabBar(private val hig: Hig, private val items: List<Pair<String, Int>>, p
             indicator.layoutParams = LayoutParams(cellW, hig.dp(54), Gravity.CENTER_VERTICAL)
             indicator.translationX = target
         } else if (animate && indicator.translationX != target) {
-            indicator.animate().translationX(target).setDuration(320)
-                .setInterpolator(OvershootInterpolator(0.9f)).start()
+            indicator.animate().translationX(target).setDuration(Hig.Motion.DURATION)
+                .setInterpolator(Hig.Motion.interpolator()).start()
         } else if (!animate) {
             indicator.translationX = target
         }
@@ -93,14 +92,23 @@ class TabBar(private val hig: Hig, private val items: List<Pair<String, Int>>, p
         val first = selected < 0
         selected = i
         icons.forEachIndexed { k, v ->
-            v.setColorFilter(if (k == i) hig.blueFill else hig.color(R.color.hig_gray_fill))
+            val target = if (k == i) hig.blueFill else hig.color(R.color.hig_gray_fill)
+            if (first) v.setColorFilter(target)
+            else hig.animateColor(if (k == i) hig.color(R.color.hig_gray_fill) else hig.blueFill, target) {
+                v.setColorFilter(it)
+            }
             if (k == i && !first) {
-                v.scaleX = 0.82f; v.scaleY = 0.82f
-                v.animate().scaleX(1f).scaleY(1f).setDuration(300)
-                    .setInterpolator(OvershootInterpolator(1.6f)).start()
+                v.animate().cancel()
+                v.scaleX = 0.88f; v.scaleY = 0.88f
+                v.animate().scaleX(1f).scaleY(1f).setDuration(Hig.Motion.DURATION)
+                    .setInterpolator(Hig.Motion.interpolator()).start()
             }
         }
-        labels.forEachIndexed { k, v -> v.setTextColor(if (k == i) hig.blue else hig.secondary) }
+        labels.forEachIndexed { k, v ->
+            val target = if (k == i) hig.blue else hig.secondary
+            if (first) v.setTextColor(target)
+            else hig.animateColor(v.currentTextColor, target) { v.setTextColor(it) }
+        }
         cells.forEachIndexed { k, c -> c.isSelected = k == i }
         placeIndicator(animate = !first)
     }

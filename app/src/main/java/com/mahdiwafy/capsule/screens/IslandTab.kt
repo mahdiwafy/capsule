@@ -115,8 +115,8 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
             // Tile content changed (new meeting / weather): settle in instead
             // of the whole section teleporting on refresh.
             s.container.alpha = 0.35f; s.container.translationY = hig.dp(8).toFloat()
-            s.container.animate().alpha(1f).translationY(0f).setDuration(240)
-                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            s.container.animate().alpha(1f).translationY(0f).setDuration(Hig.Motion.DURATION)
+                .setInterpolator(Hig.Motion.interpolator()).start()
         }
         tiles.forEach { t ->
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }

@@ -74,6 +74,17 @@ class InboxActivity : AppCompatActivity() {
         InboxFilter.entries.forEach { f ->
             chips.addView(Chip(this).apply {
                 text = f.label; isCheckable = true; isChecked = f == filter
+                // Explicit selected state (1.2.0 audit): filled blue + white
+                // text when checked, system fill + label when not — readable
+                // in light and dark instead of Material's default container.
+                val checked = intArrayOf(android.R.attr.state_checked)
+                chipBackgroundColor = android.content.res.ColorStateList(
+                    arrayOf(checked, intArrayOf()),
+                    intArrayOf(getColor(R.color.hig_blue_fill), getColor(R.color.hig_fill)))
+                setTextColor(android.content.res.ColorStateList(
+                    arrayOf(checked, intArrayOf()),
+                    intArrayOf(0xFFFFFFFF.toInt(), getColor(R.color.hig_label))))
+                chipStrokeWidth = 0f; isCheckedIconVisible = false
                 setOnClickListener { filter = f; reload() }
             })
         }

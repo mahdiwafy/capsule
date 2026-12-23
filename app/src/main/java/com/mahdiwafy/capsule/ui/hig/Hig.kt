@@ -11,7 +11,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.OvershootInterpolator
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -37,6 +39,30 @@ import com.google.android.material.slider.Slider
  * Copy rule: short labels; a footer/subtitle is at most one short line.
  */
 class Hig(val ctx: Context) {
+
+    /**
+     * One motion language for the whole settings UI (1.2.0): a single
+     * duration and the soft iOS-style ease-out curve
+     * cubic-bezier(0.32, 0.72, 0, 1) — fast start, long gentle landing,
+     * no overshoot bounce. Everything (page switch, tab pill, segmented
+     * thumb, sheet, tile refresh) uses this; the XML window animations
+     * mirror it via @interpolator/capsule_smooth. 380 ms reads smooth
+     * without feeling slow.
+     */
+    object Motion {
+        const val DURATION = 380L
+        fun interpolator() = PathInterpolator(0.32f, 0.72f, 0f, 1f)
+    }
+
+    /** Cross-fade a colour with the shared curve (selected-state changes). */
+    fun animateColor(from: Int, to: Int, apply: (Int) -> Unit) {
+        if (from == to) { apply(to); return }
+        ValueAnimator.ofObject(ArgbEvaluator(), from, to).apply {
+            duration = Motion.DURATION; interpolator = Motion.interpolator()
+            addUpdateListener { apply(it.animatedValue as Int) }
+            start()
+        }
+    }
 
     object Token {
         const val PAGE_INSET = 20
@@ -111,11 +137,12 @@ class Hig(val ctx: Context) {
 
     fun mp() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-    /** Light spring settle for content appearing (tab switch, section refresh). */
+    /** Soft settle for content appearing (tab switch, page switch). */
     fun settle(v: View, fromY: Int = 10) {
+        v.animate().cancel()
         v.alpha = 0f; v.translationY = dp(fromY).toFloat()
-        v.animate().alpha(1f).translationY(0f).setDuration(260)
-            .setInterpolator(OvershootInterpolator(0.6f)).start()
+        v.animate().alpha(1f).translationY(0f).setDuration(Motion.DURATION)
+            .setInterpolator(Motion.interpolator()).start()
     }
 
     // ---- page ----
@@ -292,10 +319,20 @@ class Hig(val ctx: Context) {
     }
 
     /**
-     * Segmented picker (2–4 short choices): grey track, raised white/dark
-     * thumb on the selection, spring slide between segments.
+     * Segmented picker (2–4 short choices): grey track, raised thumb on the
+     * selection, thumb glides between segments and the labels cross-fade.
+     * Self-updating: tapping moves the thumb in place — callers must NOT
+     * rebuild the page on pick, or the glide never runs.
+     *
+     * Z-order (1.2.0 fix): the thumb carries elevation for its soft shadow,
+     * and elevation outranks child order, so at 1.1.0 the opaque thumb drew
+     * OVER the selected label and hid its text. The label row now sits at a
+     * higher elevation than the thumb, keeping the shadow but never the text
+     * underneath it. The thumb colour is its own token: white in light,
+     * mid-grey in dark (the card colour was darker than the dark track).
      */
     fun segmented(title: String?, labels: List<String>, selected: Int, onPick: (Int) -> Unit): LinearLayout {
+        var current = selected.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(Token.ROW_PAD_H), dp(12), dp(Token.ROW_PAD_H), dp(14))
@@ -306,40 +343,65 @@ class Hig(val ctx: Context) {
             setPadding(dp(2), dp(2), dp(2), dp(2))
         }
         val thumb = View(ctx).apply {
-            background = roundedStroke(card, 8, separator)
+            background = roundedStroke(color(R.color.hig_segmented_thumb), 8, separator)
             elevation = dp(1).toFloat()
         }
-        track.addView(thumb)
-        val cells = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val texts = labels.mapIndexed { i, label ->
-            val tv = text(label, Style.SUBHEAD, if (i == selected) this.label else secondary, lines = 1).apply {
+        // Explicit small initial size: a match-parent thumb would stretch
+        // the whole track to whatever height the parent offers.
+        track.addView(thumb, FrameLayout.LayoutParams(0, dp(32)).apply {
+            leftMargin = dp(2); topMargin = dp(2)
+        })
+        val cells = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            elevation = dp(2).toFloat() // above the thumb: labels are never covered
+        }
+        fun segWidth() = if (track.width > 0) (track.width - dp(4)) / labels.size.coerceAtLeast(1) else 0
+        fun thumbTarget() = (current * segWidth()).toFloat()
+        lateinit var texts: List<TextView>
+        fun render(animate: Boolean) {
+            texts.forEachIndexed { i, tv ->
+                val target = if (i == current) label else secondary
+                if (animate) animateColor(tv.currentTextColor, target) { tv.setTextColor(it) }
+                else tv.setTextColor(target)
+                tv.typeface = if (i == current) Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    else Typeface.DEFAULT
+                tv.contentDescription = (title?.plus(": ") ?: "") + labels[i] +
+                    if (i == current) ", selected" else ""
+            }
+            box.contentDescription = listOfNotNull(title, labels.getOrNull(current)).joinToString(", ")
+            if (segWidth() > 0) {
+                if (animate) thumb.animate().translationX(thumbTarget())
+                    .setDuration(Motion.DURATION).setInterpolator(Motion.interpolator()).start()
+                else { thumb.animate().cancel(); thumb.translationX = thumbTarget() }
+            }
+        }
+        texts = labels.mapIndexed { i, label ->
+            val tv = text(label, Style.SUBHEAD, if (i == current) this.label else secondary, lines = 1).apply {
                 gravity = Gravity.CENTER; minimumHeight = dp(32)
-                if (i == selected) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setPadding(dp(4), dp(6), dp(4), dp(6))
-                isClickable = true; contentDescription = (title?.plus(": ") ?: "") + label +
-                    if (i == selected) ", selected" else ""
-                setOnClickListener { onPick(i) }
+                isClickable = true
+                setOnClickListener {
+                    if (i != current) { current = i; render(animate = true) }
+                    onPick(i)
+                }
             }
             cells.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             tv
         }
         track.addView(cells, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // Position the thumb under the selected segment once laid out; animate on change via re-layout.
+        // Size/place the thumb once laid out (and on resize); taps animate it.
         track.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
             val w = (r - l - dp(4)) / labels.size.coerceAtLeast(1)
-            val target = (selected * w).toFloat()
-            if (thumb.layoutParams == null || thumb.width != w) {
-                thumb.layoutParams = FrameLayout.LayoutParams(w, cells.height.coerceAtLeast(dp(32))).apply {
+            val h = cells.height.coerceAtLeast(dp(32))
+            if (w > 0 && (thumb.width != w || thumb.height != h)) {
+                thumb.layoutParams = FrameLayout.LayoutParams(w, h).apply {
                     leftMargin = dp(2); topMargin = dp(2)
                 }
-                thumb.translationX = target
-            } else if (thumb.translationX != target) {
-                thumb.animate().translationX(target).setDuration(240)
-                    .setInterpolator(OvershootInterpolator(0.8f)).start()
+                thumb.translationX = thumbTarget()
             }
         }
         box.addView(track, mp())
-        box.contentDescription = listOfNotNull(title, labels.getOrNull(selected)).joinToString(", ")
+        render(animate = false)
         return box
     }
 
