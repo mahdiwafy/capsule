@@ -73,10 +73,14 @@ tidak mengecek daftar ini).
 - [ ] **Poni landscape**: ongoing di kamera sisi (side pill),
   notifikasi poni atas-tengah compact, tap expand, ringing expand
   dulu. Default TIDAK hide landscape (hide = opt-in).
-- [ ] **Privacy dot di dalam island, kiri kamera**: dimepetkan di
-  samping kiri kamera (kanan mostly teks), compact + expanded;
-  landscape mengikuti sisi kamera. Bukan pojok kartu, tidak menimpa
-  ikon/teks, tidak dobel dot sistem.
+- [ ] **Privacy dot satu, konsisten semua state** (audit 1.3.7):
+  ukuran sama 7dp, warna sama (kamera hijau/mic oranye), posisi kiri
+  kamera di compact/expanded/volume/panel/ringing/active portrait;
+  landscape di side pill atas kamera, dot poni hanya bila side pill
+  tidak tampil (tidak pernah dua dot); tidak blink/hilang saat
+  morph (alpha tidak ikut crossfade), tidak menimpa ikon/avatar/
+  teks (nama ringing compact reserve ruang), tidak bertabrakan
+  dengan call circle kiri jauh, tidak dobel dot sistem.
 - [ ] **Volume menyatu island**: slider morph dari island itu
   sendiri, satu bentuk — portrait island tumbuh mengelilingi kamera
   (strip kamera + baris slider), landscape poni tumbuh jadi volume
@@ -95,10 +99,13 @@ tidak mengecek daftar ini).
 - [ ] **Rain alert** benar-benar fire (jendela 60 mnt, sudah hujan
   pun alert, maks 1x/2 jam).
 - [ ] **Notifikasi saat call**: ringing tertinggi & eksklusif;
-  **active call di bawah MESSAGE** (sudah diangkat = queue
-  circle/dot, pesan peek ambil main spot), kembali setelah pesan
-  selesai dengan transisi halus dua tahap (shrink dulu, baru call
-  morph kembali — tidak menyambar). Generic = queue circle.
+  **active call di bawah semua notifikasi** (message/system/generic
+  ambil main spot portrait/poni, compact + expanded), call jadi
+  circle kecil di **kiri jauh menutup green chip sistem** selama
+  notifikasi tampil (bukan kanan, bukan hilang saat expanded),
+  kembali morph halus hanya setelah notifikasi expire/dismiss —
+  tidak ada timer yang menyambar balik. Landscape: side pill
+  mengalah (tidak dobel), tap circle kiri buka kartu call.
 - [ ] **Logo biru** glass pill (ikon launcher + README).
 - [ ] **Outline opsi** on/off berfungsi semua bentuk.
 - [ ] **Backup/restore** setting utuh, backup lama tetap bisa restore.
@@ -138,3 +145,12 @@ volume single/dual menyatu kamera, dot kiri kamera) dan
 `qc-136-landscape.png` (side pill + poni compact, poni volume,
 expanded notifikasi/DND 380dp). Detail per item di CHANGELOG 1.3.6
 dan laporan rilis.
+
+## 7. Hasil QC 1.3.7
+
+Bukti: `docs/screenshots/app/qc-137-portrait.png` (notifikasi compact/
+expanded + call circle kiri jauh, ringing, volume dual, panel) dan
+`qc-137-landscape.png` (poni + call kiri, side pill + dot, expanded).
+Privacy dot dicek per state: compact, expanded, landscape side pill +
+poni, volume, call ringing/active + call-kiri, panel shake — satu
+ukuran/warna/posisi kiri kamera, tidak blink saat morph.

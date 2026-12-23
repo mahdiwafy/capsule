@@ -754,6 +754,197 @@ class ScreenshotTest {
         shootWide(land, "qc-136-landscape")
     }
 
+
+    /** 1.3.7 QC: active call far-left over green chip + one privacy dot in every state. */
+    @Test fun qc137() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
+        val binder = ContentBinder(themed, FakeHost(Themes.byId("black")))
+        binder.privacyDotVisible = true
+        val density = themed.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density + 0.5f).toInt()
+        fun label(text: String) = android.widget.TextView(themed).apply {
+            this.text = text; setTextColor(Color.WHITE); textSize = 12f; setPadding(0, dp(12), 0, dp(5))
+        }
+        fun dot() = View(themed).apply {
+            background = com.mahdiwafy.capsule.ui.circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.MIC_COLOR) }
+        fun dotLp() = FrameLayout.LayoutParams(
+            dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP),
+            dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP),
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+            .apply { marginEnd = dp(52); topMargin = dp(14) }
+        fun camera() = View(themed).apply { background = com.mahdiwafy.capsule.ui.circle(0xFF1A1A1E.toInt()) }
+        fun slider(level: Int, max: Int, call: Boolean = false) =
+            com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true, touchPadDp = 4,
+                iconRes = if (call) com.mahdiwafy.capsule.R.drawable.ic_phone else com.mahdiwafy.capsule.R.drawable.ic_volume)
+                .apply { setLevel(level, max, animate = false) }
+        val notif = IslandActivity(id = "qc137:notif", kind = com.mahdiwafy.capsule.core.Kind.MESSAGE,
+            packageName = "com.discord", title = "Discord", text = "Wafy: call geser kiri ya",
+            accent = 0xFF5865F2.toInt(), compactText = "Discord", appLabel = "Discord", peek = true, contentHash = 31)
+        val generic = IslandActivity(id = "qc137:gen", kind = com.mahdiwafy.capsule.core.Kind.GENERIC,
+            packageName = "com.example", title = "Download selesai", text = "Capsule-1.3.7.apk",
+            accent = 0xFF0A84FF.toInt(), compactText = "Selesai", appLabel = "Files", peek = true, contentHash = 32)
+        val ringing = IslandActivity(id = "qc137:ring", kind = com.mahdiwafy.capsule.core.Kind.CALL,
+            packageName = "com.discord", title = "Wawa", text = "Incoming Discord call",
+            accent = 0xFF34C759.toInt(), compactText = "Call", appLabel = "Discord", incoming = true,
+            actions = listOf(IslandAction("Jawab", style = com.mahdiwafy.capsule.core.ActionStyle.POSITIVE)),
+            peek = true, peekMs = 0, contentHash = 33)
+        // Far-left call circle over the (drawn) system green chip.
+        fun callLeft(frame: FrameLayout) {
+            val chip = FrameLayout(themed).apply {
+                background = com.mahdiwafy.capsule.ui.rounded(0xFF1DB954.toInt(), dp(14).toFloat()) }
+            frame.addView(chip, FrameLayout.LayoutParams(dp(34), dp(28),
+                android.view.Gravity.START or android.view.Gravity.TOP).apply { marginStart = dp(8); topMargin = dp(4) })
+            val circle = FrameLayout(themed).apply {
+                background = com.mahdiwafy.capsule.ui.circle(Color.BLACK).apply {
+                    setStroke(dp(1), 0x33FFFFFF) } }
+            circle.addView(android.widget.ImageView(themed).apply {
+                setImageResource(com.mahdiwafy.capsule.R.drawable.ic_phone)
+                setColorFilter(0xFF30D158.toInt()) },
+                FrameLayout.LayoutParams(dp(18), dp(18), android.view.Gravity.CENTER))
+            frame.addView(circle, FrameLayout.LayoutParams(dp(34), dp(34),
+                android.view.Gravity.START or android.view.Gravity.TOP).apply { marginStart = dp(8); topMargin = dp(1) })
+        }
+        fun compactPill(a: IslandActivity, w: Int): View {
+            val pill = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(18).toFloat()) }
+            val cl = FrameLayout(themed); val cr = FrameLayout(themed)
+            binder.bindCompact(a, cl, cr, dp(26))
+            val row = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
+            row.addView(cl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            row.addView(View(themed), LinearLayout.LayoutParams(dp(34), 1))
+            row.addView(cr, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            pill.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            pill.addView(camera(), FrameLayout.LayoutParams(dp(24), dp(24),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.CENTER_VERTICAL))
+            pill.addView(dot(), dotLp().apply { topMargin = dp(14) })
+            pill.layoutParams = FrameLayout.LayoutParams(dp(w), dp(36),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+            return pill
+        }
+        fun scene(title: String, island: View, h: Int, withCallLeft: Boolean = true): View {
+            val col = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(label(title))
+            val frame = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+            frame.addView(island)
+            if (withCallLeft) callLeft(frame)
+            col.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(h)))
+            return col
+        }
+        fun shoot(col: LinearLayout, name: String, wPx: Int) {
+            col.measure(View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+            val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight,
+                android.graphics.Bitmap.Config.ARGB_8888)
+            col.draw(android.graphics.Canvas(bmp)); bmp.captureRoboImage(out(name), opts)
+        }
+        fun page() = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF1B2A4A.toInt()); setPadding(24, 8, 24, 24) }
+
+        val port = page()
+        port.addView(scene("1. Active call + message compact: call circle far LEFT over green chip, notif in island, dot left of camera",
+            compactPill(notif, 230), 52))
+        port.addView(scene("2. Active call + generic compact (generic peeks too now)",
+            compactPill(generic, 230), 52))
+        val expWrap = FrameLayout(themed)
+        expWrap.addView(binder.expanded { buildExpanded(notif, dp(32), null) }
+            .apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(28).toFloat()) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        expWrap.addView(camera(), FrameLayout.LayoutParams(dp(24), dp(24),
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP).apply { topMargin = dp(6) })
+        expWrap.addView(dot(), dotLp())
+        expWrap.layoutParams = FrameLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+        port.addView(scene("3. Active call + message EXPANDED: call still far left, dot left of camera, header clear",
+            expWrap, 132))
+        port.addView(scene("4. Ringing compact (unchanged priority): avatar+name reserve dot room, Answer pill right",
+            compactPill(ringing, 300), 52, withCallLeft = false))
+        // Volume dual in call + panel strip: same dot, camera strip.
+        fun volumeIsland(): View {
+            val box = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(32), 0, dp(6))
+                addView(slider(6, 15), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+                addView(slider(8, 11, call = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32))) }
+            val wrap = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat()) }
+            wrap.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            wrap.addView(camera(), FrameLayout.LayoutParams(dp(24), dp(24),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP).apply { topMargin = dp(6) })
+            wrap.addView(dot(), dotLp())
+            wrap.layoutParams = FrameLayout.LayoutParams(dp(264), dp(102),
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+            return wrap
+        }
+        port.addView(scene("5. Volume dual in call: same 7dp dot left of camera, sliders clear",
+            volumeIsland(), 116, withCallLeft = false))
+        // Panel shake: info left, vertical slider right, same dot/camera strip.
+        val panel = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(28).toFloat()) }
+        val prow = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(40), dp(16), dp(12)) }
+        val info = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
+        info.addView(android.widget.TextView(themed).apply { text = "31° Cerah"; setTextColor(Color.WHITE); textSize = 15f })
+        info.addView(android.widget.TextView(themed).apply { text = "Basis Data 13:00"; setTextColor(0xFFAEAEB2.toInt()); textSize = 12f })
+        prow.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        prow.addView(com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true,
+            iconRes = com.mahdiwafy.capsule.R.drawable.ic_volume).apply { setLevel(6, 15, animate = false) },
+            LinearLayout.LayoutParams(dp(48), dp(120)))
+        val tools = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER; setPadding(dp(16), dp(132), dp(16), 0) }
+        repeat(4) { tools.addView(View(themed).apply {
+            background = com.mahdiwafy.capsule.ui.circle(0xFF2C2C2E.toInt()) },
+            LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(10); marginEnd = dp(10) }) }
+        panel.addView(prow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        panel.addView(tools, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panel.addView(camera(), FrameLayout.LayoutParams(dp(24), dp(24),
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP).apply { topMargin = dp(6) })
+        panel.addView(dot(), dotLp())
+        panel.layoutParams = FrameLayout.LayoutParams(dp(320), dp(176),
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+        port.addView(scene("5b. Panel shake: info left, slider right, same 7dp dot left of camera",
+            panel, 190, withCallLeft = false))
+        shoot(port, "qc-137-portrait", 786)
+
+        val land = page()
+        // Landscape: poni notif + call far left, side pill yields.
+        land.addView(scene("6. Landscape poni compact + active call far-left circle (side pill yields, no duplicate)",
+            compactPill(notif, 240), 52))
+        // Side pill alone with dot above camera + poni expanded dot rule.
+        val sideScene = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
+        sideScene.addView(label("7. Landscape side pill (ongoing call, no notif): single dot above camera; poni expanded dot top strip"))
+        val frame = FrameLayout(themed).apply { setBackgroundColor(0xFF24365E.toInt()) }
+        val side = FrameLayout(themed).apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(16).toFloat()) }
+        val sideCol = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
+        sideCol.addView(android.widget.ImageView(themed).apply {
+            setImageResource(com.mahdiwafy.capsule.R.drawable.ic_phone); setColorFilter(0xFF30D158.toInt()) },
+            LinearLayout.LayoutParams(dp(18), dp(18)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        sideCol.addView(camera(), FrameLayout.LayoutParams(dp(22), dp(22)).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(14); bottomMargin = dp(4) })
+        sideCol.addView(android.widget.TextView(themed).apply { text = "12:34"; setTextColor(Color.WHITE)
+            textSize = 10f; gravity = android.view.Gravity.CENTER },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        side.addView(sideCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        side.addView(dot(), FrameLayout.LayoutParams(dp(7), dp(7), android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+            .apply { topMargin = dp(30) })
+        frame.addView(side, FrameLayout.LayoutParams(dp(34), dp(96),
+            android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL).apply { marginStart = dp(6) })
+        binder.expandedScale = 0.92f
+        val landExp = FrameLayout(themed)
+        landExp.addView(binder.expanded { buildExpanded(notif, dp(12), null) }
+            .apply { background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(26).toFloat()) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        landExp.addView(dot(), FrameLayout.LayoutParams(dp(7), dp(7),
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP)
+            .apply { marginEnd = dp(88); topMargin = dp(7) })
+        binder.expandedScale = 1f
+        frame.addView(landExp, FrameLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP))
+        sideScene.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)))
+        land.addView(sideScene)
+        shoot(land, "qc-137-landscape", 1240)
+    }
+
     private class FakeHost(override val palette: Palette) : ContentBinder.Host {
         override fun hideContent(a: IslandActivity) = false
         override fun open(a: IslandActivity) {}

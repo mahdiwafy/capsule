@@ -13,12 +13,22 @@ class CallPeekLogicTest {
         assertTrue(CallPeekLogic.canPeek(Kind.CALL, ringingCall = true, activeCall = false))
     }
 
-    @Test fun activeCallLetsImportantNotificationsPeek() {
-        // Discord/WhatsApp during a call: peek briefly, then back to call.
+    @Test fun activeCallLetsEveryNotificationPeek() {
+        // 1.3.7: no notification is displaced by an active call — generic
+        // ones peek too, the call slides to the far-left circle.
         assertTrue(CallPeekLogic.canPeek(Kind.MESSAGE, ringingCall = false, activeCall = true))
         assertTrue(CallPeekLogic.canPeek(Kind.SYSTEM, ringingCall = false, activeCall = true))
-        // Generic notifications only join the queue circle.
-        assertFalse(CallPeekLogic.canPeek(Kind.GENERIC, ringingCall = false, activeCall = true))
+        assertTrue(CallPeekLogic.canPeek(Kind.GENERIC, ringingCall = false, activeCall = true))
+    }
+
+    @Test fun activeCallSlidesLeftWhileNotificationShown() {
+        assertTrue(CallPeekLogic.callSlidesLeft(Kind.MESSAGE, activeCall = true))
+        assertTrue(CallPeekLogic.callSlidesLeft(Kind.GENERIC, activeCall = true))
+        assertTrue(CallPeekLogic.callSlidesLeft(Kind.SYSTEM, activeCall = true))
+        // Not while the call itself (or a panel / nothing) is displayed.
+        assertFalse(CallPeekLogic.callSlidesLeft(Kind.CALL, activeCall = true))
+        assertFalse(CallPeekLogic.callSlidesLeft(null, activeCall = true))
+        assertFalse(CallPeekLogic.callSlidesLeft(Kind.MESSAGE, activeCall = false))
     }
 
     @Test fun notificationsShowInMainIsland() {
@@ -29,12 +39,11 @@ class CallPeekLogicTest {
         // Landscape poni, no call: notifications show, ongoing stays side.
         assertTrue(CallPeekLogic.showsInMain(Kind.MESSAGE, true, false, false))
         assertFalse(CallPeekLogic.showsInMain(Kind.MEDIA, true, false, false))
-        // Active call: Discord message shows (peek/poni), generic queues
-        // in portrait and stays out of the poni.
+        // Active call: every notification shows (peek/poni), generic too.
         assertTrue(CallPeekLogic.showsInMain(Kind.MESSAGE, false, false, true))
         assertTrue(CallPeekLogic.showsInMain(Kind.MESSAGE, true, false, true))
         assertTrue(CallPeekLogic.showsInMain(Kind.GENERIC, false, false, true))
-        assertFalse(CallPeekLogic.showsInMain(Kind.GENERIC, true, false, true))
+        assertTrue(CallPeekLogic.showsInMain(Kind.GENERIC, true, false, true))
         assertTrue(CallPeekLogic.showsInMain(Kind.CALL, false, false, true))
         // Ringing: call alone, notifications held.
         assertFalse(CallPeekLogic.showsInMain(Kind.MESSAGE, false, true, false))

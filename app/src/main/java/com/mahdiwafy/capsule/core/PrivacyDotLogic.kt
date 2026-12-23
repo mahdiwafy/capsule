@@ -1,0 +1,53 @@
+package com.mahdiwafy.capsule.core
+
+/**
+ * One privacy dot, everywhere (1.3.7 audit).
+ *
+ * Before, the dot was 7dp compact/landscape but 8dp expanded, pure
+ * Color.GREEN at attach vs 0xFF30D158 in render, centred vertically in
+ * the poni but glued to the top edge (4/6dp margin) in landscape
+ * expanded/volume, missing entirely from the landscape side pill (the
+ * surface that actually hugs the camera), and faded in/out by the morph
+ * crossfade — a blink on every transition. Now every surface uses the
+ * same size and colours, the dot sits snug on the LEFT of the camera
+ * (portrait island / landscape side pill), and alpha never rides the
+ * morph: it is either on or off with the camera/mic state.
+ * Pure Kotlin so it is unit-tested.
+ */
+object PrivacyDotLogic {
+    const val SIZE_DP = 7
+    const val CAMERA_COLOR = 0xFF30D158.toInt()
+    const val MIC_COLOR = 0xFFFF9F0A.toInt()
+
+    fun color(cameraInUse: Boolean): Int = if (cameraInUse) CAMERA_COLOR else MIC_COLOR
+
+    fun visible(prefOn: Boolean, cameraInUse: Boolean, micInUse: Boolean): Boolean =
+        prefOn && (cameraInUse || micInUse)
+
+    /**
+     * Portrait: centre offset from the island centre, snug left of the
+     * punch-hole. camGapPx is the reserved camera gap (camD + 10dp);
+     * the extra 9dp clears the hole edge without reaching the avatar
+     * slot at the pill's left end. Same in compact, expanded, volume,
+     * panel, ringing and active call — the camera never moves.
+     */
+    fun portraitOffsetXPx(camGapPx: Int, dp9Px: Int): Float = -(camGapPx / 2f + dp9Px)
+
+    /** Portrait: dot centre Y from the pill top — camera row centre in every state. */
+    fun portraitCenterYPx(compactHPx: Int): Int = compactHPx / 2
+
+    /**
+     * Landscape poni (only when the side pill is not showing — the side
+     * pill hugs the camera, so the single dot lives there instead):
+     * offset toward the camera side, same magnitude compact/expanded/
+     * volume/panel.
+     */
+    fun poniOffsetXPx(camSideLeft: Boolean, dp44Px: Int): Float =
+        if (camSideLeft) -dp44Px.toFloat() else dp44Px.toFloat()
+
+    /** Landscape poni expanded/volume/panel: dot centre Y in the top strip. */
+    const val PONI_TOP_CENTER_DP = 11
+
+    /** Landscape side pill: dot centre offset above the camera centre. */
+    fun sideOffsetYPx(camDPx: Int, dp9Px: Int): Float = -(camDPx / 2f + dp9Px)
+}

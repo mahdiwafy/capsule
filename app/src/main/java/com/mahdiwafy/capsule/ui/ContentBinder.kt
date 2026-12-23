@@ -62,6 +62,10 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         var requestId: String? = null
     }
 
+    /** Privacy dot showing left of the camera (1.3.7): compact ringing
+     *  caller name reserves room so the dot never sits on the text. */
+    var privacyDotVisible = false
+
     private fun dp(v: Int) = ctx.dp(v)
     private val pal get() = host.palette
 
@@ -112,7 +116,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         row.addView(leading(a, size), LinearLayout.LayoutParams(size, size))
         val name = if (hidden) (a.appLabel ?: "Call") else a.title
         row.addView(label(name, pal.fg, 13f, bold = true).apply { tag = "morph-title" },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8); if (privacyDotVisible) marginEnd = dp(14)
+            })
         left.addView(row, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL))
 
@@ -127,15 +133,15 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
+                includeFontPadding = false
                 maxLines = 1
-                setSingleLine(true)
-                ellipsize = null
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 // Width follows the label plus comfortable padding; a large
                 // fixed minimum forced the text itself to clip ("Answe").
                 minWidth = dp(88)
                 setPadding(dp(20), 0, dp(20), 0)
                 background = rounded(Colors.GREEN, 999f)
-                foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
+                // No ripple foreground: its mask covered the label in renders.
                 contentDescription = text
                 tag = "morph-answer"
                 setOnClickListener { host.perform(a, answer) }

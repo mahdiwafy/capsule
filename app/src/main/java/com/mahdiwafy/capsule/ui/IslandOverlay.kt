@@ -246,6 +246,34 @@ class IslandOverlay(
     private var ghostBitmap: android.graphics.Bitmap? = null
     private val privacyDot = View(ctx)
     private var privacyOffsetX = 0f
+    /** Landscape side-pill privacy dot (1.3.7): the side pill hugs the
+     *  camera, so the single dot lives there while it shows; the poni
+     *  dot only shows when no side pill is up. Same size/colour. */
+    private val sidePrivacyDot = View(ctx)
+    /** Active call shown while a notification is displayed (1.3.7). */
+    private var activeCall: IslandActivity? = null
+    /** Call circle slid to the far left over the system green chip. */
+    private var callLeftActive = false
+    private var callLeftProg = 0f
+    private var callLeftSize = 0
+    private val callLeftSpring = SpringMotion(1, settlePos = 0.004f, settleVel = 0.05f) { v ->
+        callLeftProg = v[0].coerceIn(0f, 1f); applyCallLeft()
+    }
+    private val callLeftTouchView = View(ctx).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+    private val callLeftTouchParams = WindowManager.LayoutParams(
+        1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        title = "CapsuleCallLeftTouch"
+    }
+    private var callLeftTouchAttached = false
+    private val callLeftApplied = IntArray(4) { Int.MIN_VALUE }
     /** Small queue circles beside the island/poni: next activity right, previous left (iPhone-style). */
     private val bubble = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false; isLongClickable = true }
     private val bubbleCircle = FrameLayout(ctx).apply { background = circle(Color.BLACK); clipToOutline = true }
@@ -473,18 +501,9 @@ class IslandOverlay(
     /** Horizontal volume pill is dropped below the camera (1.3.4); kept
      *  through the collapse morph after expandedId clears, so the pill
      *  slides back up into the island instead of snapping to the hole. */
-    /** Landscape poni notification peeking over an active call: returns
-     *  the poni to empty after the preview (the call stays on the side). */
-    private var callPoniPeekId: String? = null
-    private val callPoniReturn = Runnable {
-        val id = callPoniPeekId; callPoniPeekId = null
-        if (id != null && expandedId == null && userExpandedNotificationId != id &&
-            preferredId == id) {
-            val call = IslandRepository.activities.value.values
-                .firstOrNull { it.kind == Kind.CALL && !it.incoming && isVisible(it) }
-            if (call != null) { preferredId = call.id; refresh() }
-        }
-    }
+    // 1.3.7: no poni-return timer — a notification over an active call
+    // stays in the poni until it expires/is dismissed; the old timer
+    // handed the poni back after the preview and displaced it.
     /** Ringing call the user (or the peek timeout) shrank to compact: refresh must not force it back open. */
     private var callShrunkId: String? = null
     /** Notification the user opened themselves: no preview timer while it stays expanded. */
@@ -595,8 +614,9 @@ class IslandOverlay(
         pill.addView(compactRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         pill.addView(expandedHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         pill.addView(ghost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        privacyDot.background = circle(Color.GREEN)
-        pill.addView(privacyDot, FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) })
+        privacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
+        privacyDot.isVisible = false
+        pill.addView(privacyDot, FrameLayout.LayoutParams(dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL))
         root.addView(leftBubble, LinearLayout.LayoutParams(0, geo.compactH))
         leftBubble.addView(leftBubbleShadow, FrameLayout.LayoutParams(geo.compactH + leftBubbleShadow.pad * 2, geo.compactH + leftBubbleShadow.pad * 2, Gravity.START or Gravity.CENTER_VERTICAL))
         leftBubble.addView(leftBubbleCircle, FrameLayout.LayoutParams(geo.compactH, geo.compactH, Gravity.END or Gravity.TOP))
@@ -610,7 +630,8 @@ class IslandOverlay(
         root.addView(bubble, LinearLayout.LayoutParams(geo.compactH, geo.compactH))
         bubble.isVisible = false
         expandedHost.isVisible = false
-        leftBubble.setOnClickListener { queuePrev?.let { swapTo(it) } }
+        leftBubble.setOnClickListener { queuePrev?.let { onQueueCircleTap(it) } }
+        callLeftTouchView.setOnClickListener { queuePrev?.let { onQueueCircleTap(it) } }
 
         val detector = GestureDetector(ctx, gestures)
         pill.setOnTouchListener { _, e ->
@@ -690,6 +711,9 @@ class IslandOverlay(
         sidePill.addView(sideCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sidePill.addView(sideGhost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sidePill.addView(sideBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(14), Gravity.BOTTOM or Gravity.END))
+        sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
+        sidePrivacyDot.isVisible = false
+        sidePill.addView(sidePrivacyDot, FrameLayout.LayoutParams(dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP), Gravity.CENTER))
         sideWrap.addView(sideShadow, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
         sideWrap.addView(sidePill, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
         sideWrap.visibility = View.INVISIBLE
@@ -706,6 +730,9 @@ class IslandOverlay(
         }
         try { wm.addView(sideBubble, sideBubbleParams); sideBubbleAttached = true } catch (_: Exception) {}
         try { wm.addView(sideBubbleTouchView, sideBubbleTouchParams); sideBubbleTouchAttached = true } catch (_: Exception) {}
+        // Far-left call circle touch target (the drawing window is full
+        // width but the island touch window only covers the island).
+        try { wm.addView(callLeftTouchView, callLeftTouchParams); callLeftTouchAttached = true } catch (_: Exception) {}
         setWindow(curW, curH)
         refresh()
         handler.post { prewarmToolsPanel() }
@@ -717,7 +744,9 @@ class IslandOverlay(
         userExpandedNotificationId?.let { IslandRepository.release(it) }
         touchHeldNotificationId?.let { IslandRepository.release(it) }
         userExpandedNotificationId = null; touchHeldNotificationId = null
-        finishContentFade(); animator?.cancel(); sideAnimator?.cancel(); spring.cancel(zeroVelocity = true); sideSpring.cancel(zeroVelocity = true); bubbleSpring.cancel(); leftBubbleSpring.cancel(); sideBubbleSpring.cancel(); contentSpring.cancel(); sideContentSpring.cancel()
+        finishContentFade(); animator?.cancel(); sideAnimator?.cancel(); spring.cancel(zeroVelocity = true); sideSpring.cancel(zeroVelocity = true); bubbleSpring.cancel(); leftBubbleSpring.cancel(); sideBubbleSpring.cancel(); callLeftSpring.cancel(); contentSpring.cancel(); sideContentSpring.cancel()
+        if (callLeftTouchAttached) try { wm.removeView(callLeftTouchView) } catch (_: Exception) {}
+        callLeftTouchAttached = false; callLeftActive = false
         if (sideBubbleTouchAttached) try { wm.removeView(sideBubbleTouchView) } catch (_: Exception) {}
         if (sideBubbleAttached) try { wm.removeView(sideBubble) } catch (_: Exception) {}
         sideBubbleAttached = false; sideBubbleTouchAttached = false
@@ -941,6 +970,7 @@ class IslandOverlay(
         // showing what is waiting. Before, any call filtered notifications
         // out entirely, so nothing surfaced during a long call.
         val call = visible.firstOrNull { it.kind == Kind.CALL }
+        activeCall = call?.takeIf { !it.incoming }
         if (call == null || !call.incoming) callShrunkId = null
         if (call != null) {
             sidePreferredId = call.id
@@ -1052,12 +1082,19 @@ class IslandOverlay(
     private fun renderSide() {
         if (!sideAttached) return
         val a = sidePrimary
+        // 1.3.7: while a notification is in the poni the active call is
+        // the far-left circle, not duplicated on the side pill.
         val show = geo.landscape && a != null && expandedId != a.id && !(a.kind == Kind.CALL && a.incoming) &&
+            !(callLeftActive && a.kind == Kind.CALL && !a.incoming) &&
             !(hiddenByEnvironment() && a.kind != Kind.CALL)
-        val sig = if (show) sigOf(a) + "|" + geo.camSideLeft + "|" + sideStack.count else "hidden"
+        val privacySide = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
+            prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
+        val sig = if (show) sigOf(a) + "|" + geo.camSideLeft + "|" + sideStack.count +
+            "|" + privacySide + "|" + IslandRepository.cameraInUse.value else "hidden"
         if (sig == sideSig && (a == null || a.chronoBase == 0L)) return
         sideSig = sig
         if (!show || a == null) {
+            sidePrivacyDot.isVisible = false
             sideQueueNext = null; bindSideBubble()
             lastSideShownId = null
             if (!reducedMotion() && sideWrap.visibility == View.VISIBLE && sideCurH > geo.camD + dp(16)) {
@@ -1091,6 +1128,11 @@ class IslandOverlay(
         sidePill.contentDescription = "${a.title}. ${a.text ?: ""}" +
             if (sideQueueNext != null) ". Swipe toward the small circle to switch" else ""
         sideBadge.isVisible = false // queue circle replaces the +N badge
+        // Single privacy dot, at the camera: side pill wins over poni.
+        sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
+        sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(geo.camD, dp(9))
+        sidePrivacyDot.alpha = 1f
+        sidePrivacyDot.isVisible = privacySide
         // Second ongoing activity: small circle beyond one end of the pill.
         // During a call nothing queues beside it (call is priority number one).
         sideQueueNext = if (a.kind == Kind.CALL) null
@@ -1376,6 +1418,18 @@ class IslandOverlay(
         val qi = queue.indexOfFirst { it.id == a?.id }
         queueNext = if (qi >= 0 && queue.size > 1) queue[(qi + 1) % queue.size] else null
         queuePrev = if (qi >= 0 && queue.size > 2) queue[(qi - 1 + queue.size) % queue.size] else null
+        // 1.3.7: a displayed notification + active call => the call is
+        // ALWAYS the far-left circle (over the green chip), never the
+        // right queue circle and never hidden behind an expanded card.
+        // Landscape: the call is not in the poni stack at all, so take
+        // it from the tracked active call.
+        val callLeft = a != null && !isPanel(expandedId) &&
+            com.mahdiwafy.capsule.core.CallPeekLogic.callSlidesLeft(a.kind, activeCall != null) &&
+            a.id != activeCall?.id
+        if (callLeft) {
+            queuePrev = activeCall
+            queueNext = queue.firstOrNull { it.id != a!!.id && it.id != activeCall!!.id }
+        }
         val sig = listOf(target, geo.landscape, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
             if (target == Mode.EXPANDED && expandedId == TOOLS_ID)
                 panelInfoAt else 0).joinToString("|")
@@ -1396,45 +1450,38 @@ class IslandOverlay(
         IslandDebug.mode = "$target ${a?.kind ?: ""} ${a?.title ?: ""}".trim()
         tickers.clear()
         val g = geo
-        val privacy = prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value)
-        privacyDot.background = circle(if (IslandRepository.cameraInUse.value) 0xFF30D158.toInt() else 0xFFFF9F0A.toInt())
-        // Privacy dot stays inside the island (Wafy likes it there):
-        // compact/idle at the pill's right end, expanded at the card's
-        // top-START corner (1.3.4) — the old top-end spot sat directly
-        // under Android's own green system dot in the screen corner,
-        // reading as an ugly double dot. Top-start is inside the black
-        // card, far from the system dot, beside the header row.
-        // 1.3.6: the dot is part of the island itself, never a corner
-        // sticker over the header icon. Portrait expanded/volume: it
-        // sits in the island's top strip right beside the punch-hole
-        // camera, vertically centred on the camera row (offset applied
-        // in applyPill so it rides the morph edge). Landscape expanded:
-        // aligned with the header row at the trailing edge. Compact:
-        // inside the pill's right end, as before.
-        // Wafy (1.3.6): dot snug on the LEFT of the camera — the right
-        // side is mostly text, the left stays clear. Compact and
-        // expanded alike. Landscape: offset toward the camera side.
-        privacyOffsetX = when {
-            !geo.landscape -> -(geo.camGap / 2f + dp(9))
-            geo.camSideLeft -> -dp(44).toFloat()
-            else -> dp(44).toFloat()
-        }
+        val privacyAll = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
+            prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
+        // Single dot (1.3.7): in landscape it lives on the side pill at
+        // the camera while that shows; the poni dot is only for when no
+        // side pill is up. Portrait: always left of the punch-hole,
+        // same 7dp, same camera-row centre, compact/expanded/volume/
+        // panel/ringing/active alike. Alpha never rides the morph.
+        val sideShowing = geo.landscape && sidePrimary != null &&
+            expandedId != sidePrimary?.id &&
+            !(sidePrimary?.kind == Kind.CALL && sidePrimary?.incoming == true) &&
+            !(callLeft && sidePrimary?.kind == Kind.CALL)
+        val privacy = privacyAll && !sideShowing
+        privacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
+        privacyDot.alpha = 1f
+        privacyOffsetX = if (!geo.landscape)
+            com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitOffsetXPx(geo.camGap, dp(9))
+        else com.mahdiwafy.capsule.core.PrivacyDotLogic.poniOffsetXPx(geo.camSideLeft, dp(44))
+        val dotPx = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.SIZE_DP)
         privacyDot.layoutParams = when {
-            target == Mode.EXPANDED && !geo.landscape ->
-                FrameLayout.LayoutParams(dp(8), dp(8), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
-                    .apply { topMargin = max(0, (geo.compactH - dp(8)) / 2) }
-            target == Mode.EXPANDED && expandedId == VOLUME_ID ->
-                FrameLayout.LayoutParams(dp(8), dp(8), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
-                    .apply { topMargin = dp(4) }
+            !geo.landscape ->
+                FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+                    .apply { topMargin = max(0, com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(geo.compactH) - dotPx / 2) }
             target == Mode.EXPANDED ->
-                FrameLayout.LayoutParams(dp(8), dp(8), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
-                    .apply { topMargin = dp(6) }
-            geo.landscape ->
-                FrameLayout.LayoutParams(dp(7), dp(7), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL)
+                FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+                    .apply { topMargin = max(0, dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.PONI_TOP_CENTER_DP) - dotPx / 2) }
             else ->
-                FrameLayout.LayoutParams(dp(7), dp(7), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL)
+                FrameLayout.LayoutParams(dotPx, dotPx, Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL)
         }
-
+        // Keep the dot above content/ghost in every state (z-order),
+        // without reordering root children.
+        privacyDot.translationZ = dp(2).toFloat()
+        binder.privacyDotVisible = privacy && !geo.landscape
         val outHost: View? = if (!swap || prevMode == target) null else when (prevMode) {
             Mode.EXPANDED -> expandedHost
             Mode.COMPACT, Mode.IDLE -> compactRow
@@ -1595,7 +1642,7 @@ class IslandOverlay(
             Mode.EXPANDED -> {
                 compactRow.isVisible = morphOutHost === compactRow || (!swap && morphOut === compactRow)
                 privacyDot.isVisible = privacy
-                setBubbles(if (g.landscape) queueNext else null, if (g.landscape) queuePrev else null)
+                setBubbles(if (g.landscape) queueNext else null, queuePrev)
                 expandedHost.isVisible = true
                 val topPad = if (g.landscape) dp(12) else g.compactH - dp(4)
                 if (expandedId == VOLUME_ID) {
@@ -1716,7 +1763,30 @@ class IslandOverlay(
 
     /** Queue circles left/right of the pill or poni. Containers are symmetric so the pill stays centred. */
     private fun setBubbles(next: IslandActivity?, prev: IslandActivity?) {
-        val size = if (geo.landscape) minOf((geo.compactH * 0.82f).roundToInt(), dp(34)) else geo.compactH
+        // 1.3.7 call-left: prev is the active call beside a displayed
+        // notification. Circle capped at 34dp so it covers the green
+        // chip without swallowing the expanded card's header/avatar.
+        val callLeft = prev != null && prev.kind == Kind.CALL && !prev.incoming &&
+            prev.id == activeCall?.id && mode != Mode.HIDDEN && mode != Mode.IDLE &&
+            !isPanel(expandedId)
+        if (callLeft != callLeftActive) {
+            callLeftActive = callLeft
+            if (reducedMotion()) {
+                callLeftSpring.cancel(zeroVelocity = true)
+                callLeftProg = if (callLeft) 1f else 0f
+            } else {
+                // Apple front-loaded spring (~240ms feel): slide left
+                // as the notification morphs in, slide back on return.
+                callLeftSpring.animateTo(if (callLeft) 1f else 0f,
+                    response = 0.34f, dampingRatio = 0.86f, speed = prefs.animSpeed)
+            }
+        }
+        val size = when {
+            callLeft -> minOf(geo.compactH, dp(34))
+            geo.landscape -> minOf((geo.compactH * 0.82f).roundToInt(), dp(34))
+            else -> geo.compactH
+        }
+        callLeftSize = size
         // Keep the reserved width while a circle is shrinking out, so the pill
         // recentres on the spring instead of jumping when the queue empties.
         if (next != null || prev != null) bubbleW = size + dp(6)
@@ -1731,6 +1801,57 @@ class IslandOverlay(
         bindBubble(bubble, bubbleCircle, next, size, Gravity.END, bubbleSpring)
         bindBubble(leftBubble, leftBubbleCircle, prev, size, Gravity.START, leftBubbleSpring)
         bubbleBadge.isVisible = false // queue circles replace the +N badge
+        leftBubble.translationZ = if (callLeftActive) dp(2).toFloat() else 0f
+        applyCallLeft()
+    }
+
+    /** Tap a queue circle: landscape call-left expands the call card in
+     *  the poni (the call has no compact poni form); otherwise swap. */
+    private fun onQueueCircleTap(a: IslandActivity) {
+        if (geo.landscape && a.kind == Kind.CALL && !a.incoming) {
+            haptic(Haptics.Moment.TAP); expand(a.id)
+        } else swapTo(a)
+    }
+
+    /**
+     * Far-left call circle position (1.3.7): translation only, no
+     * per-frame layout. The left host stays reserved beside the island
+     * (pill stays centred on the camera); the circle slides from there
+     * to x=8dp over Samsung's green ongoing-call chip as callLeftProg
+     * springs 0->1, and back when the notification finishes.
+     */
+    private fun applyCallLeft() {
+        if (!::geo.isInitialized) return
+        if (callLeftProg <= 0f && !callLeftActive) {
+            if (leftBubble.translationX != 0f) leftBubble.translationX = 0f
+            updateCallLeftTouch()
+            return
+        }
+        val rootW = if (params.width > 1) params.width else geo.screenW
+        val groupW = bubbleW * 2 + pillBoxW.coerceAtLeast(curW)
+        val circleScreenLeft = params.x + (rootW - groupW) / 2f
+        val targetLeft = dp(8).toFloat()
+        leftBubble.translationX = (targetLeft - circleScreenLeft) * callLeftProg
+        updateCallLeftTouch()
+    }
+
+    private fun updateCallLeftTouch() {
+        if (!callLeftTouchAttached || !::geo.isInitialized) return
+        val show = callLeftActive && leftBubble.isVisible && callLeftSize > 0
+        val size = if (show) max(callLeftSize, dp(40)) else 1
+        val x = if (show) dp(8) - (size - callLeftSize) / 2 else 0
+        val top = geo.top + if (geo.landscape) 0 else dp(prefs.offsetY)
+        val y = if (show) top + max(0, (geo.compactH - callLeftSize) / 2) - (size - callLeftSize) / 2 else 0
+        if (callLeftApplied[0] == x && callLeftApplied[1] == y &&
+            callLeftApplied[2] == size && callLeftApplied[3] == if (show) 1 else 0) return
+        callLeftApplied[0] = x; callLeftApplied[1] = y
+        callLeftApplied[2] = size; callLeftApplied[3] = if (show) 1 else 0
+        callLeftTouchParams.width = size; callLeftTouchParams.height = size
+        callLeftTouchParams.x = x; callLeftTouchParams.y = y
+        callLeftTouchParams.flags = if (show)
+            callLeftTouchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        else callLeftTouchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        try { wm.updateViewLayout(callLeftTouchView, callLeftTouchParams) } catch (_: Exception) {}
     }
 
     private fun bindBubble(
@@ -1795,6 +1916,7 @@ class IslandOverlay(
             bubbleW = 0
             bubbleActiveR = false; bubbleActiveL = false
             pillWrap.translationX = 0f
+            if (!callLeftActive) { callLeftProg = 0f; leftBubble.translationX = 0f; updateCallLeftTouch() }
             for (host in listOf(bubble, leftBubble)) {
                 (host.layoutParams as? LinearLayout.LayoutParams)?.let {
                     if (it.width != 0) { it.width = 0; host.layoutParams = it }
@@ -1807,6 +1929,7 @@ class IslandOverlay(
     /** Swap the displayed activity with a queue circle (tap circle / swipe sideways). */
     private fun swapTo(a: IslandActivity) {
         if (stickyPeekId != null) return // ringing call owns the island
+        if (geo.landscape && a.kind == Kind.CALL && !a.incoming) { expand(a.id); return }
         preferredId = a.id
         if (!isNotification(a)) sidePreferredId = a.id
         haptic(Haptics.Moment.SWAP)
@@ -1820,7 +1943,8 @@ class IslandOverlay(
 
     /** Swipe up: remove only what is shown; the next queued activity rises in its place. */
     private fun dismissAndAdvance(a: IslandActivity) {
-        val next = queueNext
+        // 1.3.7: no next notification => the far-left call returns.
+        val next = queueNext ?: queuePrev?.takeIf { it.kind == Kind.CALL && !it.incoming }
         val wasExpanded = mode == Mode.EXPANDED
         val wasTouchHeld = touchHeldNotificationId == a.id
         dismissIsland(a)
@@ -1828,7 +1952,7 @@ class IslandOverlay(
             preferredId = next.id
             // Landscape never auto-expands: the next notification rises compact
             // in the poni and only opens when the user taps it.
-            if (wasExpanded && !geo.landscape) {
+            if (wasExpanded && !geo.landscape && next.kind != Kind.CALL) {
                 // Shrink halus dulu, baru next expand — no snatch.
                 refresh()
                 handler.postDelayed({ if (expandedId == null) expand(next.id, userInitiated = false) }, 420)
@@ -2310,6 +2434,7 @@ class IslandOverlay(
         pill.invalidate()
         // Privacy dot sits at the morph edge, not the box edge.
         privacyDot.translationX = -(pillBoxW - w) / 2f + privacyOffsetX
+        if (callLeftActive || callLeftProg > 0f) applyCallLeft()
         pill.pivotX = pillBoxW / 2f
         pill.pivotY = h / 2f
     }
@@ -2426,8 +2551,8 @@ class IslandOverlay(
             v.alpha = 1f - smooth(0.05f, 0.55f, tc)
             val s = 1f - 0.04f * tc; v.scaleX = s; v.scaleY = s
             v.translationY = -tc * dp(6).toFloat()
-            if (privacyDot.isVisible) privacyDot.alpha =
-                if (fadeOutOnly) smooth(0.30f, 0.90f, tc) else 1f - tc
+            // 1.3.7: privacy dot alpha never rides the morph (blink).
+            if (privacyDot.isVisible) privacyDot.alpha = 1f
             return
         }
         val expanding = morphToH >= morphFromH
@@ -2648,6 +2773,7 @@ class IslandOverlay(
         touchParams.x = c - w / 2 - touchPadX
         touchParams.y = y + currentTopOffset(curH)
         if (touchAttached) applyWindow(touchView, touchParams, touch = true)
+        if (callLeftActive || callLeftProg > 0f) applyCallLeft()
     }
 
     /** The touch window takes touches only while the island shows (the drawing window never does, unless it's alone). */
@@ -3281,23 +3407,14 @@ class IslandOverlay(
         }
         expandedId = null
         if (wasInput) endInput()
-        // Polite queue transition (1.3.6): a finished message peek
-        // shrinks to its own compact form first; only then does the
-        // active call morph back in. One-step expanded-WhatsApp ->
-        // compact-Discord read as the call snatching the island.
-        val activeCall = IslandRepository.activities.value.values
-            .firstOrNull { it.kind == Kind.CALL && !it.incoming && isVisible(it) }
-        if (expA != null && isNotification(expA) && activeCall != null && !geo.landscape) {
-            preferredId = expA.id
-            refresh(force = true)
-            handler.postDelayed({
-                if (expandedId == null && preferredId == expA.id) {
-                    preferredId = activeCall.id
-                    refresh()
-                }
-            }, 460)
-            return
-        }
+        // 1.3.7: a finished peek shrinks to its own compact form and
+        // STAYS there (call circle at the far left) until the
+        // notification expires or is dismissed — the 1.3.6 460ms timer
+        // then handed the island back to the call and displaced a
+        // still-live notification. On expiry/dismiss refresh() makes
+        // the active call the resting primary again and it morphs
+        // back from the left circle with the normal spring.
+        if (expA != null && isNotification(expA)) preferredId = expA.id
         refresh(force = true)
     }
 
@@ -3336,7 +3453,7 @@ class IslandOverlay(
         // expanded call card; it returns to the call after the preview.
         val replacingCallPeek = activeCall != null && expandedId != null && expandedId != id &&
             userExpandedNotificationId == null && touchHeldNotificationId == null &&
-            (expandedId == activeCall.id ||
+            (expandedId == activeCall.id || isPanel(expandedId) ||
                 IslandRepository.get(expandedId!!)?.let { isNotification(it) } == true)
         if (expandedId != null && expandedId != id && stickyPeekId == null &&
             a.kind != Kind.CALL && !replacingCallPeek && !landscapePoni) return
@@ -3358,13 +3475,8 @@ class IslandOverlay(
             preferredId = id
             if (expandedId == id || isPanel(expandedId)) expandedId = null
             stickyPeekId = null
-            if (activeCall != null) {
-                // Peek only: hand the poni back after the preview; the
-                // call never left the side pill.
-                callPoniPeekId = id
-                handler.removeCallbacks(callPoniReturn)
-                handler.postDelayed(callPoniReturn, a11yTimeout(previewMsFor(a)))
-            }
+            // 1.3.7: stays in the poni until expiry/dismiss; the active
+            // call is the far-left circle meanwhile (side pill yields).
             refresh()
             return
         }
