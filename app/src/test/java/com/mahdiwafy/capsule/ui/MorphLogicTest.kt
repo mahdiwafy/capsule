@@ -79,18 +79,13 @@ class MorphLogicTest {
         assertEquals(942, MorphLogic.compactWidthPx(420, 120, 102, minWPx = 600, maxWPx = 1000))
     }
 
-    @Test fun pillBoundsDefaultTo142Values() {
-        // 1.4.3 defaults: min Auto (0) = geo.compactW floor, max 340dp.
-        // In px at density 3: auto floor 288, user max 1020, screen cap 1008.
-        assertEquals(288 to 1008, MorphLogic.pillBoundsPx(0, 288, 1020, 1008))
-        // Screen cap larger than the user maximum: user maximum wins.
-        assertEquals(288 to 1020, MorphLogic.pillBoundsPx(0, 288, 1020, 1400))
-        // Explicit user minimum replaces the automatic floor.
-        assertEquals(600 to 1020, MorphLogic.pillBoundsPx(600, 288, 1020, 1400))
-        // Minimum above maximum: maximum wins, content ellipsizes inside.
-        assertEquals(540 to 540, MorphLogic.pillBoundsPx(900, 288, 540, 1400))
-        // Narrow screen/circles cap below the floor: cap still wins.
-        assertEquals(240 to 240, MorphLogic.pillBoundsPx(0, 288, 1020, 240))
+    @Test fun pillBoundsResolveAgainstScreen() {
+        // 1.4.6 defaults 120/180dp; in px at density 3: 360/540.
+        assertEquals(360 to 540, MorphLogic.pillBoundsPx(360, 540, 1008))
+        // Screen cap (minus queue circles) still wins over user max.
+        assertEquals(360 to 480, MorphLogic.pillBoundsPx(360, 540, 480))
+        // Cap below the minimum: cap wins, min <= max always.
+        assertEquals(300 to 300, MorphLogic.pillBoundsPx(360, 540, 300))
     }
 
     @Test fun clampPillWidthInsideBounds() {
@@ -116,19 +111,26 @@ class MorphLogicTest {
         assertEquals(one, two)
     }
 
-    @Test fun poniAndCircleUserScalesDefaultTo143() {
-        // Scale 1.0 = 1.4.3 geometry exactly.
-        assertEquals(82, MorphLogic.poniHeightPx(100, 1f))
-        assertEquals(123, MorphLogic.poniHeightPx(100, 1.5f))
-        assertEquals(49, MorphLogic.poniHeightPx(100, 0.6f))
-        assertEquals(600, MorphLogic.poniWidthPx(600, 1f, 450, 900))
-        assertEquals(780, MorphLogic.poniWidthPx(600, 1.3f, 450, 900))
-        // Hard bounds still win over the user scale.
-        assertEquals(900, MorphLogic.poniWidthPx(600, 1.6f, 450, 900))
-        assertEquals(450, MorphLogic.poniWidthPx(600, 0.6f, 450, 900))
-        assertEquals(100, MorphLogic.circleSizePx(100, 1f))
-        assertEquals(140, MorphLogic.circleSizePx(100, 1.4f))
-        assertEquals(60, MorphLogic.circleSizePx(100, 0.6f))
+    @Test fun notchUserScalesAndShape() {
+        // Scale 1.0 = design geometry.
+        assertEquals(82, MorphLogic.notchHeightPx(100, 1f))
+        assertEquals(123, MorphLogic.notchHeightPx(100, 1.5f))
+        assertEquals(49, MorphLogic.notchHeightPx(100, 0.6f))
+        assertEquals(600, MorphLogic.notchWidthPx(600, 1f, 450, 900))
+        assertEquals(780, MorphLogic.notchWidthPx(600, 1.3f, 450, 900))
+        // Design floor/cap still win over the user scale.
+        assertEquals(900, MorphLogic.notchWidthPx(600, 1.6f, 450, 900))
+        assertEquals(450, MorphLogic.notchWidthPx(600, 0.6f, 450, 900))
+        // Notch radii: square top corners (merge into screen edge),
+        // rounded bottom corners — never a floating pill.
+        val radii = MorphLogic.notchRadiiPx(57f)
+        assertEquals(0f, radii[0], 0.001f); assertEquals(0f, radii[1], 0.001f)
+        assertEquals(0f, radii[2], 0.001f); assertEquals(0f, radii[3], 0.001f)
+        assertEquals(57f, radii[4], 0.001f); assertEquals(57f, radii[5], 0.001f)
+        assertEquals(57f, radii[6], 0.001f); assertEquals(57f, radii[7], 0.001f)
+        // Side-island queue circle follows the side pill width.
+        assertEquals(86, MorphLogic.sidePillWidthPx(100, 4, 1f))
+        assertEquals(120, MorphLogic.sidePillWidthPx(100, 4, 1.4f))
     }
 
     @Test fun expandedCirclesStackBehindPill() {

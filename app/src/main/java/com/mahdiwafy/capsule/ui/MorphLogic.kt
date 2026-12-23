@@ -72,34 +72,41 @@ object MorphLogic {
     }
 
     /**
-     * User pill width bounds (1.4.3), resolved against the screen.
-     * [userMinPx] 0 = Auto: the 1.4.2 floor [autoMinPx] (geo.compactW).
-     * [userMaxPx] defaults to 340dp, the 1.4.2 cap. The screen cap
-     * (screen minus queue circles) always wins over the user maximum,
-     * and the maximum wins over a larger minimum — content ellipsizes
-     * inside the bound instead of the pill growing past it.
-     * Returns (minPx, maxPx) with minPx <= maxPx.
+     * User pill width bounds (1.4.6: minimum 100-160dp, maximum
+     * 130-200dp, resolved by PillWidthLogic so min <= max), resolved
+     * against the screen: the screen cap (screen minus queue circles)
+     * still wins over the user maximum. Returns (minPx, maxPx) with
+     * minPx <= maxPx.
      */
-    fun pillBoundsPx(userMinPx: Int, autoMinPx: Int, userMaxPx: Int, screenCapPx: Int): Pair<Int, Int> {
+    fun pillBoundsPx(userMinPx: Int, userMaxPx: Int, screenCapPx: Int): Pair<Int, Int> {
         val maxPx = min(userMaxPx, screenCapPx)
-        val minPx = if (userMinPx > 0) userMinPx else autoMinPx
-        return min(minPx, maxPx) to maxPx
+        return min(userMinPx, maxPx) to maxPx
     }
 
-    /** Landscape poni hanging height (1.4.4): 0.82 x compactH (1.4.3)
-     *  times the user's length scale; scale 1 keeps 1.4.3 exactly. */
-    fun poniHeightPx(compactHPx: Int, lengthScale: Float): Int =
+    /** Landscape notch hanging height: 0.82 x compactH times the
+     *  user's length scale; scale 1 keeps the design height. */
+    fun notchHeightPx(compactHPx: Int, lengthScale: Float): Int =
         (compactHPx * 0.82f * lengthScale).toInt().coerceAtLeast(1)
 
-    /** Landscape poni width (1.4.4): content width times the user's
-     *  width scale, clamped into the hard floor/cap (pill min/max and
-     *  the poni design floor/cap resolved by the caller). */
-    fun poniWidthPx(contentWPx: Int, widthScale: Float, floorPx: Int, capPx: Int): Int =
+    /** Landscape notch width: content width times the user's width
+     *  scale, clamped into the notch design floor/cap resolved by the
+     *  caller (the notch has its own size settings; pill min/max no
+     *  longer bound it, 1.4.6). */
+    fun notchWidthPx(contentWPx: Int, widthScale: Float, floorPx: Int, capPx: Int): Int =
         clampPillWidthPx((contentWPx * widthScale).toInt(), floorPx, capPx)
 
-    /** Queue-circle diameter (1.4.4): base size times user scale. */
-    fun circleSizePx(basePx: Int, scale: Float): Int =
-        (basePx * scale).toInt().coerceAtLeast(1)
+    /** Landscape side-island pill width; its queue circle follows
+     *  this automatically (no circle-size setting, 1.4.6). */
+    fun sidePillWidthPx(compactHPx: Int, padPx: Int, scale: Float): Int =
+        (((compactHPx * 0.82f).toInt() + padPx) * scale).toInt().coerceAtLeast(1)
+
+    /** Notch corner radii (1.4.6): top corners square so the shape
+     *  merges into the screen's top edge, bottom corners rounded.
+     *  Order matches Path.addRoundRect: TL, TR, BR, BL (x,y each). */
+    fun notchRadiiPx(bottomRadiusPx: Float): FloatArray {
+        val r = bottomRadiusPx.coerceAtLeast(0f)
+        return floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+    }
 
     /** Clamp a content-sized width into resolved [pillBoundsPx]. */
     fun clampPillWidthPx(wPx: Int, minPx: Int, maxPx: Int): Int =

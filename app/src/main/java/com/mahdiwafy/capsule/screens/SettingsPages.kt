@@ -99,30 +99,46 @@ class SettingsPages(
 
     private fun lookSize() {
         val size = hig.section(column, "Pill")
-        slider(size, "Width", Prefs.WIDTH_SCALE, 60f, 180f, 100f, "%")
-        // Pill min/max width (1.4.3). Minimum 0 = Auto (the automatic
-        // floor); maximum defaults to 340 dp. The overlay preview
-        // shows the exact minimum/maximum while these sliders move.
-        slider(size, "Minimum width", Prefs.PILL_MIN_WIDTH, 0f,
-            Prefs.PILL_MIN_WIDTH_MAX_DP.toFloat(), 0f, step = 10f,
-            format = { if (it.toInt() == 0) "Auto" else "${it.toInt()} dp" })
-        slider(size, "Maximum width", Prefs.PILL_MAX_WIDTH,
+        // Pill min/max width (1.4.6 ranges: minimum 100-160dp,
+        // maximum 130-200dp; defaults 120/180). No Width % slider —
+        // it was redundant with min/max (Wafy). The two sliders are
+        // coupled so minimum never exceeds maximum: dragging one
+        // past the other carries the other with it. The overlay
+        // preview shows the exact minimum/maximum while dragging.
+        // Queue circles follow the pill size; no circle-size slider.
+        size.add(hig.slider("Minimum width",
+            Prefs.PILL_MIN_WIDTH_MIN_DP.toFloat(), Prefs.PILL_MIN_WIDTH_MAX_DP.toFloat(),
+            prefs.pillMinWidthDp.toFloat(), step = 5f,
+            format = { "${it.toInt()} dp" }) { v ->
+            val min = v.toInt()
+            prefs.sp.edit().putInt(Prefs.PILL_MIN_WIDTH, min)
+                .putInt(Prefs.PILL_MAX_WIDTH, maxOf(prefs.pillMaxWidthDp, min)).apply()
+            onPreviewChange(Prefs.PILL_MIN_WIDTH)
+        })
+        size.add(hig.slider("Maximum width",
             Prefs.PILL_MAX_WIDTH_MIN_DP.toFloat(), Prefs.PILL_MAX_WIDTH_MAX_DP.toFloat(),
-            Prefs.PILL_MAX_WIDTH_DEFAULT_DP.toFloat(), " dp", step = 10f)
+            prefs.pillMaxWidthDp.toFloat(), step = 5f,
+            format = { "${it.toInt()} dp" }) { v ->
+            val max = v.toInt()
+            prefs.sp.edit().putInt(Prefs.PILL_MAX_WIDTH, max)
+                .putInt(Prefs.PILL_MIN_WIDTH, minOf(prefs.pillMinWidthDp, max)).apply()
+            onPreviewChange(Prefs.PILL_MAX_WIDTH)
+        })
         slider(size, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
         slider(size, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
-        val c = hig.section(column, "Circles")
-        slider(c, "Circle size", Prefs.CIRCLE_SIZE_SCALE, 60f, 140f, 100f, "%")
         val m = hig.section(column, "Motion")
         slider(m, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")
     }
 
     private fun lookLandscape() {
-        val s = hig.section(column, "Poni")
-        slider(s, "Width", Prefs.PONI_WIDTH_SCALE, 60f, 160f, 100f, "%")
-        slider(s, "Length", Prefs.PONI_LENGTH_SCALE, 60f, 160f, 100f, "%")
-        val c = hig.section(column, "Circles & Side Pill")
-        slider(c, "Circle size", Prefs.CIRCLE_SIZE_SCALE, 60f, 140f, 100f, "%")
+        // 1.4.6: it is called the notch, not poni. Notch = app
+        // notifications only; ongoing rests on the side island and
+        // expands into the notch on tap. Circles follow the notch /
+        // side-pill size automatically — no circle-size slider.
+        val s = hig.section(column, "Notch")
+        slider(s, "Notch width", Prefs.PONI_WIDTH_SCALE, 60f, 160f, 100f, "%")
+        slider(s, "Notch length", Prefs.PONI_LENGTH_SCALE, 60f, 160f, 100f, "%")
+        val c = hig.section(column, "Side Pill")
         slider(c, "Side pill", Prefs.SIDE_PILL_SCALE, 70f, 140f, 100f, "%")
     }
 

@@ -37,12 +37,16 @@ object CallPeekLogic {
 
     /**
      * 1.3.7: while a notification is displayed (compact or expanded,
-     * portrait island or landscape poni) an ACTIVE call never takes the
+     * portrait island or landscape notch) an ACTIVE call never takes the
      * main spot and never queues on the right — it is the far-left
      * circle over the system green chip. Ringing is unaffected.
      */
-    fun callSlidesLeft(displayedKind: Kind?, activeCall: Boolean): Boolean =
-        activeCall && displayedKind != null && isNotification(displayedKind)
+    fun callSlidesLeft(displayedKind: Kind?, activeCall: Boolean,
+                       landscape: Boolean = false): Boolean =
+        // 1.4.6 landscape: the active call stays on the side island
+        // while a notification shows in the notch — the two surfaces
+        // coexist, so no call circle beside the notch there.
+        !landscape && activeCall && displayedKind != null && isNotification(displayedKind)
 
     fun canPeek(kind: Kind, ringingCall: Boolean, activeCall: Boolean): Boolean = when {
         kind == Kind.CALL -> true
@@ -55,11 +59,11 @@ object CallPeekLogic {
         kind == Kind.MESSAGE || kind == Kind.GENERIC || kind == Kind.SYSTEM
 
     /**
-     * Whether an activity belongs in the main island (portrait) / poni
+     * Whether an activity belongs in the main island (portrait) / notch
      * (landscape). This is the filter that made notifications vanish
      * during calls before 1.3.4: any call excluded every notification.
      * Ringing still excludes them; an active call keeps every
-     * notification (poni in landscape, peek in portrait, call circle at
+     * notification (notch in landscape, peek in portrait, call circle at
      * the far left); no call is unchanged.
      */
     fun showsInMain(kind: Kind, landscape: Boolean,
@@ -70,4 +74,35 @@ object CallPeekLogic {
         landscape -> isNotification(kind)
         else -> true
     }
+
+    /** Which landscape surface an activity belongs on (1.4.6, Wafy's
+     *  final classification): the NOTCH (top-centre, flush with the
+     *  top edge) shows ONLY app notifications compact, plus anything
+     *  the user expands for interaction and a ringing call (expanded
+     *  first, Answer reachable). Everything else — now playing,
+     *  timer, active call, flashlight, live/progress, navigation,
+     *  persistent status — rests on the ISLAND (side pill at the
+     *  camera); tapping it opens its expanded form in the notch,
+     *  and collapsing returns it to the island. The volume slider
+     *  is the exception: it stays in the island (handled by the
+     *  overlay, never routed here). */
+    enum class LandscapeSurface { NOTCH, ISLAND }
+
+    fun landscapeSurface(kind: Kind, incoming: Boolean, expanded: Boolean): LandscapeSurface = when {
+        expanded -> LandscapeSurface.NOTCH
+        kind == Kind.CALL && incoming -> LandscapeSurface.NOTCH
+        isNotification(kind) -> LandscapeSurface.NOTCH
+        else -> LandscapeSurface.ISLAND
+    }
+
+    /** Compact form rests in the notch: app notifications only
+     *  (ringing call compact is the one exception, after its
+     *  expanded peek shrinks). */
+    fun showsInNotchCompact(kind: Kind, incoming: Boolean): Boolean =
+        isNotification(kind) || (kind == Kind.CALL && incoming)
+
+    /** Compact form rests on the side island: every ongoing kind,
+     *  never a notification, never a ringing call. */
+    fun showsInIslandCompact(kind: Kind, incoming: Boolean): Boolean =
+        !isNotification(kind) && !(kind == Kind.CALL && incoming)
 }

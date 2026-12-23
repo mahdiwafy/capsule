@@ -73,29 +73,14 @@ object CustomizePreviewLogic {
 
     /**
      * Exact preview width while a width dimension is being dragged
-     * (decoy semantics): Minimum width -> exactly that minimum (Auto ->
-     * the automatic floor), Maximum width -> exactly that maximum,
-     * Width % -> the base pill width it scales. Null = content-sized.
-     * A tiny minimum still shows a visible sliver (28dp floor, as the
-     * 1.4.4 decoy did) instead of vanishing into the camera hole.
+     * (decoy semantics): Minimum width -> exactly that minimum,
+     * Maximum width -> exactly that maximum. Null = content-sized.
+     * (1.4.6: no Width % slider anymore; minimum is at least 100dp,
+     * so no tiny-sliver floor is needed either.)
      */
-    fun exactWidthPx(
-        focusKey: String?, userMinPx: Int, autoMinPx: Int, userMaxPx: Int,
-        baseWidthPx: Int, minVisiblePx: Int,
-    ): Int? = when (focusKey) {
-        Prefs.PILL_MIN_WIDTH -> max(if (userMinPx > 0) userMinPx else autoMinPx, minVisiblePx)
+    fun exactWidthPx(focusKey: String?, userMinPx: Int, userMaxPx: Int): Int? = when (focusKey) {
+        Prefs.PILL_MIN_WIDTH -> userMinPx
         Prefs.PILL_MAX_WIDTH -> userMaxPx
-        Prefs.WIDTH_SCALE -> baseWidthPx
-        else -> null
-    }
-
-    /** Landscape poni exact width: same focus rules, inside the poni
-     *  design floor/cap (the bounds the real poni obeys). */
-    fun exactPoniWidthPx(
-        focusKey: String?, poniFloorPx: Int, poniCapPx: Int,
-    ): Int? = when (focusKey) {
-        Prefs.PILL_MIN_WIDTH -> poniFloorPx
-        Prefs.PILL_MAX_WIDTH -> poniCapPx
         else -> null
     }
 

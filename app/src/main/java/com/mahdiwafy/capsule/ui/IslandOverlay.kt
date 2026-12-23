@@ -136,11 +136,21 @@ internal class PillBackground : Drawable() {
     override fun draw(canvas: Canvas) {
         if (rect.width() <= 0f || rect.height() <= 0f) return
         if (topSquare) {
-            radii[0] = 0f; radii[1] = 0f; radii[2] = 0f; radii[3] = 0f
-            radii[4] = radius; radii[5] = radius; radii[6] = radius; radii[7] = radius
+            // Notch (1.4.6): square top corners merging into the
+            // screen edge, rounded bottom corners only.
+            MorphLogic.notchRadiiPx(radius).copyInto(radii)
             path.reset(); path.addRoundRect(rect, radii, Path.Direction.CW)
             canvas.drawPath(path, fill)
-            if (stroke.strokeWidth > 0f) canvas.drawPath(path, stroke)
+            if (stroke.strokeWidth > 0f) {
+                // Stroke the sides/bottom only: extend the rect above
+                // the top edge so no hairline separates the notch
+                // from the screen edge it hangs from.
+                val i = stroke.strokeWidth / 2f
+                insetRect.set(rect.left + i, rect.top - stroke.strokeWidth,
+                    rect.right - i, rect.bottom - i)
+                path.reset(); path.addRoundRect(insetRect, radii, Path.Direction.CW)
+                canvas.drawPath(path, stroke)
+            }
         } else {
             canvas.drawRoundRect(rect, radius, radius, fill)
             if (stroke.strokeWidth > 0f) {
@@ -151,8 +161,17 @@ internal class PillBackground : Drawable() {
         }
     }
     override fun getOutline(outline: Outline) {
-        outline.setRoundRect(rect.left.toInt(), rect.top.toInt(),
-            rect.right.toInt(), rect.bottom.toInt(), radius)
+        if (topSquare) {
+            // The clip outline must match the notch shape: a plain
+            // round-rect outline rounded the top corners and clipped
+            // the notch back into a floating pill (1.4.6 regression).
+            MorphLogic.notchRadiiPx(radius).copyInto(radii)
+            path.reset(); path.addRoundRect(rect, radii, Path.Direction.CW)
+            outline.setPath(path)
+        } else {
+            outline.setRoundRect(rect.left.toInt(), rect.top.toInt(),
+                rect.right.toInt(), rect.bottom.toInt(), radius)
+        }
     }
     override fun setAlpha(alpha: Int) { fill.alpha = alpha; invalidateSelf() }
     override fun setColorFilter(cf: android.graphics.ColorFilter?) { fill.colorFilter = cf; invalidateSelf() }
@@ -200,6 +219,7 @@ class IslandOverlay(
         const val PREVIEW_ID = "__preview"
         const val PREVIEW_QUEUE_ID = "__preview_queue"
         const val PREVIEW_SIDE_QUEUE_ID = "__preview_side_queue"
+        const val PREVIEW_NOTCH_QUEUE_ID = "__preview_notch_queue"
         /** Flick-opened panel shrinks back after this long untouched. */
         const val PANEL_SHAKE_MS = 6_000L
         /** Long-press panel shrink timer after touching the volume pill. */
@@ -689,7 +709,18 @@ class IslandOverlay(
             contentHash = 147,
         )
     }
-    private fun isPreviewId(id: String?) = id == PREVIEW_ID || id == PREVIEW_QUEUE_ID || id == PREVIEW_SIDE_QUEUE_ID
+    /** Second notification sample: the queue circle beside the
+     *  landscape notch (ongoing samples queue beside the island). */
+    private val previewNotchQueue: IslandActivity by lazy {
+        IslandActivity(
+            id = PREVIEW_NOTCH_QUEUE_ID, kind = Kind.MESSAGE, packageName = ctx.packageName,
+            title = "Discord", text = "Wafy: notch",
+            accent = Colors.BLUE, compactText = "Discord", appLabel = "Discord",
+            contentHash = 148,
+        )
+    }
+    private fun isPreviewId(id: String?) = id == PREVIEW_ID || id == PREVIEW_QUEUE_ID ||
+        id == PREVIEW_SIDE_QUEUE_ID || id == PREVIEW_NOTCH_QUEUE_ID
     private val previewActive get() = previewMode != null
 
     private fun onCustomizePreviewChanged() {
@@ -1040,7 +1071,7 @@ class IslandOverlay(
         val baseH = (camD + dp(10)).coerceIn(dp(20), (sbH * 0.95f).roundToInt().coerceAtLeast(dp(20)))
         // The compact pill always goes around the camera hole: at least 1 dp of black on each side (issue #3).
         val compactH = (baseH * prefs.heightScale).roundToInt().coerceAtLeast(idle + dp(2))
-        val compactW = ((compactH * 2.6f) * prefs.widthScale).roundToInt().coerceAtLeast(camD + dp(14))
+        val compactW = (compactH * 2.6f).roundToInt().coerceAtLeast(camD + dp(14)) // 1.4.6: no Width % setting
         // The window's top is the compact pill's top; smaller shapes are centred on the camera inside it.
         val top = if (landscape) 0 else max(0, camCy - compactH / 2)
         IslandDebug.geometry = "statusBar=${sbH}px cutout=${cut?.toShortString() ?: "none"} cam=${camD}px idle=${idle}px compact=${compactW}x${compactH}px landscape=$landscape"
@@ -1167,7 +1198,8 @@ class IslandOverlay(
         // The user's ongoing choice survives periodic updates from the others (a recorder
         // re-posting every second must not steal the camera pill back); only a brand-new
         // call takes it over, same rule as the main island.
-        val ongoingVisible = visible.filter { !isNotification(it) }
+        val ongoingVisible = visible.filter {
+            com.mahdiwafy.capsule.core.CallPeekLogic.showsInIslandCompact(it.kind, it.incoming) }
         sidePreferredId = com.mahdiwafy.capsule.core.IslandStack.keepPreferred(sidePreferredId, ongoingVisible, previousIds, { it.id }, { (it.kind == Kind.CALL && it.incoming) || (it.peek && it.kind == Kind.MESSAGE) })
         if (sidePreferredId == null) {
             val shownSide = ongoingVisible.firstOrNull { it.id == shownSideId }
@@ -1301,8 +1333,18 @@ class IslandOverlay(
             pm, previewFocus, prefs.volumeSliderStyle.ordinal)
         previewPlainIdle = form == CustomizePreviewLogic.Form.PLAIN_IDLE
         activeCall = null
-        val main = if (previewSwapped) previewQueue else previewMain
-        val queue = if (previewSwapped) previewMain else previewQueue
+        // Landscape queue beside the notch is a second notification;
+        // portrait queue beside the pill is the ongoing sample.
+        val main = when {
+            previewSwapped && geo.landscape -> previewNotchQueue
+            previewSwapped -> previewQueue
+            else -> previewMain
+        }
+        val queue = when {
+            geo.landscape -> if (previewSwapped) previewMain else previewNotchQueue
+            previewSwapped -> previewMain
+            else -> previewQueue
+        }
         // Landscape (real or forced): ongoing sample at the side
         // camera with its own queue circle, poni sample on top.
         if (geo.landscape) {
@@ -1446,10 +1488,11 @@ class IslandOverlay(
         sideVolumeBox?.isVisible = false
         sideCol.isVisible = true
         val a = sidePrimary
-        // 1.3.7: while a notification is in the poni the active call is
-        // the far-left circle, not duplicated on the side pill.
+        // 1.4.6: an active call stays on this island even while a
+        // notification shows in the notch (the surfaces coexist);
+        // it only leaves while its own expanded form is open in the
+        // notch, and returns on collapse.
         val show = geo.landscape && a != null && expandedId != a.id && !(a.kind == Kind.CALL && a.incoming) &&
-            !(callLeftActive && a.kind == Kind.CALL && !a.incoming) &&
             !(hiddenByEnvironment() && a.kind != Kind.CALL)
         val privacySide = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
             prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
@@ -1515,7 +1558,7 @@ class IslandOverlay(
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
             if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
-        val w = (((geo.compactH * 0.82f).roundToInt() + dp(4)) * prefs.sidePillScale).roundToInt() // 1.4.4
+        val w = MorphLogic.sidePillWidthPx(geo.compactH, dp(4), prefs.sidePillScale)
         // A real Capsule pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
@@ -1670,7 +1713,7 @@ class IslandOverlay(
             } else hideNow()
             return
         }
-        val size = MorphLogic.circleSizePx(minOf(geo.compactH, dp(38)), prefs.circleSizeScale)
+        val size = MorphLogic.sidePillWidthPx(geo.compactH, dp(4), prefs.sidePillScale) // circle follows side pill (1.4.6)
         val sideChanged = sideBubble.tag != a.id
         if (sideChanged) {
             sideBubbleCircle.removeAllViews()
@@ -1695,7 +1738,7 @@ class IslandOverlay(
 
     private fun positionSideBubble() {
         if (!sideBubbleAttached || sideQueueNext == null) return
-        val size = MorphLogic.circleSizePx(minOf(geo.compactH, dp(38)), prefs.circleSizeScale)
+        val size = MorphLogic.sidePillWidthPx(geo.compactH, dp(4), prefs.sidePillScale) // circle follows side pill (1.4.6)
         sideBubbleBelow = geo.camCenterY < geo.screenH / 2
         val bx = (geo.camCenterX - size / 2).coerceIn(0, max(0, geo.screenW - size))
         val morphBottom = geo.camCenterY + sideCurH / 2
@@ -1719,7 +1762,7 @@ class IslandOverlay(
     /** Swap the side pill with its queue circle (tap circle / swipe toward it). */
     private fun swapSideTo(a: IslandActivity) {
         if (isPreviewId(a.id)) { haptic(Haptics.Moment.SWAP); return }
-        sidePreferredId = a.id; preferredId = a.id; haptic(Haptics.Moment.SWAP); refresh()
+        sidePreferredId = a.id; haptic(Haptics.Moment.SWAP); refresh() // island queue only; notch choice untouched
     }
 
     private val sideGestures = object : GestureDetector.SimpleOnGestureListener() {
@@ -1805,7 +1848,8 @@ class IslandOverlay(
         // Landscape: the call is not in the poni stack at all, so take
         // it from the tracked active call.
         val callLeft = a != null && !isPanel(expandedId) &&
-            com.mahdiwafy.capsule.core.CallPeekLogic.callSlidesLeft(a.kind, activeCall != null) &&
+            com.mahdiwafy.capsule.core.CallPeekLogic.callSlidesLeft(
+                a.kind, activeCall != null, geo.landscape) &&
             a.id != activeCall?.id
         if (callLeft) {
             queuePrev = activeCall
@@ -1953,11 +1997,10 @@ class IslandOverlay(
                 bindInfoPill()
                 tickers += { bindInfoPill() }
                 applyLook(null)
-                val extra = (g.compactH * 3.4f * prefs.widthScale).roundToInt()
-                // 1.4.3: same user min/max bounds as the compact pill.
+                val extra = (g.compactH * 3.4f).roundToInt()
+                // Same user min/max bounds as the compact pill.
                 val (infoMinW, infoMaxW) = MorphLogic.pillBoundsPx(
-                    if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0,
-                    g.compactW, dp(prefs.pillMaxWidthDp), g.screenW - dp(24))
+                    dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp), g.screenW - dp(24))
                 val tw = MorphLogic.clampPillWidthPx(g.compactW + extra, infoMinW, infoMaxW)
                 lockHost(compactRow, tw, g.compactH)
                 animateTo(tw, g.compactH, pillRadius(g.compactH))
@@ -1990,19 +2033,6 @@ class IslandOverlay(
                 compactLeft.setPadding(sidePad, 0, 0, 0)
                 compactRight.setPadding(0, 0, sidePad, 0)
                 binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
-                val wide = act.kind in setOf(Kind.MESSAGE, Kind.NOTE, Kind.NAVIGATION, Kind.GENERIC) || (act.kind == Kind.CALL && act.incoming)
-                // Incoming call gets a little more room so the Answer pill
-                // label always fits whole; the caller name ellipsizes instead.
-                // Width follows the trailing text so short labels ("WhatsApp")
-                // do not leave a big empty gap either side of the camera;
-                // long names still get the full wide pill and ellipsize.
-                val textLen = (act.compactText ?: act.title).length
-                val factor = when {
-                    act.kind == Kind.CALL && act.incoming -> 5.4f
-                    wide -> (2.6f + textLen * 0.16f).coerceIn(3.4f, 5.2f)
-                    else -> 3.2f
-                }
-                val extra = (g.compactH * factor * prefs.widthScale).roundToInt()
                 applyLook(act)
                 // Queue circles beside the poni/pill: swipe or tap one to swap.
                 setBubbles(queueNext, queuePrev)
@@ -2046,25 +2076,28 @@ class IslandOverlay(
                     // below poni18 0.92x/~42dp that felt too tall). Avatar
                     // 0.52x -> 0.62x compactH keeps it proportional inside.
                     // Invisible 96dp grab zone kept.
-                    val h = MorphLogic.poniHeightPx(g.compactH, prefs.poniLengthScale) // 1.4.4 user length
+                    val h = MorphLogic.notchHeightPx(g.compactH, prefs.notchLengthScale) // user notch length
                     // 1.3.6: content-sized poni — no camera gap to span
                     // in landscape, so the old 280-420dp width was mostly
                     // empty black between icon and text.
                     val cap = if (act.kind == Kind.CALL && act.incoming) dp(340) else dp(300)
-                    // Poni stays centred; circles clamp beside it, and
+                    // Notch stays centred; circles clamp beside it, and
                     // the width cap leaves room for them when present.
-                    // 1.4.3: user min/max are hard bounds here too (the
-                    // poni design floor/cap still apply inside them, so
-                    // defaults keep the 1.4.2 poni width exactly).
-                    val poniCap = minOf(cap, dp(prefs.pillMaxWidthDp),
+                    // 1.4.6: the notch has its own width/length settings
+                    // and design floor/cap — pill min/max (now at most
+                    // 200dp) no longer squeeze it, so a ringing call's
+                    // Answer pill and notification text keep their room.
+                    // Only the Size-page preview in landscape shows the
+                    // exact pill minimum/maximum on the notch sample.
+                    val notchCap = minOf(cap,
                         g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
-                    val poniFloor = max(dp(150),
-                        if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0)
-                    val exactPoniW = if (isPreviewId(act.id))
-                        CustomizePreviewLogic.exactPoniWidthPx(previewFocus, poniFloor, poniCap)
+                    val notchFloor = dp(150)
+                    val exactNotchW = if (isPreviewId(act.id))
+                        CustomizePreviewLogic.exactWidthPx(previewFocus,
+                            dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp))
                     else null
-                    val w = exactPoniW ?: MorphLogic.poniWidthPx(
-                        leftNeed + rightNeed + dp(16), prefs.poniWidthScale, poniFloor, poniCap)
+                    val w = exactNotchW ?: MorphLogic.notchWidthPx(
+                        leftNeed + rightNeed + dp(16), prefs.notchWidthScale, notchFloor, notchCap)
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
                 } else {
@@ -2076,16 +2109,13 @@ class IslandOverlay(
                     // Past the cap the content ellipsizes inside its
                     // slot instead of widening the pill.
                     val (minW, cappedW) = MorphLogic.pillBoundsPx(
-                        if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0,
-                        g.compactW, dp(prefs.pillMaxWidthDp),
+                        dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp),
                         g.screenW - dp(24) - bubbleW * 2)
                     val maxW = cappedW.coerceAtLeast(g.camGap + dp(40))
-                    // 1.4.5 preview: width sliders show their exact
-                    // dimension on the real pill (decoy semantics).
+                    // Preview: width sliders show their exact dimension
+                    // on the real pill at the punch hole (1.4.5).
                     val exactW = if (isPreviewId(act.id)) CustomizePreviewLogic.exactWidthPx(
-                        previewFocus,
-                        if (prefs.pillMinWidthDp > 0) dp(prefs.pillMinWidthDp) else 0,
-                        g.compactW, dp(prefs.pillMaxWidthDp), g.compactW, dp(28)) else null
+                        previewFocus, dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp)) else null
                     val w = exactW ?: MorphLogic.compactWidthPx(
                         leftNeed, rightNeed, g.camGap, minOf(minW, maxW), maxW)
                     lockHost(compactRow, w, g.compactH)
@@ -2096,7 +2126,7 @@ class IslandOverlay(
             Mode.EXPANDED -> {
                 compactRow.isVisible = morphOutHost === compactRow || (!swap && morphOut === compactRow)
                 privacyDot.isVisible = false // 1.3.8 anchored dot window
-                setBubbles(if (g.landscape) queueNext else null, queuePrev)
+                setBubbles(null, if (callLeft) queuePrev else null)
                 expandedHost.isVisible = true
                 val topPad = if (g.landscape) dp(12) else g.compactH - dp(4)
                 if (expandedId == VOLUME_ID) {
@@ -2235,11 +2265,14 @@ class IslandOverlay(
                     response = 0.34f, dampingRatio = 0.86f, speed = prefs.animSpeed)
             }
         }
-        val size = MorphLogic.circleSizePx(when {
-            geo.landscape -> MorphLogic.poniHeightPx(geo.compactH, prefs.poniLengthScale) // poni height, aligned
+        // 1.4.6: circles follow the surface they sit beside — notch
+        // length in landscape, pill height in portrait (call-left
+        // keeps its 34dp cap over the green chip). No size setting.
+        val size = when {
+            geo.landscape -> MorphLogic.notchHeightPx(geo.compactH, prefs.notchLengthScale)
             callLeft -> minOf(geo.compactH, dp(34))
             else -> geo.compactH
-        }, prefs.circleSizeScale) // 1.4.4 user circle size
+        }
         callLeftSize = size
         // Keep the reserved width while a circle is shrinking out, so the pill
         // recentres on the spring instead of jumping when the queue empties.
@@ -2316,7 +2349,7 @@ class IslandOverlay(
             // Circle centre on the camera row (portrait) / poni row
             // (landscape), independent of expanded card height.
             topMargin = if (geo.landscape) max(0,
-                (MorphLogic.poniHeightPx(geo.compactH, prefs.poniLengthScale) - size) / 2)
+                (MorphLogic.notchHeightPx(geo.compactH, prefs.notchLengthScale) - size) / 2)
                         else max(0, (geo.compactH - size) / 2)
             this.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
@@ -2393,7 +2426,7 @@ class IslandOverlay(
             haptic(Haptics.Moment.SWAP); lastSig = ""; refresh(force = true); return
         }
         if (stickyPeekId != null) return // ringing call owns the island
-        if (geo.landscape && a.kind == Kind.CALL && !a.incoming) { expand(a.id); return }
+        if (geo.landscape && !isNotification(a)) { expand(a.id); return }
         preferredId = a.id
         if (!isNotification(a)) sidePreferredId = a.id
         haptic(Haptics.Moment.SWAP)
@@ -2865,7 +2898,11 @@ class IslandOverlay(
         // mid-morph. Side margins still come from the poni28 formula.
         // Landscape poni keeps its float: notch at the edge, card 16dp
         // below it.
-        if (geo.landscape) return if (expandedId == VOLUME_ID) 0 else geo.expandedMargin
+        // 1.4.6: expanded landscape opens IN the notch, flush with
+        // the top edge (square top corners), not as a floating card
+        // below it. Volume never reaches here in landscape (it stays
+        // in the side island).
+        if (geo.landscape) return 0
         // Horizontal volume pill (1.3.4): drop below the punch-hole so
         // the camera never cuts through the pill; the drop eases in with
         // The tools panel
@@ -2919,8 +2956,11 @@ class IslandOverlay(
         val left = (pillBoxW - w) / 2
         morphRect.set(left, 0, left + w, h)
         pill.clipBounds = morphRect
+        // Landscape main surface is always the notch: flush top,
+        // square top corners, rounded bottom — compact, expanded
+        // and preview alike (1.4.6).
         pillBg.setMorph(morphRect, MorphLogic.clampRadius(r, w, h),
-            squareTop = geo.landscape && topOffset <= dp(2))
+            squareTop = geo.landscape)
         // clipToOutline caches the background outline; without this the clip
         // shape lags the spring radius and can slice the card's corners.
         pill.invalidateOutline()

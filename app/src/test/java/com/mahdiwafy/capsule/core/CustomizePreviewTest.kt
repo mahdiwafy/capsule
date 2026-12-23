@@ -34,41 +34,19 @@ class CustomizePreviewTest {
     }
 
     @Test fun exactWidthFollowsDraggedSlider() {
-        // Minimum slider: exactly the minimum; Auto (0): automatic floor.
-        assertEquals(600, CustomizePreviewLogic.exactWidthPx(
-            Prefs.PILL_MIN_WIDTH, userMinPx = 600, autoMinPx = 240,
-            userMaxPx = 1020, baseWidthPx = 240, minVisiblePx = 84))
-        assertEquals(240, CustomizePreviewLogic.exactWidthPx(
-            Prefs.PILL_MIN_WIDTH, userMinPx = 0, autoMinPx = 240,
-            userMaxPx = 1020, baseWidthPx = 240, minVisiblePx = 84))
-        // Tiny minimum stays visible instead of vanishing into the hole.
-        assertEquals(84, CustomizePreviewLogic.exactWidthPx(
-            Prefs.PILL_MIN_WIDTH, userMinPx = 30, autoMinPx = 240,
-            userMaxPx = 1020, baseWidthPx = 240, minVisiblePx = 84))
-        // Maximum slider: exactly the maximum, even past the screen.
-        assertEquals(1260, CustomizePreviewLogic.exactWidthPx(
-            Prefs.PILL_MAX_WIDTH, userMinPx = 0, autoMinPx = 240,
-            userMaxPx = 1260, baseWidthPx = 240, minVisiblePx = 84))
-        // Width %: the base width it scales.
+        // Minimum slider: exactly the minimum (100-160dp range).
         assertEquals(360, CustomizePreviewLogic.exactWidthPx(
-            Prefs.WIDTH_SCALE, userMinPx = 0, autoMinPx = 240,
-            userMaxPx = 1020, baseWidthPx = 360, minVisiblePx = 84))
-        // Anything else: content-sized.
+            Prefs.PILL_MIN_WIDTH, userMinPx = 360, userMaxPx = 540))
+        // Maximum slider: exactly the maximum (130-200dp range).
+        assertEquals(600, CustomizePreviewLogic.exactWidthPx(
+            Prefs.PILL_MAX_WIDTH, userMinPx = 360, userMaxPx = 600))
+        // Anything else (incl. the removed Width % key): content-sized.
         assertNull(CustomizePreviewLogic.exactWidthPx(
-            Prefs.HEIGHT_SCALE, userMinPx = 0, autoMinPx = 240,
-            userMaxPx = 1020, baseWidthPx = 240, minVisiblePx = 84))
+            "width_scale", userMinPx = 360, userMaxPx = 540))
         assertNull(CustomizePreviewLogic.exactWidthPx(
-            null, userMinPx = 0, autoMinPx = 240,
-            userMaxPx = 1020, baseWidthPx = 240, minVisiblePx = 84))
-    }
-
-    @Test fun exactPoniWidthInsideDesignBounds() {
-        assertEquals(450, CustomizePreviewLogic.exactPoniWidthPx(
-            Prefs.PILL_MIN_WIDTH, poniFloorPx = 450, poniCapPx = 900))
-        assertEquals(900, CustomizePreviewLogic.exactPoniWidthPx(
-            Prefs.PILL_MAX_WIDTH, poniFloorPx = 450, poniCapPx = 900))
-        assertNull(CustomizePreviewLogic.exactPoniWidthPx(
-            Prefs.PONI_WIDTH_SCALE, poniFloorPx = 450, poniCapPx = 900))
+            Prefs.HEIGHT_SCALE, userMinPx = 360, userMaxPx = 540))
+        assertNull(CustomizePreviewLogic.exactWidthPx(
+            null, userMinPx = 360, userMaxPx = 540))
     }
 
     @Test fun ringingAndRealPeekWinOverPreview() {

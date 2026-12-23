@@ -82,33 +82,39 @@ class Prefs(context: Context) {
     // Geometry (dp offsets / percent scale) and timing
     val offsetX get() = sp.getInt(OFFSET_X, 0)
     val offsetY get() = sp.getInt(OFFSET_Y, 0)
-    /** Compact pill minimum width in dp (1.4.3); 0 = Auto, the 1.4.2
-     *  floor (geo.compactW), so the default behaviour is unchanged. */
-    val pillMinWidthDp get() = sp.getInt(PILL_MIN_WIDTH, 0).coerceIn(0, PILL_MIN_WIDTH_MAX_DP)
-    /** Compact pill maximum width in dp (1.4.3); default 340 = 1.4.2 cap.
-     *  Content ellipsizes inside this bound instead of widening past it. */
-    val pillMaxWidthDp get() = sp.getInt(PILL_MAX_WIDTH, PILL_MAX_WIDTH_DEFAULT_DP)
-        .coerceIn(PILL_MAX_WIDTH_MIN_DP, PILL_MAX_WIDTH_MAX_DP)
+    /** Compact pill width bounds in dp (1.4.6 ranges, Wafy: the old
+     *  0-260 / 180-420 ranges started and ended far too large):
+     *  minimum 100-160 (default 120), maximum 130-200 (default 180).
+     *  Stored values from older versions clamp into the new ranges on
+     *  read (Auto 0 -> 100, old default maximum 340 -> 200), and the
+     *  pair always resolves with minimum <= maximum. */
+    val pillMinWidthDp get() = PillWidthLogic.resolve(
+        sp.getInt(PILL_MIN_WIDTH, PILL_MIN_WIDTH_DEFAULT_DP),
+        sp.getInt(PILL_MAX_WIDTH, PILL_MAX_WIDTH_DEFAULT_DP)).first
+    val pillMaxWidthDp get() = PillWidthLogic.resolve(
+        sp.getInt(PILL_MIN_WIDTH, PILL_MIN_WIDTH_DEFAULT_DP),
+        sp.getInt(PILL_MAX_WIDTH, PILL_MAX_WIDTH_DEFAULT_DP)).second
     /** User offset for the one privacy dot, dp (1.4.3); 0,0 = the 1.4.2
      *  position (camera axis, snug left of the hole). */
     val privacyDotOffsetXDp get() = sp.getInt(PRIVACY_DOT_OFFSET_X, 0)
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
     val privacyDotOffsetYDp get() = sp.getInt(PRIVACY_DOT_OFFSET_Y, 0)
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
-    /** Landscape poni width scale % (1.4.4); 100 = 1.4.3 content width.
-     *  Pill min/max remain hard bounds around the scaled width. */
-    val poniWidthScale get() = sp.getInt(PONI_WIDTH_SCALE, 100).coerceIn(60, 160) / 100f
-    /** Landscape poni length (hanging height) scale % (1.4.4);
-     *  100 = 1.4.3 height (0.82 x compactH). Queue circles follow it. */
-    val poniLengthScale get() = sp.getInt(PONI_LENGTH_SCALE, 100).coerceIn(60, 160) / 100f
-    /** Queue-circle size scale % (1.4.4); 100 = 1.4.3 (compactH in
-     *  portrait, poni height in landscape, 34dp cap for call-left). */
-    val circleSizeScale get() = sp.getInt(CIRCLE_SIZE_SCALE, 100).coerceIn(60, 140) / 100f
+    /** Landscape notch width scale % (1.4.4, renamed from poni 1.4.6;
+     *  the stored key keeps its old name so settings carry over).
+     *  100 = content width inside the notch design floor/cap. */
+    val notchWidthScale get() = sp.getInt(PONI_WIDTH_SCALE, 100).coerceIn(60, 160) / 100f
+    /** Landscape notch length (hanging height) scale % (1.4.4);
+     *  100 = 0.82 x compactH. Queue circles follow it automatically. */
+    val notchLengthScale get() = sp.getInt(PONI_LENGTH_SCALE, 100).coerceIn(60, 160) / 100f
+    // 1.4.6: no Width % and no Circle size setting. Width was redundant
+    // with pill min/max; circles follow the pill/notch size. Old
+    // width_scale / circle_size_scale keys in a restored backup are
+    // simply never read again.
     /** Landscape side-pill size scale % (1.4.4); 100 = 1.4.3. */
     val sidePillScale get() = sp.getInt(SIDE_PILL_SCALE, 100).coerceIn(70, 140) / 100f
     /** Privacy dot diameter dp (1.4.4); default 7 = PrivacyDotLogic.SIZE_DP. */
     val privacyDotSizeDp get() = sp.getInt(PRIVACY_DOT_SIZE, PrivacyDotLogic.SIZE_DP).coerceIn(4, 14)
-    val widthScale get() = sp.getInt(WIDTH_SCALE, 100) / 100f
     val heightScale get() = sp.getInt(HEIGHT_SCALE, 100) / 100f
     /** 0 = square corners, 100 = full pill. */
     val roundness get() = sp.getInt(ROUNDNESS, 100) / 100f
@@ -132,10 +138,10 @@ class Prefs(context: Context) {
     fun markSeen(pkg: String) { val s = seenApps(); if (pkg !in s) sp.edit().putStringSet(SEEN_APPS, s + pkg).apply() }
     fun setBlocked(pkgs: Set<String>) = sp.edit().putStringSet(BLOCKED_APPS, pkgs).apply()
 
-    fun resetLook() = sp.edit().remove(WIDTH_SCALE).remove(HEIGHT_SCALE).remove(ROUNDNESS)
+    fun resetLook() = sp.edit().remove("width_scale").remove(HEIGHT_SCALE).remove(ROUNDNESS)
         .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y)
         .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y)
-        .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove(CIRCLE_SIZE_SCALE).remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE).apply()
+        .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove("circle_size_scale").remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -222,14 +228,14 @@ class Prefs(context: Context) {
         const val PRIVACY_DOT_OFFSET_Y = "privacy_dot_offset_y"
         const val PONI_WIDTH_SCALE = "poni_width_scale"
         const val PONI_LENGTH_SCALE = "poni_length_scale"
-        const val CIRCLE_SIZE_SCALE = "circle_size_scale"
         const val SIDE_PILL_SCALE = "side_pill_scale"
         const val PRIVACY_DOT_SIZE = "privacy_dot_size"
-        const val PILL_MIN_WIDTH_MAX_DP = 260
-        const val PILL_MAX_WIDTH_DEFAULT_DP = 340
-        const val PILL_MAX_WIDTH_MIN_DP = 180
-        const val PILL_MAX_WIDTH_MAX_DP = 420
-        const val WIDTH_SCALE = "width_scale"
+        const val PILL_MIN_WIDTH_MIN_DP = 100
+        const val PILL_MIN_WIDTH_MAX_DP = 160
+        const val PILL_MIN_WIDTH_DEFAULT_DP = 120
+        const val PILL_MAX_WIDTH_MIN_DP = 130
+        const val PILL_MAX_WIDTH_MAX_DP = 200
+        const val PILL_MAX_WIDTH_DEFAULT_DP = 180
         const val HEIGHT_SCALE = "height_scale"
         const val ROUNDNESS = "roundness"
         const val ISLAND_COLOR = "island_color"
@@ -253,5 +259,22 @@ class Prefs(context: Context) {
         const val SMART_REPLIES = "smart_replies"
         const val MOVE_APPS = "move_apps"
         const val AUTO_UPDATE = "auto_update_check"
+    }
+}
+
+/** Pure pill width-bound resolution (1.4.6), unit-tested. */
+object PillWidthLogic {
+    /**
+     * Clamp stored minimum/maximum dp into the 1.4.6 ranges
+     * (minimum 100-160, maximum 130-200) and resolve a conflicting
+     * pair (minimum above maximum, e.g. min 160 / max 130 from a
+     * restore) by raising the effective maximum to the minimum, so
+     * minimum <= maximum always and neither slider's preview lies
+     * about the bound it shows.
+     */
+    fun resolve(minDp: Int, maxDp: Int): Pair<Int, Int> {
+        val min = minDp.coerceIn(Prefs.PILL_MIN_WIDTH_MIN_DP, Prefs.PILL_MIN_WIDTH_MAX_DP)
+        val max = maxDp.coerceIn(Prefs.PILL_MAX_WIDTH_MIN_DP, Prefs.PILL_MAX_WIDTH_MAX_DP)
+        return min to maxOf(max, min)
     }
 }

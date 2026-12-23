@@ -36,10 +36,10 @@ class CallPeekLogicTest {
         // Portrait, no call: everything shows.
         assertTrue(CallPeekLogic.showsInMain(Kind.MESSAGE, false, false, false))
         assertTrue(CallPeekLogic.showsInMain(Kind.GENERIC, false, false, false))
-        // Landscape poni, no call: notifications show, ongoing stays side.
+        // Landscape notch, no call: notifications show, ongoing stays side.
         assertTrue(CallPeekLogic.showsInMain(Kind.MESSAGE, true, false, false))
         assertFalse(CallPeekLogic.showsInMain(Kind.MEDIA, true, false, false))
-        // Active call: every notification shows (peek/poni), generic too.
+        // Active call: every notification shows (peek/notch), generic too.
         assertTrue(CallPeekLogic.showsInMain(Kind.MESSAGE, false, false, true))
         assertTrue(CallPeekLogic.showsInMain(Kind.MESSAGE, true, false, true))
         assertTrue(CallPeekLogic.showsInMain(Kind.GENERIC, false, false, true))
@@ -70,5 +70,39 @@ class CallPeekLogicTest {
     @Test fun noCallPeeksAsBefore() {
         assertTrue(CallPeekLogic.canPeek(Kind.MESSAGE, ringingCall = false, activeCall = false))
         assertTrue(CallPeekLogic.canPeek(Kind.GENERIC, ringingCall = false, activeCall = false))
+    }
+
+    @Test fun landscapeClassificationNotchVsIsland() {
+        // Notch compact: app notifications only.
+        for (k in listOf(Kind.MESSAGE, Kind.GENERIC, Kind.SYSTEM)) {
+            assertTrue(CallPeekLogic.showsInNotchCompact(k, incoming = false))
+            assertFalse(CallPeekLogic.showsInIslandCompact(k, incoming = false))
+            assertEquals(CallPeekLogic.LandscapeSurface.NOTCH,
+                CallPeekLogic.landscapeSurface(k, incoming = false, expanded = false))
+        }
+        // Island compact: every ongoing kind, incl. active call,
+        // flashlight (TOOL), live/progress/navigation/persistent.
+        for (k in listOf(Kind.MEDIA, Kind.TIMER, Kind.TOOL, Kind.LIVE,
+                Kind.PROGRESS, Kind.NAVIGATION, Kind.PERSISTENT, Kind.NOTE)) {
+            assertFalse(CallPeekLogic.showsInNotchCompact(k, incoming = false))
+            assertTrue(CallPeekLogic.showsInIslandCompact(k, incoming = false))
+            assertEquals(CallPeekLogic.LandscapeSurface.ISLAND,
+                CallPeekLogic.landscapeSurface(k, incoming = false, expanded = false))
+            // Tapped for interaction: expanded form opens in the notch.
+            assertEquals(CallPeekLogic.LandscapeSurface.NOTCH,
+                CallPeekLogic.landscapeSurface(k, incoming = false, expanded = true))
+        }
+        // Active call rests on the island; ringing call is the notch's.
+        assertTrue(CallPeekLogic.showsInIslandCompact(Kind.CALL, incoming = false))
+        assertFalse(CallPeekLogic.showsInIslandCompact(Kind.CALL, incoming = true))
+        assertTrue(CallPeekLogic.showsInNotchCompact(Kind.CALL, incoming = true))
+        assertEquals(CallPeekLogic.LandscapeSurface.NOTCH,
+            CallPeekLogic.landscapeSurface(Kind.CALL, incoming = true, expanded = true))
+        assertEquals(CallPeekLogic.LandscapeSurface.NOTCH,
+            CallPeekLogic.landscapeSurface(Kind.CALL, incoming = false, expanded = true))
+        // Landscape: active call does NOT slide beside the notch —
+        // it stays on the island while the notification shows.
+        assertFalse(CallPeekLogic.callSlidesLeft(Kind.MESSAGE, activeCall = true, landscape = true))
+        assertTrue(CallPeekLogic.callSlidesLeft(Kind.MESSAGE, activeCall = true, landscape = false))
     }
 }

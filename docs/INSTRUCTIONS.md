@@ -1,12 +1,29 @@
 # Capsule — Instruksi Final (beku, satu halaman)
 
-Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.5. Aturan lama yang bertentangan kalah.
+Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.6. Aturan lama yang bertentangan kalah.
 QC lama tidak reliable: diganti unit test + test HP asli oleh Wafy.
 Jangan klaim QC lolos.
 
 ## Berlaku
-- Ongoing di kamera. Notifikasi landscape poni atas-tengah compact,
-  tap expand. Ringing expand dulu, prioritas hanya ringing.
+- Portrait: ongoing + notifikasi di island kamera. Ringing expand
+  dulu, prioritas hanya ringing.
+- Landscape klasifikasi final (1.4.6):
+  - NOTCH (atas-tengah, flush menempel tepi atas, sudut atas
+    menyatu tepi, sudut bawah membulat — bukan pill melayang):
+    HANYA notifikasi aplikasi compact, tap expand di notch.
+  - ISLAND (side pill di kamera): semua ongoing — now playing,
+    timer, panggilan aktif, senter, live/progress, navigasi,
+    status persisten.
+  - Item island yang perlu interaksi/expand: expanded-nya terbuka
+    di NOTCH saat landscape (contoh: pencet island now playing →
+    terbuka di notch), bukan di island. Tutup/menyusut → kembali
+    ke island, tidak hilang.
+  - Pengecualian: volume slider tetap di island.
+  - Ringing: prioritas, langsung expanded di notch dengan tombol
+    Answer; menyusut jadi compact call di notch.
+  - Circle antrean: notifikasi di samping notch sejajar notch;
+    ongoing di samping island. Tidak dicampur. Panggilan aktif
+    tetap di island saat notifikasi tampil di notch.
 - Active call ongoing biasa: bisa digeser, tidak hilang, di bawah
   pesan dan senter.
 - Privacy dot satu, di dalam island, mepet kiri kamera, otomatis
@@ -18,33 +35,35 @@ Jangan klaim QC lolos.
 - Animasi Apple cepat di awal lambat di akhir, smooth di A51.
 - Rain alert cek otomatis tiap 30 menit, seinformatif mungkin.
 - Backup/restore semua, outline opsi, logo biru, update checker.
-- Pill lebar minimum dan maksimum adalah setting user (slider di
-  Settings; default minimum Auto = lantai geo.compactW, maksimum
-  340dp, sama seperti 1.4.2). Konten menyesuaikan lebar itu
-  (ellipsize di dalam batas), bukan pill melebar tanpa batas.
-- Expand: circle ketumpuk di belakang pill sampai tidak kelihatan,
-  bukan kegeser ke samping.
-- Circle landscape sejajar poni, ukuran sama dengan poni (skala
-  circle user mengalikan ukuran dasar itu; default 100% = sama).
-- Kustomisasi dibuka semua (1.4.4): lebar + panjang poni landscape,
-  ukuran circle, ukuran side pill, ukuran privacy dot — selain pill
-  min/max, posisi dot, tinggi/lebar pill, offset, hole, roundness,
-  opacity, pop-up yang sudah ada. Default semua = perilaku 1.4.3.
+- Lebar pill: minimum 100–160dp (default 120), maksimum
+  130–200dp (default 180), slider user di Settings. Nilai lama
+  di-clamp masuk range; minimum tidak pernah melebihi maksimum
+  (slider berpasangan). Konten menyesuaikan lebar itu (ellipsize),
+  bukan pill melebar tanpa batas. Tidak ada setting Width % —
+  redundan dengan min/max (dihapus 1.4.6).
+- Circle antrean menyesuaikan ukuran pill/notch/side pill
+  otomatis. Tidak ada setting Circle size (dihapus 1.4.6).
+- Expand portrait: circle ketumpuk di belakang pill sampai tidak
+  kelihatan, bukan kegeser ke samping.
+- Kustomisasi: lebar + panjang notch landscape (namanya notch,
+  bukan poni), ukuran side pill, ukuran privacy dot — selain pill
+  min/max, posisi dot, tinggi pill, offset, hole, roundness,
+  opacity, pop-up.
 - Setiap halaman kustomisasi (Look: Theme/When Idle/Size/Landscape/
   Pop-ups/Fit, dan Behaviour) preview-nya langsung di punch hole HP
   lewat overlay island asli (geometri asli), bukan gambar di layar
-  settings — gambar decoy 1.4.4 berbeda dari HP asli (Wafy 1.4.5).
-  Preview selalu tampak selama halaman terbuka dan mengikuti yang
-  di-custom live saat slider digeser: slider min width preview
-  selebar min persis, max width selebar max persis, poni landscape
-  asli flush atas tengah walau HP portrait, dot asli di posisi/
-  ukuran aslinya, begitu juga circle/offset/hole/pop-up/volume.
-  Keluar halaman/app background: preview hilang, island asli balik.
-  Ringing call tetap menang; peek notifikasi asli mengambil alih
-  lalu preview kembali; pesan yang masuk ditahan expiry-nya supaya
-  tidak hilang permanen di belakang preview.
+  settings. Preview selalu tampak selama halaman terbuka dan
+  mengikuti yang di-custom live saat slider digeser: slider min
+  width preview selebar min persis, max width selebar max persis,
+  notch landscape asli flush atas tengah walau HP portrait, dot
+  asli di posisi/ukuran aslinya, begitu juga offset/hole/pop-up/
+  volume. Keluar halaman/app background: preview hilang, island
+  asli balik. Ringing call tetap menang; peek notifikasi asli
+  mengambil alih lalu preview kembali; pesan yang masuk ditahan
+  expiry-nya supaya tidak hilang permanen di belakang preview.
 
 ## Dieliminasi
 OTP extraction, tools duplikat QS, plugin eksternal, halo/blur,
-nama Poni, package lama, call mengunci island, call circle kaku,
-slider pill besar, QC gate lama.
+nama Poni (diganti notch), package lama, call mengunci island,
+call circle kaku, slider pill besar, QC gate lama, setting
+Width %, setting Circle size.
