@@ -111,8 +111,14 @@ class OnboardingActivity : AppCompatActivity() {
         val s = hig.section(p.column, footer = "On-device only. Your screen is never read.")
         s.add(hig.row("Notifications", "Messages, calls, music", hig.tile(R.drawable.ic_bell, Hig.Tile.RED),
             trailing = hig.status(Setup.notificationAccess(this)), onClick = { Setup.openNotificationAccess(this) }))
-        s.add(hig.row("Accessibility", "Draws Capsule", hig.tile(R.drawable.ic_tab_island, Hig.Tile.BLUE),
-            trailing = hig.status(Setup.accessibility(this)), onClick = { Setup.openAccessibility(this) }))
+        val a11y = Setup.accessibilityState(this)
+        s.add(hig.row("Accessibility",
+            if (a11y == Setup.AccessibilityState.ENABLED_NOT_RUNNING)
+                "On but stopped — switch it off and on again" else "Draws Capsule",
+            hig.tile(R.drawable.ic_tab_island, Hig.Tile.BLUE),
+            trailing = hig.status(a11y == Setup.AccessibilityState.RUNNING, badText =
+                if (a11y == Setup.AccessibilityState.ENABLED_NOT_RUNNING) "Restart" else "Set up"),
+            onClick = { Setup.openAccessibility(this) }))
         s.add(hig.row("Nearby Devices", "Optional · earbuds", hig.tile(R.drawable.ic_bluetooth, Hig.Tile.BLUE),
             trailing = hig.status(Setup.bluetooth(this), "Allowed", "Allow"), onClick = { btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) }))
         if (!Setup.ready(this)) {

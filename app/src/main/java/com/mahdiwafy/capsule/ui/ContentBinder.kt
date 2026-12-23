@@ -10,6 +10,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -422,6 +423,13 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         }
         mainRow.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         if (volume != null) {
+            // The volume pill is one reused view: when the cached panel is
+            // rebuilt (new weather/agenda, tools, theme) it is still a child
+            // of the previous panel. Re-adding it without detaching first
+            // crashed the accessibility service on every rebuild (1.3.2,
+            // Galaxy A51: prewarm -> panel info load -> rebuild -> FATAL
+            // "child already has a parent", service marked crashed).
+            (volume.parent as? ViewGroup)?.removeView(volume)
             // 1.3.2 compact panel: slider layout 92dp -> 64dp wide.
             mainRow.addView(volume, LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.MATCH_PARENT)
                 .apply { marginStart = dp(8) })

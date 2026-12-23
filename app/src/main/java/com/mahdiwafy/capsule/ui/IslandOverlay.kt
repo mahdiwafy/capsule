@@ -1555,6 +1555,7 @@ class IslandOverlay(
                     val eh = dp(56)
                     if (expandedHost.getChildAt(0) !== controller.pill) {
                         expandedHost.removeAllViews()
+                        controller.pill.detachFromParent()
                         expandedHost.addView(controller.pill,
                             FrameLayout.LayoutParams(ew, eh, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
                     }
@@ -1570,6 +1571,7 @@ class IslandOverlay(
                     panelVolume?.let { c -> c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                     if (expandedHost.getChildAt(0) !== content) {
                         expandedHost.removeAllViews()
+                        content.detachFromParent()
                         expandedHost.addView(content)
                     }
                     applyLook(a)
@@ -2021,6 +2023,13 @@ class IslandOverlay(
             holdMs = { VOLUME_PILL_MS },
         ).also { horizontalVolume = it }
 
+    /** Reused views (cached panel, volume pills) must leave their old
+     *  parent before joining a new one, or addView throws and takes the
+     *  whole accessibility service down with it. */
+    private fun View.detachFromParent() {
+        (parent as? ViewGroup)?.removeView(this)
+    }
+
     /** Cached tools-panel view (built once, reused across opens). */
     private fun cachedTools(topPad: Int): View {
         val info = panelInfo.ifEmpty { panelInfoPlaceholders() }
@@ -2032,6 +2041,10 @@ class IslandOverlay(
             for (c in info) append('|').append(c.title).append('/').append(c.subtitle)
         }
         cachedToolsView?.let { if (key == cachedToolsKey) return it }
+        // Rebuilding: the old cached panel may still be on screen; the new
+        // one reuses the same volume pill, so the old panel must let go of
+        // both itself and (via buildTools) the pill before the rebuild.
+        cachedToolsView?.detachFromParent()
         val view = binder.expanded {
             buildTools(topPad, info, prefs.tools.mapNotNull { toolCell(it) },
                 geo.landscape, null, panelVolumeController().pill)
@@ -2050,10 +2063,17 @@ class IslandOverlay(
     /** Build the panel ahead of the flick so opening never rebuilds sync. */
     private fun prewarmToolsPanel() {
         if (!attached || input != null || expandedId == TOOLS_ID) return
-        if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
-        val topPad = if (geo.landscape) dp(16) else geo.compactH + dp(6)
-        cachedTools(topPad)
-        horizontalVolumeController() // pill view ready for the morph too
+        // Prewarming is an optimisation only: a failure here must never
+        // crash the accessibility service and take the island with it
+        // (that is exactly how 1.3.2 died on the A51).
+        try {
+            if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
+            val topPad = if (geo.landscape) dp(16) else geo.compactH + dp(6)
+            cachedTools(topPad)
+            horizontalVolumeController() // pill view ready for the morph too
+        } catch (_: Exception) {
+            cachedToolsView = null; cachedToolsKey = ""
+        }
     }
 
     /** Full outer top margin for the expanded card: side margin of the card

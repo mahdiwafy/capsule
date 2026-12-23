@@ -22,12 +22,35 @@ import com.mahdiwafy.capsule.service.IslandNotificationListener
 object Setup {
     fun notificationAccess(ctx: Context) = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
 
-    fun accessibility(ctx: Context): Boolean {
-        val expected = ComponentName(ctx, IslandAccessibilityService::class.java).flattenToString()
+    /** What the system says vs what is actually running. The enabled list
+     *  alone lies: after a crash (or a force-stop) Android keeps Capsule in
+     *  ENABLED_ACCESSIBILITY_SERVICES while the service is dead and
+     *  accessibility_enabled drops to 0 — the old check still reported
+     *  "on", so the app showed setup as done while no island existed. */
+    enum class AccessibilityState { OFF, ENABLED_NOT_RUNNING, RUNNING }
+
+    fun accessibilityState(listed: Boolean, running: Boolean): AccessibilityState = when {
+        running -> AccessibilityState.RUNNING
+        listed -> AccessibilityState.ENABLED_NOT_RUNNING
+        else -> AccessibilityState.OFF
+    }
+
+    /** Capsule is named in the system's enabled-services list (full or
+     *  short component form; OEMs store either). */
+    fun accessibilityListed(ctx: Context): Boolean {
+        val comp = ComponentName(ctx, IslandAccessibilityService::class.java)
+        val names = setOf(comp.flattenToString(), comp.flattenToShortString())
         val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val splitter = TextUtils.SimpleStringSplitter(':').apply { setString(enabled) }
-        return splitter.any { it.equals(expected, ignoreCase = true) }
+        return splitter.any { it in names }
     }
+
+    fun accessibilityState(ctx: Context): AccessibilityState =
+        accessibilityState(accessibilityListed(ctx), IslandAccessibilityService.running)
+
+    /** True only when the service is actually bound and drawing. */
+    fun accessibility(ctx: Context): Boolean =
+        accessibilityState(ctx) == AccessibilityState.RUNNING
 
     fun bluetooth(ctx: Context) = ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
@@ -51,7 +74,10 @@ object Setup {
     }
 
     fun openAccessibility(a: Activity) = disclose(a) {
-        Toast.makeText(a, "Find \"Capsule\" under Downloaded apps and switch it on", Toast.LENGTH_LONG).show()
+        val msg = if (accessibilityState(a) == AccessibilityState.ENABLED_NOT_RUNNING)
+            "Capsule is on but stopped — switch it off, then on again"
+        else "Find \"Capsule\" under Downloaded apps and switch it on"
+        Toast.makeText(a, msg, Toast.LENGTH_LONG).show()
         tryStart(a, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 

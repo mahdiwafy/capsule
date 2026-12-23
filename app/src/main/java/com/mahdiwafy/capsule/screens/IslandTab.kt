@@ -58,10 +58,16 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
         val s = hig.section(dynamic)
         when {
             !Setup.ready(a) -> s.add(hig.row("Finish Setup",
-                listOfNotNull(if (!Setup.notificationAccess(a)) "Notifications" else null, if (!Setup.accessibility(a)) "Accessibility" else null)
+                listOfNotNull(if (!Setup.notificationAccess(a)) "Notifications" else null,
+                    if (Setup.accessibilityState(a) == Setup.AccessibilityState.OFF) "Accessibility" else null)
                     .joinToString(" + ") + " off",
                 hig.tile(R.drawable.ic_info, Hig.Tile.ORANGE), chevron = true,
                 onClick = { a.startActivity(Intent(a, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, 1)) }))
+            Setup.accessibilityState(a) == Setup.AccessibilityState.ENABLED_NOT_RUNNING ->
+                s.add(hig.row("Accessibility stopped",
+                    "On in Settings but not running — switch Capsule off and on again",
+                    hig.tile(R.drawable.ic_info, Hig.Tile.ORANGE), chevron = true,
+                    onClick = { Setup.openAccessibility(a) }))
             !IslandAccessibilityService.running -> s.add(hig.row("Not running",
                 "Check Background settings", hig.tile(R.drawable.ic_battery, Hig.Tile.ORANGE), chevron = true,
                 onClick = { a.startActivity(Intent(a, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_STEP, 2)) }))

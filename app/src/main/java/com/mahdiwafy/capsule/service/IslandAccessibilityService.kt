@@ -57,9 +57,20 @@ class IslandAccessibilityService : AccessibilityService() {
     }
 
     /** The master switch: remove the island window when off, put it back when on. The service keeps running so this is instant. */
+    /** Building/attaching the overlay must never crash the service: a dead
+     *  service is marked crashed by Android and the island silently never
+     *  comes back (1.3.2 on the A51). Fail soft, stay bound, retry on the
+     *  next toggle/settings change. */
+    private fun createOverlay(): IslandOverlay? = try {
+        IslandOverlay(this, prefs) { performGlobalAction(it) }.also { it.attach() }
+    } catch (e: Exception) {
+        android.util.Log.e("Capsule", "overlay attach failed", e)
+        null
+    }
+
     private fun applyOnOff() {
         if (prefs.islandOn) {
-            if (overlay == null) overlay = IslandOverlay(this, prefs) { performGlobalAction(it) }.also { it.attach() }
+            if (overlay == null) overlay = createOverlay()
         } else {
             overlay?.detach(); overlay = null
         }
@@ -74,7 +85,7 @@ class IslandAccessibilityService : AccessibilityService() {
             getSystemService(InputMethodManager::class.java)?.inputMethodList?.forEach { ignoredPackages += it.packageName }
         } catch (_: Exception) {}
 
-        if (prefs.islandOn) overlay = IslandOverlay(this, prefs) { performGlobalAction(it) }.also { it.attach() }
+        if (prefs.islandOn) overlay = createOverlay()
         IslandToggleTile.refresh(this)
         monitor = SystemEventMonitor(this, prefs).also { it.start() }
         shake = ShakeVolumeMonitor(this, prefs) { overlay?.showVolume() == true }.also { it.start() }
