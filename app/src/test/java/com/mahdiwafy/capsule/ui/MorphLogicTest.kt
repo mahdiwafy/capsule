@@ -44,7 +44,6 @@ class MorphLogicTest {
         // Compact 108px, camera 78px centred in it: camera bottom at
         // (108+78)/2 = 93px; with a 30px gap the pill top lands at 123px,
         // clear of the hole. Drop completes within the slim pill's growth.
-        assertEquals(123, MorphLogic.volumeDropPx(108, 78, 30))
         assertEquals(123, MorphLogic.topOffsetPx(144, 108, 123, 24))
         assertEquals(0, MorphLogic.topOffsetPx(108, 108, 123, 24))
     }

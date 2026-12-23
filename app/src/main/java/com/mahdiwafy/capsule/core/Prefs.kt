@@ -75,7 +75,7 @@ class Prefs(context: Context) {
         .putInt(SHAKE_VOLUME_STYLE, if (style == VolumeLogic.Style.SYSTEM) 1 else 0)
         .apply()
     val privacyLock get() = b(PRIVACY_LOCK, true)
-    val hideLandscape get() = b(HIDE_LANDSCAPE, true)
+    val hideLandscape get() = b(HIDE_LANDSCAPE, false) // 1.3.6: poni landscape is the design; hiding is opt-in
     val hideFullscreen get() = b(HIDE_FULLSCREEN, false)
     val hideForegroundApp get() = b(HIDE_FG_APP, true)
 

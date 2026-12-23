@@ -62,7 +62,7 @@ class IslandAccessibilityService : AccessibilityService() {
      *  comes back (1.3.2 on the A51). Fail soft, stay bound, retry on the
      *  next toggle/settings change. */
     private fun createOverlay(): IslandOverlay? = try {
-        IslandOverlay(this, prefs) { performGlobalAction(it) }.also { it.attach() }
+        IslandOverlay(this, prefs).also { it.attach() }
     } catch (e: Exception) {
         android.util.Log.e("Capsule", "overlay attach failed", e)
         null
@@ -79,6 +79,10 @@ class IslandAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        // 1.3.6: a rebind without onDestroy used to leak the old shake
+        // monitor/receivers and stack duplicates; clean up first so
+        // exactly one sensor listener exists after any restart.
+        if (shake != null || monitor != null || overlay != null) cleanup()
         running = true
         prefs = Prefs(this)
         try {

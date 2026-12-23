@@ -167,8 +167,6 @@ internal class PillBackground : Drawable() {
 class IslandOverlay(
     base: Context,
     private val prefs: Prefs,
-    /** Runs an AccessibilityService global action (kept for the service wiring). */
-    private val globalAction: (Int) -> Boolean,
 ) : ContentBinder.Host {
 
     enum class Mode { HIDDEN, IDLE, COMPACT, EXPANDED }
@@ -223,7 +221,6 @@ class IslandOverlay(
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         clipChildren = false; clipToPadding = false
     }
-    private val leftSpacer = View(ctx)
     private val pillBg = PillBackground()
     private val pill = FrameLayout(ctx).apply {
         background = pillBg
@@ -248,6 +245,7 @@ class IslandOverlay(
     }
     private var ghostBitmap: android.graphics.Bitmap? = null
     private val privacyDot = View(ctx)
+    private var privacyOffsetX = 0f
     /** Small queue circles beside the island/poni: next activity right, previous left (iPhone-style). */
     private val bubble = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false; isLongClickable = true }
     private val bubbleCircle = FrameLayout(ctx).apply { background = circle(Color.BLACK); clipToOutline = true }
@@ -475,7 +473,6 @@ class IslandOverlay(
     /** Horizontal volume pill is dropped below the camera (1.3.4); kept
      *  through the collapse morph after expandedId clears, so the pill
      *  slides back up into the island instead of snapping to the hole. */
-    private var volumeDropped = false
     /** Landscape poni notification peeking over an active call: returns
      *  the poni to empty after the preview (the call stays on the side). */
     private var callPoniPeekId: String? = null
@@ -514,9 +511,6 @@ class IslandOverlay(
     private var horizontalVolume: VolumeController? = null
     private var horizontalCallVolume: VolumeController? = null
     private var horizontalVolumeBox: LinearLayout? = null
-    private var landVolume: VolumeController? = null
-    private var landCallVolume: VolumeController? = null
-    private var landVolumeBox: LinearLayout? = null
     @Volatile private var inboxCache: List<InboxEntry> = emptyList()
     @Volatile private var inboxUnread = 0
     private val suppressedPeekIds = mutableSetOf<String>()
@@ -740,7 +734,6 @@ class IslandOverlay(
         cachedToolsView = null; cachedToolsKey = "" // style/tools may have changed
         panelVolume = null; panelCallVolume = null; panelVolumeBox = null
         horizontalVolume = null; horizontalCallVolume = null; horizontalVolumeBox = null
-        landVolume = null; landCallVolume = null; landVolumeBox = null
         if (!attached) return
         geo = computeGeo()
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap
@@ -832,14 +825,14 @@ class IslandOverlay(
         // setting scales the margin), expanded width = screenW - 2*margin,
         // so left = right = top margin. Landscape keeps its width cap (a
         // full-width card would be absurd there) with a 16dp top margin.
-        val expandedMargin = if (landscape) dp(16)
+        val expandedMargin = if (landscape) dp(12)
             else MorphLogic.expandedMarginPx(top, dp(prefs.offsetY), prefs.popupWidth, dp(8), dp(28))
-        val expandedW = if (landscape) when (prefs.popupWidth) { 0 -> dp(470); 2 -> dp(640); else -> dp(560) }
+        val expandedW = if (landscape) when (prefs.popupWidth) { 0 -> dp(340); 2 -> dp(420); else -> dp(380) } // 1.3.6: was 470/560/640, mostly empty right side
             .coerceAtMost(sw - 2 * expandedMargin)
         else sw - 2 * expandedMargin
         binder.expandedScale = when {
             landscape && prefs.popupLargeText -> 1.02f
-            landscape -> 0.84f // poni20: poni19 felt too small overall; scale back up a little (poni18 was 0.86)
+            landscape -> 0.92f // 1.3.6: narrower card, text back near portrait size
             prefs.popupLargeText -> 1.18f
             else -> 1f
         }
@@ -912,7 +905,7 @@ class IslandOverlay(
         // id/hash (e.g. the next call from the same person) is not born dismissed.
         val visible = IslandRepository.activities.value.values
             .filter { isVisible(it) }
-            .sortedWith(compareByDescending<IslandActivity> { it.priority }.thenByDescending { it.updatedAt }.thenBy { it.id })
+            .sortedWith(compareByDescending<IslandActivity> { com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) }.thenByDescending { it.updatedAt }.thenBy { it.id })
         // A new call takes the island back from whatever the user switched to.
         preferredId = com.mahdiwafy.capsule.core.IslandStack.keepPreferred(preferredId, visible, previousIds, { it.id }, { it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) })
         // Poni24: the shown activity is sticky. Periodic updates (timer tick,
@@ -924,7 +917,7 @@ class IslandOverlay(
             val shown = visible.firstOrNull { it.id == shownPrimaryId }
             val takeover = visible.any { it.id !in previousIds && it.id != shownPrimaryId &&
                 (it.kind == Kind.CALL || (it.peek && it.kind == Kind.MESSAGE) ||
-                    (shown != null && it.priority > shown.priority)) }
+                    (shown != null && com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) > com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(shown.kind, shown.incoming, shown.priority))) }
             if (shown != null && !takeover) preferredId = shown.id
         }
         // The user's ongoing choice survives periodic updates from the others (a recorder
@@ -1114,7 +1107,7 @@ class IslandOverlay(
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
             if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
-        val w = (geo.compactH * 0.88f).roundToInt() + dp(4)
+        val w = (geo.compactH * 0.82f).roundToInt() + dp(4)
         // A real Capsule pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
@@ -1123,10 +1116,10 @@ class IslandOverlay(
         // it, timer/text in the slot below; the old fixed 140/180/160dp
         // (poni21) left long empty ends around a small icon and timer.
         val contentEach = when (a.kind) {
-            Kind.MEDIA, Kind.PROGRESS -> dp(36) // icon + equaliser/ring
-            Kind.TIMER, Kind.CALL -> dp(52) // rotated chrono text
-            Kind.NAVIGATION, Kind.LIVE -> dp(56) // rotated short text
-            else -> dp(44)
+            Kind.MEDIA, Kind.PROGRESS -> dp(24) // icon + equaliser/ring
+            Kind.TIMER, Kind.CALL -> dp(38) // rotated chrono text
+            Kind.NAVIGATION, Kind.LIVE -> dp(42) // rotated short text
+            else -> dp(30)
         }
         val h = MorphLogic.sidePillHeightPx(geo.camD, dp(6), contentEach)
             .coerceAtMost(geo.screenH - dp(16))
@@ -1367,16 +1360,6 @@ class IslandOverlay(
         }
     }
 
-    /** Move the camera pill to the next/previous ongoing activity and remember the choice. */
-    private fun cycleSide(step: Int) {
-        val all = sideStack.all
-        if (all.size < 2) return
-        val i = all.indexOfFirst { it.id == sidePrimary?.id }.coerceAtLeast(0)
-        val next = all[(i + step).mod(all.size)]
-        sidePreferredId = next.id
-        preferredId = next.id // rotating to portrait keeps the same activity in front
-        haptic(Haptics.Moment.SWAP); refresh()
-    }
 
     private fun render(target: Mode, a: IslandActivity?) {
         val privacyNow = prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value)
@@ -1421,15 +1404,36 @@ class IslandOverlay(
         // under Android's own green system dot in the screen corner,
         // reading as an ugly double dot. Top-start is inside the black
         // card, far from the system dot, beside the header row.
-        privacyDot.layoutParams = if (target == Mode.EXPANDED && expandedId == VOLUME_ID && !geo.landscape)
-            // Slim volume card (1.3.5): dot in the card's top-start
-            // corner, clear of the first slider row's icon below it —
-            // still inside the island, far from the system dot.
-            FrameLayout.LayoutParams(dp(8), dp(8), Gravity.START or Gravity.TOP).apply { marginStart = dp(10); topMargin = dp(4) }
-        else if (target == Mode.EXPANDED)
-            FrameLayout.LayoutParams(dp(8), dp(8), Gravity.START or Gravity.TOP).apply { marginStart = dp(14); topMargin = dp(12) }
-        else
-            FrameLayout.LayoutParams(dp(7), dp(7), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(10) }
+        // 1.3.6: the dot is part of the island itself, never a corner
+        // sticker over the header icon. Portrait expanded/volume: it
+        // sits in the island's top strip right beside the punch-hole
+        // camera, vertically centred on the camera row (offset applied
+        // in applyPill so it rides the morph edge). Landscape expanded:
+        // aligned with the header row at the trailing edge. Compact:
+        // inside the pill's right end, as before.
+        // Wafy (1.3.6): dot snug on the LEFT of the camera — the right
+        // side is mostly text, the left stays clear. Compact and
+        // expanded alike. Landscape: offset toward the camera side.
+        privacyOffsetX = when {
+            !geo.landscape -> -(geo.camGap / 2f + dp(9))
+            geo.camSideLeft -> -dp(44).toFloat()
+            else -> dp(44).toFloat()
+        }
+        privacyDot.layoutParams = when {
+            target == Mode.EXPANDED && !geo.landscape ->
+                FrameLayout.LayoutParams(dp(8), dp(8), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+                    .apply { topMargin = max(0, (geo.compactH - dp(8)) / 2) }
+            target == Mode.EXPANDED && expandedId == VOLUME_ID ->
+                FrameLayout.LayoutParams(dp(8), dp(8), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+                    .apply { topMargin = dp(4) }
+            target == Mode.EXPANDED ->
+                FrameLayout.LayoutParams(dp(8), dp(8), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+                    .apply { topMargin = dp(6) }
+            geo.landscape ->
+                FrameLayout.LayoutParams(dp(7), dp(7), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL)
+            else ->
+                FrameLayout.LayoutParams(dp(7), dp(7), Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL)
+        }
 
         val outHost: View? = if (!swap || prevMode == target) null else when (prevMode) {
             Mode.EXPANDED -> expandedHost
@@ -1512,7 +1516,7 @@ class IslandOverlay(
                 privacyDot.isVisible = privacy
                 setBubbles(null, null)
                 compactLeft.setPadding((g.compactH * 0.32f).roundToInt(), 0, 0, 0)
-                compactRight.setPadding(0, 0, if (privacy) dp(22) else (g.compactH * 0.32f).roundToInt(), 0)
+                compactRight.setPadding(0, 0, (g.compactH * 0.32f).roundToInt(), 0)
                 idleKey = ""
                 bindInfoPill()
                 tickers += { bindInfoPill() }
@@ -1547,7 +1551,7 @@ class IslandOverlay(
                 // close to its edge as the avatar does on the left.
                 val sidePad = if (g.landscape) dp(14) else (g.compactH * 0.18f).roundToInt()
                 compactLeft.setPadding(sidePad, 0, 0, 0)
-                compactRight.setPadding(0, 0, if (privacy) dp(22) else sidePad, 0)
+                compactRight.setPadding(0, 0, sidePad, 0)
                 binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
                 val wide = act.kind in setOf(Kind.MESSAGE, Kind.NOTE, Kind.NAVIGATION, Kind.GENERIC) || (act.kind == Kind.CALL && act.incoming)
                 // Incoming call gets a little more room so the Answer pill
@@ -1574,9 +1578,11 @@ class IslandOverlay(
                     // 0.52x -> 0.62x compactH keeps it proportional inside.
                     // Invisible 96dp grab zone kept.
                     val h = (g.compactH * 0.82f).roundToInt()
-                    val cap = if (act.kind == Kind.CALL && act.incoming) dp(460) else dp(420)
-                    val w = ((g.compactW + extra) * 1.18f).roundToInt()
-                        .coerceIn(dp(240), minOf(cap, g.screenW - dp(24)))
+                    // 1.3.6: content-sized poni — no camera gap to span
+                    // in landscape, so the old 280-420dp width was mostly
+                    // empty black between icon and text.
+                    val cap = if (act.kind == Kind.CALL && act.incoming) dp(340) else dp(300)
+                    val w = dp(176 + textLen * 8).coerceIn(dp(200), minOf(cap, g.screenW - dp(24)))
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
                 } else {
@@ -1591,7 +1597,7 @@ class IslandOverlay(
                 privacyDot.isVisible = privacy
                 setBubbles(if (g.landscape) queueNext else null, if (g.landscape) queuePrev else null)
                 expandedHost.isVisible = true
-                val topPad = if (g.landscape) dp(16) else g.compactH + dp(6)
+                val topPad = if (g.landscape) dp(12) else g.compactH - dp(4)
                 if (expandedId == VOLUME_ID) {
                     // Volume card (1.3.5): the island morphs DOWN into a
                     // slim rounded-rect card below the punch-hole camera
@@ -1601,7 +1607,6 @@ class IslandOverlay(
                     // capsule pills: one row 264x44dp, two rows in a call
                     // 264x76dp (was a 260x104dp oval, radius = half the
                     // height). No separate overlay window.
-                    volumeDropped = true
                     // Dynamic Island style follows the island's
                     // orientation (1.3.4): portrait horizontal pill
                     // below the camera; landscape vertical pill(s)
@@ -1613,21 +1618,31 @@ class IslandOverlay(
                     val ew: Int
                     val eh: Int
                     if (g.landscape) {
-                        box = landVolumeBox(callActive)
-                        landVolumeController().let { c ->
+                        // 1.3.6: the poni itself grows into the volume
+                        // island — one flush-top shape hanging from the
+                        // top edge, horizontal thin rows inside it. The
+                        // old 48x176dp vertical card floating top-centre
+                        // was a separate card, not the island.
+                        box = horizontalVolumeBox(callActive, topPadPx = dp(6))
+                        horizontalVolumeController().let { c ->
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                        if (callActive) landCallVolumeController().let { c ->
+                        if (callActive) horizontalCallVolumeController().let { c ->
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                        ew = if (callActive) dp(48) * 2 + dp(6) else dp(48)
-                        eh = dp(176)
+                        ew = minOf(dp(320), g.screenW - dp(24))
+                        eh = if (callActive) dp(76) else dp(44)
                     } else {
-                        box = horizontalVolumeBox(callActive)
+                        // 1.3.6: the island grows downward around the
+                        // camera — camera strip on top, slider row(s)
+                        // below it, one continuous black shape. No drop
+                        // below the hole leaving a detached card.
+                        val camStrip = g.compactH - dp(4)
+                        box = horizontalVolumeBox(callActive, topPadPx = camStrip)
                         horizontalVolumeController().let { c ->
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                         if (callActive) horizontalCallVolumeController().let { c ->
                             c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                         ew = minOf(dp(264), g.screenW - dp(24))
-                        eh = if (callActive) dp(76) else dp(44)
+                        eh = camStrip + if (callActive) dp(70) else dp(38)
                     }
                     if (expandedHost.getChildAt(0) !== box) {
                         expandedHost.removeAllViews()
@@ -1640,7 +1655,7 @@ class IslandOverlay(
                     if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
                     // Rounded-rect card radius, never eh/2 (that made
                     // the dual-slider card a fat oval in 1.3.4).
-                    animateTo(ew, eh, dp(if (callActive) 24 else 20).toFloat())
+                    animateTo(ew, eh, dp(if (g.landscape) 22 else 30).toFloat())
                     if (swap) fadeIn(expandedHost, morphOutHost)
                 } else if (expandedId == TOOLS_ID && input == null) {
                     // Cached panel view: morph starts this frame, no rebuild.
@@ -1676,16 +1691,18 @@ class IslandOverlay(
                         binder.expanded { buildExpanded(a!!, topPad, if (inputFor == a.id) input else null) }
                     }
                     expandedHost.addView(content)
+                    val ew2 = if (g.landscape && a?.kind == Kind.SYSTEM && input == null)
+                        minOf(g.expandedW, dp(300)) else g.expandedW
                     val heightCap = if (g.landscape) (g.screenH * 0.8f).roundToInt() else g.screenH / 2
                     content.measure(
-                        View.MeasureSpec.makeMeasureSpec(g.expandedW, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(ew2, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(heightCap, View.MeasureSpec.AT_MOST),
                     )
                     applyLook(a)
                     val eh = max(content.measuredHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt())
-                    lockHost(expandedHost, g.expandedW, eh)
+                    lockHost(expandedHost, ew2, eh)
                     if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
-                    animateTo(g.expandedW, eh, dp(8) + dp(26) * prefs.roundness)
+                    animateTo(ew2, eh, dp(8) + dp(26) * prefs.roundness)
                     if (swap) fadeIn(expandedHost, morphOutHost)
                 }
             }
@@ -1811,7 +1828,11 @@ class IslandOverlay(
             preferredId = next.id
             // Landscape never auto-expands: the next notification rises compact
             // in the poni and only opens when the user taps it.
-            if (wasExpanded && !geo.landscape) expand(next.id, userInitiated = false) else refresh()
+            if (wasExpanded && !geo.landscape) {
+                // Shrink halus dulu, baru next expand — no snatch.
+                refresh()
+                handler.postDelayed({ if (expandedId == null) expand(next.id, userInitiated = false) }, 420)
+            } else refresh()
             if (wasTouchHeld && isNotification(next)) {
                 // Finger is still down on the risen notification: keep its
                 // preview paused until release, then endNotificationTouch
@@ -2114,8 +2135,8 @@ class IslandOverlay(
             holdMs = { if (panelViaShake) PANEL_SHAKE_MS else PANEL_IDLE_MS },
         ).also { panelCallVolume = it }
 
-    /** Panel sliders side by side: media always, in-call only in a call.
-     *  Thin 48dp columns since 1.3.5 (was 64dp capsule pills). */
+
+    /** Panel sliders side by side: media always, in-call only in a call. */
     private fun panelVolumeBox(): LinearLayout {
         val box = panelVolumeBox ?: LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2145,48 +2166,19 @@ class IslandOverlay(
             holdMs = { VOLUME_PILL_MS },
         ).also { horizontalCallVolume = it }
 
-    /** Horizontal thin rows stacked (1.3.5): media always, in-call only
-     *  in a call. 32dp rows + 6dp card padding = 44dp single / 76dp dual. */
-    private fun horizontalVolumeBox(callActive: Boolean): LinearLayout {
+
+    /** Island volume rows (1.3.6): camera strip padding on top in
+     *  portrait, thin rows below; flush poni rows in landscape. */
+    private fun horizontalVolumeBox(callActive: Boolean, topPadPx: Int = 0): LinearLayout {
         val box = horizontalVolumeBox ?: LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
             addView(horizontalVolumeController().pill,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
             addView(horizontalCallVolumeController().pill,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
         }.also { horizontalVolumeBox = it }
         horizontalCallVolumeController().pill.isVisible = callActive
-        return box
-    }
-
-    private fun landVolumeController(): VolumeController =
-        landVolume ?: VolumeController(
-            vertical = true, touchPadDp = 8, activeId = VOLUME_ID,
-            stream = android.media.AudioManager.STREAM_MUSIC,
-            label = "Media volume", iconRes = R.drawable.ic_volume,
-            holdMs = { VOLUME_PILL_MS },
-        ).also { landVolume = it }
-
-    private fun landCallVolumeController(): VolumeController =
-        landCallVolume ?: VolumeController(
-            vertical = true, touchPadDp = 8, activeId = VOLUME_ID,
-            stream = android.media.AudioManager.STREAM_VOICE_CALL,
-            label = "Call volume", iconRes = R.drawable.ic_phone,
-            holdMs = { VOLUME_PILL_MS },
-        ).also { landCallVolume = it }
-
-    /** Landscape Dynamic Island sliders: thin vertical columns, side by side. */
-    private fun landVolumeBox(callActive: Boolean): LinearLayout {
-        val box = landVolumeBox ?: LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(landVolumeController().pill,
-                LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT))
-            addView(landCallVolumeController().pill,
-                LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT)
-                    .apply { marginStart = dp(6) })
-        }.also { landVolumeBox = it }
-        landCallVolumeController().pill.isVisible = callActive
+        box.setPadding(0, topPadPx, 0, dp(6))
         return box
     }
 
@@ -2236,7 +2228,7 @@ class IslandOverlay(
         // (that is exactly how 1.3.2 died on the A51).
         try {
             if (System.currentTimeMillis() - panelInfoAt > 30_000) loadPanelInfo()
-            val topPad = if (geo.landscape) dp(16) else geo.compactH + dp(6)
+            val topPad = if (geo.landscape) dp(12) else geo.compactH - dp(4)
             cachedTools(topPad)
             horizontalVolumeController() // pill view ready for the morph too
         } catch (_: Exception) {
@@ -2257,17 +2249,15 @@ class IslandOverlay(
         // mid-morph. Side margins still come from the poni28 formula.
         // Landscape poni keeps its float: notch at the edge, card 16dp
         // below it.
-        if (geo.landscape) return geo.expandedMargin
+        if (geo.landscape) return if (expandedId == VOLUME_ID) 0 else geo.expandedMargin
         // Horizontal volume pill (1.3.4): drop below the punch-hole so
         // the camera never cuts through the pill; the drop eases in with
-        // morph height and reverses on collapse (volumeDropped is kept
-        // until the pill is back at compact height). The tools panel
+        // The tools panel
         // needs no drop: its content already starts below the camera
         // (topPad = compactH + 6dp), so the vertical pill is clear.
-        if (expandedId == VOLUME_ID || volumeDropped) {
-            if (expandedId != null && expandedId != VOLUME_ID) volumeDropped = false
-            else return MorphLogic.volumeDropPx(geo.compactH, geo.camGap - dp(10), dp(10))
-        }
+        // 1.3.6: volume is the island growing around the camera, so it
+        // never drops away from it (the 1.3.4 drop read as a detached
+        // card under a separate camera dot).
         return 0
     }
 
@@ -2276,7 +2266,7 @@ class IslandOverlay(
         // drop must complete within that growth or it would settle still
         // overlapping the camera; cards ease over a longer range.
         MorphLogic.topOffsetPx(h, geo.compactH, expandedTopOffset(),
-            if (expandedId == VOLUME_ID || volumeDropped) dp(8) else dp(48))
+            if (expandedId == VOLUME_ID) dp(8) else dp(48))
 
     /** Top margin the morphing pill wants at height [h] (camera-centred
      *  when shorter than compact, expanded offset when taller). */
@@ -2319,7 +2309,7 @@ class IslandOverlay(
         pill.invalidateOutline()
         pill.invalidate()
         // Privacy dot sits at the morph edge, not the box edge.
-        privacyDot.translationX = -(pillBoxW - w) / 2f
+        privacyDot.translationX = -(pillBoxW - w) / 2f + privacyOffsetX
         pill.pivotX = pillBoxW / 2f
         pill.pivotY = h / 2f
     }
@@ -2443,15 +2433,19 @@ class IslandOverlay(
         val expanding = morphToH >= morphFromH
         // Overlapping curves with a floor: at no point are both layers near
         // transparent, so there is never a blank black frame.
-        v.alpha = if (morphOut == null) 0.55f + 0.45f * smooth(0f, 0.7f, tc)
-                  else 0.18f + 0.82f * smooth(0f, 0.62f, tc)
+        // 1.3.6: incoming content fades in late (its final-size text
+        // was clipped by the still-small pill and read as cut-off
+        // letters); the outgoing layer holds until then, so there is
+        // never an empty black frame either.
+        v.alpha = if (morphOut == null) 0.35f + 0.65f * smooth(0.25f, 0.85f, tc)
+                  else smooth(0.38f, 0.88f, tc)
         val scale = (if (expanding) 0.94f else 0.97f) + (if (expanding) 0.06f else 0.03f) * tc
         v.scaleX = scale; v.scaleY = scale
         v.translationY = (1f - tc) * dp(if (expanding) 7 else -4).toFloat()
         morphOut?.let { o ->
             // Answer pill lives in outgoing compact: hold it a little longer so
             // the green pill reads as morphing into the big button, not vanishing.
-            o.alpha = 1f - smooth(0.25f, 0.85f, tc)
+            o.alpha = 1f - smooth(0.30f, 0.80f, tc)
             val os = 1f - 0.035f * tc; o.scaleX = os; o.scaleY = os
             o.translationY = MorphLogic.outgoingDy(expanding, tc, dp(5).toFloat())
         }
@@ -2464,7 +2458,7 @@ class IslandOverlay(
             d.alpha = smooth(0.32f, 0.88f, tc)
             d.translationX = (1f - tc) * dp(22).toFloat()
         }
-        if (privacyDot.isVisible) privacyDot.alpha = 0.25f + 0.75f * kotlin.math.abs(2f * tc - 1f)
+        if (privacyDot.isVisible) privacyDot.alpha = 1f
     }
 
     private fun resetMorphView(v: View?) {
@@ -3287,6 +3281,23 @@ class IslandOverlay(
         }
         expandedId = null
         if (wasInput) endInput()
+        // Polite queue transition (1.3.6): a finished message peek
+        // shrinks to its own compact form first; only then does the
+        // active call morph back in. One-step expanded-WhatsApp ->
+        // compact-Discord read as the call snatching the island.
+        val activeCall = IslandRepository.activities.value.values
+            .firstOrNull { it.kind == Kind.CALL && !it.incoming && isVisible(it) }
+        if (expA != null && isNotification(expA) && activeCall != null && !geo.landscape) {
+            preferredId = expA.id
+            refresh(force = true)
+            handler.postDelayed({
+                if (expandedId == null && preferredId == expA.id) {
+                    preferredId = activeCall.id
+                    refresh()
+                }
+            }, 460)
+            return
+        }
         refresh(force = true)
     }
 
@@ -3296,7 +3307,12 @@ class IslandOverlay(
         if (input != null) return
         val a = IslandRepository.get(id) ?: return
         // Ringing calls pop even when preview peeks are turned off.
-        if (!prefs.peek && !(a.kind == Kind.CALL && a.incoming)) return
+        // 1.3.6 poni restore: a landscape notification's compact poni is
+        // its resting surface (tap to expand), not an auto-peek, so the
+        // peek toggle must not swallow it — that is how the poni
+        // vanished while the side pill kept working.
+        val landscapePoni = geo.landscape && isNotification(a)
+        if (!prefs.peek && !(a.kind == Kind.CALL && a.incoming) && !landscapePoni) return
         if (!isVisible(a)) {
             // Remember foreground-suppressed peeks so leaving the app replays them.
             if (foregroundSuppressionApplies(a)) suppressedPeekIds += id
@@ -3323,7 +3339,12 @@ class IslandOverlay(
             (expandedId == activeCall.id ||
                 IslandRepository.get(expandedId!!)?.let { isNotification(it) } == true)
         if (expandedId != null && expandedId != id && stickyPeekId == null &&
-            a.kind != Kind.CALL && !replacingCallPeek) return
+            a.kind != Kind.CALL && !replacingCallPeek && !landscapePoni) return
+        // A poni notification replaces a transient panel (volume/tools)
+        // instead of being dropped behind it; a user-opened notification
+        // or ringing call still owns the island.
+        if (landscapePoni && expandedId != null && expandedId != id &&
+            (userExpandedNotificationId != null || stickyPeekId != null)) return
         // A re-post of the notification under the user's finger / opened by
         // them must not restart the preview timer or drop the hold.
         if (expandedId == id && (touchHeldNotificationId == id || userExpandedNotificationId == id)) {
@@ -3335,7 +3356,7 @@ class IslandOverlay(
             // expanded below so answer/decline are clear.) The repository
             // expiry (preview + grace) bounds how long the compact poni stays.
             preferredId = id
-            if (expandedId == id) expandedId = null
+            if (expandedId == id || isPanel(expandedId)) expandedId = null
             stickyPeekId = null
             if (activeCall != null) {
                 // Peek only: hand the poni back after the preview; the

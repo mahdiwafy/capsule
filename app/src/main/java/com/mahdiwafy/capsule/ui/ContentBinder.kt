@@ -185,12 +185,12 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val hidden = host.hideContent(a)
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), topPad, dp(18), dp(18))
+            setPadding(dp(14), topPad, dp(14), dp(14))
         }
 
         // Header: artwork | title + text | accessory
         val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val big = dp(52)
+        val big = dp(44)
         header.addView(leading(a, big), LinearLayout.LayoutParams(big, big))
         val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val title = if (hidden) (a.appLabel ?: "New message") else a.title
@@ -209,7 +209,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         } else if (!body.isNullOrBlank()) {
             texts.addView(label(body, pal.fg2, 14f, maxLines = when (a.kind) { Kind.MESSAGE, Kind.GENERIC, Kind.NOTE -> 8; else -> 3 }))
         }
-        header.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })
+        header.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10); marginEnd = dp(6) })
 
         when {
             a.kind == Kind.MEDIA -> header.addView(
@@ -254,9 +254,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             if (acts.isNotEmpty() && a.kind != Kind.MEDIA) {
                 val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
                 acts.forEach { act ->
-                    row.addView(actionButton(act, a), LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+                    row.addView(actionButton(act, a), LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
                 }
-                col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+                col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
             }
         }
         return col

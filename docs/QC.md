@@ -60,3 +60,81 @@ Robolectric di atas; test notifikasi nyata menyusul saat Redroid siap.
 Setiap rilis melaporkan: hasil per state (lolos/tidak), path bukti
 screenshot, temuan yang diperbaiki selama QC, dan status test notifikasi
 nyata (hasil, atau alasan belum bisa).
+
+## 5. Instruksi Wafy — yang masih berlaku vs yang dieliminasi (permanen, 1.3.6)
+
+QC wajib cek regresi terhadap daftar ini tiap rilis. Instruksi yang
+sudah dieliminasi TIDAK boleh hidup lagi; instruksi berlaku tidak
+boleh hilang diam-diam (poni landscape hilang di 1.3.5 karena QC
+tidak mengecek daftar ini).
+
+### Masih berlaku — cek tiap rilis
+
+- [ ] **Poni landscape**: ongoing di kamera sisi (side pill),
+  notifikasi poni atas-tengah compact, tap expand, ringing expand
+  dulu. Default TIDAK hide landscape (hide = opt-in).
+- [ ] **Privacy dot di dalam island, kiri kamera**: dimepetkan di
+  samping kiri kamera (kanan mostly teks), compact + expanded;
+  landscape mengikuti sisi kamera. Bukan pojok kartu, tidak menimpa
+  ikon/teks, tidak dobel dot sistem.
+- [ ] **Volume menyatu island**: slider morph dari island itu
+  sendiri, satu bentuk — portrait island tumbuh mengelilingi kamera
+  (strip kamera + baris slider), landscape poni tumbuh jadi volume
+  island flush atas. Bukan kartu terpisah tengah/bawah/samping.
+- [ ] **Relative sliding**: drag mengikuti delta jari dari titik
+  mulai, tap tidak melompat.
+- [ ] **Dua slider media + in-call** saat telepon aktif, satu saat tidak.
+- [ ] **Varian shake persis System / Dynamic Island / Panel.**
+- [ ] **Panel: info kiri, slider kanan** (yang ditap/digeser kanan).
+- [ ] **Animasi Apple**: cepat di awal, lambat di akhir
+  (front-loaded ease-out / spring ζ≈0.86), morph tanpa layout
+  per-frame, tidak ada frame hitam kosong, teks tidak terpotong.
+- [ ] **Shake selalu aktif tanpa buka app**: listener register
+  lagi setelah screen off/on, lock/unlock, dan service restart
+  (retry + watchdog), tetap hanya screen-on unlocked (baterai).
+- [ ] **Rain alert** benar-benar fire (jendela 60 mnt, sudah hujan
+  pun alert, maks 1x/2 jam).
+- [ ] **Notifikasi saat call**: ringing tertinggi & eksklusif;
+  **active call di bawah MESSAGE** (sudah diangkat = queue
+  circle/dot, pesan peek ambil main spot), kembali setelah pesan
+  selesai dengan transisi halus dua tahap (shrink dulu, baru call
+  morph kembali — tidak menyambar). Generic = queue circle.
+- [ ] **Logo biru** glass pill (ikon launcher + README).
+- [ ] **Outline opsi** on/off berfungsi semua bentuk.
+- [ ] **Backup/restore** setting utuh, backup lama tetap bisa restore.
+- [ ] Expanded proporsional: tidak ada ruang kosong kanan
+  berlebihan; landscape maks ~380dp standar.
+- [ ] Side pill landscape pendek proporsional, tidak panjang kosong.
+
+### Sudah dieliminasi / diganti — jangan dihidupkan lagi
+
+- Slider capsule/pill gemuk 48dp & oval hitam (diganti baris tipis
+  1.3.5); volume card drop di bawah kamera terpisah (1.3.4, diganti
+  morph menyatu 1.3.6); slider vertikal landscape kartu tinggi
+  tengah-atas (diganti poni volume 1.3.6).
+- Privacy dot pojok kartu / pojok kanan atas dekat dot sistem.
+- Active call prioritas tertinggi mengunci island & memfilter
+  notifikasi (diganti: di bawah MESSAGE, 1.3.6); transisi queue
+  menyambar satu langkah.
+- Hide landscape sebagai default; expanded landscape 470/560/640dp;
+  side pill tetap 140–180dp.
+- Shake wiggle dua arah / shake keras; slider absolut tap-to-jump;
+  varian slider selain tiga di atas.
+- Patch premium / unlock fitur berbayar app lain; PR upstream
+  tanpa diminta; install/release tanpa perintah Wafy.
+
+### Cara cek per item
+
+Screenshot QC state berubah (render + DILIHAT, proporsi dinilai
+kritis) untuk visual; unit test untuk logika (prioritas call,
+relative sliding, rain window, backup); Redroid notifikasi nyata
+bila tersedia. Laporkan hasil per item di handoff rilis — item
+yang tidak dicek disebut tidak dicek, bukan dianggap lolos.
+
+## 6. Hasil QC 1.3.6
+
+Bukti: `docs/screenshots/app/qc-136-portrait.png` (compact →
+volume single/dual menyatu kamera, dot kiri kamera) dan
+`qc-136-landscape.png` (side pill + poni compact, poni volume,
+expanded notifikasi/DND 380dp). Detail per item di CHANGELOG 1.3.6
+dan laporan rilis.

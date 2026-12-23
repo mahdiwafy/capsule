@@ -16,6 +16,20 @@ import kotlin.math.sin
  * gravity = +y. A sideways flick is linear acceleration along x.
  */
 class ShakeDetectorTest {
+    @org.junit.Test fun shakeLifecycleStaysAlive() {
+        // Screen on + unlocked + enabled: listener must be registered
+        // (the 1.3.5 bug: SCREEN_ON while locked unregistered and
+        // nothing re-registered until the app was opened).
+        org.junit.Assert.assertTrue(ShakeLifecycle.shouldRegister(true, true, false))
+        org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(true, true, true))
+        org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(true, false, false))
+        org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(false, true, false))
+        // Watchdog: registered but silent >5s = dropped by system.
+        org.junit.Assert.assertTrue(ShakeLifecycle.needsReregister(true, 1_000, 7_000))
+        org.junit.Assert.assertFalse(ShakeLifecycle.needsReregister(true, 1_000, 3_000))
+        org.junit.Assert.assertFalse(ShakeLifecycle.needsReregister(false, 1_000, 99_000))
+    }
+
     private val g = ShakeDetector.GRAVITY
 
     /** Rest samples so the gravity filter and baseline settle. */

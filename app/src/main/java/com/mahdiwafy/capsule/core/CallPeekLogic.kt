@@ -15,6 +15,18 @@ package com.mahdiwafy.capsule.core
  * queue circle beside the call. Pure Kotlin so it is unit-tested.
  */
 object CallPeekLogic {
+    /**
+     * Wafy (1.3.6): a RINGING call is still priority one, but once
+     * answered it drops BELOW a message peek (85) — the message takes
+     * the main spot and the active call becomes the queue circle/dot,
+     * returning when the message finishes. 65 keeps it above media.
+     */
+    fun effectivePriority(kind: Kind, incoming: Boolean, base: Int): Int = when {
+        kind == Kind.CALL && incoming -> 100
+        kind == Kind.CALL -> 65
+        else -> base
+    }
+
     /** Important enough to peek over an active call. */
     fun isImportant(kind: Kind): Boolean = kind == Kind.MESSAGE || kind == Kind.SYSTEM
 

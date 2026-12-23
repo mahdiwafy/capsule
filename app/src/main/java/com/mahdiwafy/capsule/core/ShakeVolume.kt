@@ -10,7 +10,10 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import kotlin.math.sqrt
 
 /**
@@ -235,6 +238,15 @@ class ShakeDetector(sensitivity: Int = 2) {
  * roll hold, flick-to-panel latency drops from ~120-160 ms to ~40-60 ms.
  * The extra samples only run screen-on/unlocked. No wakelock anywhere.
  */
+/** Pure lifecycle decisions (unit-tested, 1.3.6 shake-stays-alive). */
+object ShakeLifecycle {
+    fun shouldRegister(enabled: Boolean, interactive: Boolean, locked: Boolean): Boolean =
+        enabled && interactive && !locked
+    /** Registered on paper but no samples: the system dropped us. */
+    fun needsReregister(registered: Boolean, lastEventAtMs: Long, nowMs: Long): Boolean =
+        registered && lastEventAtMs > 0 && nowMs - lastEventAtMs > 5_000L
+}
+
 class ShakeVolumeMonitor(
     private val ctx: Context,
     private val prefs: Prefs,
@@ -245,12 +257,41 @@ class ShakeVolumeMonitor(
     private val detector = ShakeDetector(prefs.shakeSensitivity)
     private var registered = false
     private var started = false
+    private var lastEventAtMs = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    // 1.3.6: SCREEN_ON fires while the keyguard is still locked, so a
+    // single refresh() there unregisters and — with swipe/no lock,
+    // where USER_PRESENT may never come — nothing ever re-registered
+    // until the app was opened. Retry briefly after screen-on, and a
+    // cheap watchdog re-registers if samples stop or a broadcast was
+    // missed. Sensor itself still runs only screen-on + unlocked.
+    private val retry = Runnable { refresh() }
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!started) return
+            val interactive = ctx.getSystemService(PowerManager::class.java)?.isInteractive == true
+            val locked = ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+            if (ShakeLifecycle.shouldRegister(prefs.shakeVolume, interactive, locked)) {
+                if (!registered) register()
+                else if (ShakeLifecycle.needsReregister(registered, lastEventAtMs, SystemClock.uptimeMillis())) {
+                    unregister(); register()
+                }
+            } else if (registered) unregister()
+            handler.postDelayed(this, 30_000L)
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> unregister()
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> refresh()
+                Intent.ACTION_SCREEN_OFF -> { handler.removeCallbacks(retry); unregister() }
+                Intent.ACTION_SCREEN_ON -> {
+                    refresh()
+                    handler.removeCallbacks(retry)
+                    handler.postDelayed(retry, 800L)
+                    handler.postDelayed(retry, 2_500L)
+                }
+                Intent.ACTION_USER_PRESENT, Intent.ACTION_USER_UNLOCKED -> refresh()
             }
         }
     }
@@ -262,13 +303,17 @@ class ShakeVolumeMonitor(
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_USER_UNLOCKED)
         })
         refresh()
+        handler.removeCallbacks(watchdog)
+        handler.postDelayed(watchdog, 30_000L)
     }
 
     fun stop() {
         if (!started) return
         started = false
+        handler.removeCallbacks(retry); handler.removeCallbacks(watchdog)
         unregister()
         try { ctx.unregisterReceiver(screenReceiver) } catch (_: Exception) {}
     }
@@ -279,7 +324,7 @@ class ShakeVolumeMonitor(
         detector.sensitivity = prefs.shakeSensitivity
         val interactive = ctx.getSystemService(PowerManager::class.java)?.isInteractive == true
         val locked = ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (prefs.shakeVolume && interactive && !locked) register() else unregister()
+        if (ShakeLifecycle.shouldRegister(prefs.shakeVolume, interactive, locked)) register() else unregister()
     }
 
     private fun register() {
@@ -287,6 +332,7 @@ class ShakeVolumeMonitor(
         val accel = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         detector.reset()
         registered = sensors.registerListener(this, accel, SAMPLE_PERIOD_US)
+        if (registered) lastEventAtMs = SystemClock.uptimeMillis()
     }
 
     private fun unregister() {
@@ -297,6 +343,7 @@ class ShakeVolumeMonitor(
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        lastEventAtMs = SystemClock.uptimeMillis()
         val v = event.values
         if (v.size < 3) return
         // event.timestamp is ns since boot; detector works in ms.

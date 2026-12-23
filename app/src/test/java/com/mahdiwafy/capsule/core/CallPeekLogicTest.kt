@@ -2,6 +2,7 @@ package com.mahdiwafy.capsule.core
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CallPeekLogicTest {
@@ -39,6 +40,14 @@ class CallPeekLogicTest {
         assertFalse(CallPeekLogic.showsInMain(Kind.MESSAGE, false, true, false))
         assertFalse(CallPeekLogic.showsInMain(Kind.MESSAGE, true, true, false))
         assertTrue(CallPeekLogic.showsInMain(Kind.CALL, true, true, false))
+    }
+
+    @Test fun activeCallBelowMessageRingingHighest() {
+        // Wafy 1.3.6: answered call = queue dot under a message peek.
+        assertEquals(100, CallPeekLogic.effectivePriority(Kind.CALL, true, 100))
+        assertEquals(65, CallPeekLogic.effectivePriority(Kind.CALL, false, 100))
+        assertTrue(CallPeekLogic.effectivePriority(Kind.CALL, false, 100) <
+            CallPeekLogic.effectivePriority(Kind.MESSAGE, false, Kind.MESSAGE.basePriority))
     }
 
     @Test fun noCallPeeksAsBefore() {

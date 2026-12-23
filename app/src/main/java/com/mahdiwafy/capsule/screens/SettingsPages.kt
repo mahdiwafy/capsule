@@ -156,7 +156,7 @@ class SettingsPages(private val a: AppCompatActivity, private val hig: Hig, priv
         val h = hig.section(column, "Hide")
         sw(h, "Message text on lock screen", Prefs.PRIVACY_LOCK, true)
         sw(h, "While its app is open", Prefs.HIDE_FG_APP, true)
-        sw(h, "In landscape", Prefs.HIDE_LANDSCAPE, true)
+        sw(h, "In landscape", Prefs.HIDE_LANDSCAPE, false)
         sw(h, "In full-screen apps", Prefs.HIDE_FULLSCREEN, false, "Experimental")
     }
 
