@@ -1,5 +1,13 @@
 # Changelog
 
+## Capsule 1.4.2 (23 Dec 2026): Frozen instructions, dot axis, rain 30m, pill min/max, circles behind expanded
+- docs/INSTRUCTIONS.md is the single frozen instruction list; old QC gate deprecated (unreliable), replaced by unit tests + real-phone test by Wafy. No QC-pass claims.
+- Privacy dot centre Y = island row centre automatically (was glued top-left when OEM cutout rect centre sat above the hole).
+- Rain/weather check every 30 minutes (was 45), as informative as possible.
+- Compact pill min width floor restored (Discord too short in 1.4.1), max 340dp (Telegram filled screen).
+- Expanded: queue circles stack behind the pill, invisible, never shifted sideways to the corner.
+- Landscape poni circles = poni height, aligned with the poni (were capped 34dp, smaller/misaligned).
+
 ## Capsule 1.4.1 (23 Dec 2026): Answered call is ordinary ongoing, measured pill width
 - Ringing priority one; answered call priority 45 below message/system/flashlight(88)/timer/media/live/progress, not forced side/preferred, swipeable queue, never disappears while answered.
 - Compact pill width measured from content, length floor removed; landscape poni content-sized.

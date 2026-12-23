@@ -92,4 +92,10 @@ object MorphLogic {
         val natural = pillWPx / 2 + gapPx + circleSizePx / 2
         return min(natural, max(maxOffsetPx, 0))
     }
+
+    /** 1.4.2 expanded: circle centre offset so the circle lies fully
+     *  behind the expanded pill (stacked, invisible), not shifted
+     *  sideways out to the corner. */
+    fun expandedCircleOffsetPx(pillWPx: Int, circleSizePx: Int): Int =
+        max(0, pillWPx / 2 - circleSizePx / 2)
 }

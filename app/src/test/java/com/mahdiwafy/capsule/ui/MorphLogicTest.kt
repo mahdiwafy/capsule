@@ -93,4 +93,11 @@ class MorphLogicTest {
         val two = MorphLogic.circleCenterOffsetPx(1000, 102, 18, 477)
         assertEquals(one, two)
     }
+
+    @Test fun expandedCirclesStackBehindPill() {
+        // Circle fully inside expanded pill width: centre offset +
+        // radius == pill half width, nothing pokes out sideways.
+        assertEquals(449, MorphLogic.expandedCircleOffsetPx(1000, 102))
+        assertEquals(0, MorphLogic.expandedCircleOffsetPx(80, 102))
+    }
 }

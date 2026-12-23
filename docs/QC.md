@@ -1,3 +1,5 @@
+> DEPRECATED 1.4.2: QC gate ini tidak reliable (lolos di server, gagal di HP asli). Diganti unit test + test HP asli oleh Wafy. Lihat docs/INSTRUCTIONS.md. Jangan klaim QC lolos.
+
 # QC gate — wajib sebelum rilis dinyatakan selesai
 
 Aturan permanen mulai **Capsule 1.3.5** (Wafy, 23 Dec 2026, setelah slider

@@ -43,6 +43,12 @@ object PrivacyDotLogic {
 
     fun portraitCenterYPx(camCenterYPx: Int): Float = camCenterYPx.toFloat()
 
+    /** 1.4.2: dot centre Y = island row centre (pill top + compactH/2),
+     *  so it is always vertically centred in the pill even when the OEM
+     *  cutout rect centre sits above the real hole (dot glued top-left). */
+    fun portraitRowCenterYPx(pillTopPx: Int, compactHPx: Int): Float =
+        pillTopPx + compactHPx / 2f
+
     /** Offset from the pill/camera centre, for the (hidden) in-pill dot. */
     fun portraitOffsetXPx(camDPx: Int, dotSizePx: Int, gapPx: Int): Float =
         -(camDPx / 2f + gapPx + dotSizePx / 2f)

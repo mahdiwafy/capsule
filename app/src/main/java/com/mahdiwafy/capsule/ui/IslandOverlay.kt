@@ -296,7 +296,7 @@ class IslandOverlay(
             cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterYPx(geo.camCenterY, geo.camD, size, gap).toInt()
         } else {
             cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterXPx(geo.camCenterX, geo.camD, size, gap).toInt()
-            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterYPx(geo.camCenterY).toInt()
+            cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitRowCenterYPx(geo.top, geo.compactH).toInt()
         }
         val x = cxPx - size / 2; val y = cyPx - size / 2
         val color = com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value)
@@ -1144,7 +1144,8 @@ class IslandOverlay(
 
     private fun applyBubble(host: FrameLayout, v: FloatArray) {
         host.scaleX = v[0]; host.scaleY = v[0]
-        host.alpha = ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        host.alpha = if (mode == Mode.EXPANDED) 0f
+            else ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f) // 1.4.2 behind expanded pill
         (if (host === bubble) bubbleShadow else leftBubbleShadow).setStrength(host.alpha)
         // 1.4.0: NO pill compensation translation. The pill is centred
         // in the root FrameLayout by gravity and circles are placed by
@@ -1170,7 +1171,11 @@ class IslandOverlay(
         val size = (bubbleW - dp(6)).coerceAtLeast(1)
         val centre = geo.cx + if (geo.landscape) 0 else dp(prefs.offsetX)
         val maxOffset = minOf(centre, geo.screenW - centre) - dp(4) - size / 2
-        val offset = MorphLogic.circleCenterOffsetPx(curW.coerceAtLeast(1), size, dp(6), maxOffset)
+        // 1.4.2: expanded -> circles stack BEHIND the pill (fully
+        // inside its width, invisible), never shifted out to the corner.
+        val offset = if (mode == Mode.EXPANDED)
+            MorphLogic.expandedCircleOffsetPx(curW.coerceAtLeast(1), size)
+        else MorphLogic.circleCenterOffsetPx(curW.coerceAtLeast(1), size, dp(6), maxOffset)
         // Host is bubbleW wide (circle + 6dp gap on the pill side);
         // host centre sits bubbleW/2 - size/2 = 3dp beyond the circle
         // centre toward the pill... circle is flush with the host's
@@ -1823,9 +1828,13 @@ class IslandOverlay(
                     // Symmetric around the camera (MorphLogic): slot
                     // width from measured content, old factor width as
                     // the floor, screen minus queue circles as the cap.
-                    val maxW = (g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(g.camGap + dp(40))
+                    // 1.4.2 min/max: floor = geo.compactW (Discord was
+                    // too short in 1.4.1), cap 340dp (Telegram filled the
+                    // screen); circles still reserve their room.
+                    val maxW = minOf(dp(340), g.screenW - dp(24) - bubbleW * 2)
+                        .coerceAtLeast(g.camGap + dp(40))
                     val w = MorphLogic.compactWidthPx(
-                        leftNeed, rightNeed, g.camGap, 0, maxW) // 1.4.1 measured content only, no length floor
+                        leftNeed, rightNeed, g.camGap, g.compactW, maxW)
                     lockHost(compactRow, w, g.compactH)
                     animateTo(w, g.compactH, pillRadius(g.compactH))
                 }
@@ -1974,8 +1983,8 @@ class IslandOverlay(
             }
         }
         val size = when {
+            geo.landscape -> (geo.compactH * 0.82f).roundToInt() // 1.4.2 = poni height, aligned
             callLeft -> minOf(geo.compactH, dp(34))
-            geo.landscape -> minOf((geo.compactH * 0.82f).roundToInt(), dp(34))
             else -> geo.compactH
         }
         callLeftSize = size
