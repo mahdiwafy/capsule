@@ -100,19 +100,46 @@ class Prefs(context: Context) {
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
     val privacyDotOffsetYDp get() = sp.getInt(PRIVACY_DOT_OFFSET_Y, 0)
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
-    /** Landscape notch width scale % (1.4.4, renamed from poni 1.4.6;
-     *  the stored key keeps its old name so settings carry over).
-     *  100 = content width inside the notch design floor/cap. */
-    val notchWidthScale get() = sp.getInt(PONI_WIDTH_SCALE, 100).coerceIn(60, 160) / 100f
-    /** Landscape notch length (hanging height) scale % (1.4.4);
-     *  100 = 0.82 x compactH. Queue circles follow it automatically. */
-    val notchLengthScale get() = sp.getInt(PONI_LENGTH_SCALE, 100).coerceIn(60, 160) / 100f
+    /** Landscape notch width in dp (1.4.7: absolute dp, not percent —
+     *  Wafy: percent is not reliable for this). 150-320, default 210.
+     *  Migrates the old poni_width_scale % (100% ~= 210dp of typical
+     *  content width) when the dp key has never been written, so an
+     *  existing user's notch does not jump. */
+    val notchWidthDp get() = if (sp.contains(NOTCH_WIDTH_DP))
+        sp.getInt(NOTCH_WIDTH_DP, NOTCH_WIDTH_DEFAULT_DP)
+            .coerceIn(NOTCH_WIDTH_MIN_DP, NOTCH_WIDTH_MAX_DP)
+    else LandscapeSizeLogic.migratePercent(
+        sp.getInt(PONI_WIDTH_SCALE, 100), NOTCH_WIDTH_DEFAULT_DP,
+        NOTCH_WIDTH_MIN_DP, NOTCH_WIDTH_MAX_DP)
+    /** Landscape notch length (hanging height) in dp (1.4.7);
+     *  24-56, default 36 (~0.82 x compactH on Wafy's phone, the old
+     *  100%). Queue circles follow it automatically. Migrates the
+     *  old poni_length_scale % the same way. */
+    val notchLengthDp get() = if (sp.contains(NOTCH_LENGTH_DP))
+        sp.getInt(NOTCH_LENGTH_DP, NOTCH_LENGTH_DEFAULT_DP)
+            .coerceIn(NOTCH_LENGTH_MIN_DP, NOTCH_LENGTH_MAX_DP)
+    else LandscapeSizeLogic.migratePercent(
+        sp.getInt(PONI_LENGTH_SCALE, 100), NOTCH_LENGTH_DEFAULT_DP,
+        NOTCH_LENGTH_MIN_DP, NOTCH_LENGTH_MAX_DP)
+    /** Extra touch area around the landscape notch in dp (1.4.7):
+     *  0-48, default 28 = the old fixed grab room (28dp each side,
+     *  compact notch touch height = notch + 2x this, ~96dp before). */
+    val notchTouchAreaDp get() = sp.getInt(NOTCH_TOUCH_AREA_DP, NOTCH_TOUCH_AREA_DEFAULT_DP)
+        .coerceIn(NOTCH_TOUCH_AREA_MIN_DP, NOTCH_TOUCH_AREA_MAX_DP)
     // 1.4.6: no Width % and no Circle size setting. Width was redundant
     // with pill min/max; circles follow the pill/notch size. Old
     // width_scale / circle_size_scale keys in a restored backup are
     // simply never read again.
-    /** Landscape side-pill size scale % (1.4.4); 100 = 1.4.3. */
-    val sidePillScale get() = sp.getInt(SIDE_PILL_SCALE, 100).coerceIn(70, 140) / 100f
+    /** Landscape side-pill width in dp (1.4.7: absolute dp, not
+     *  percent); 28-64, default 42 (~0.82 x compactH + 4dp, the old
+     *  100%). Content slots scale with it proportionally. Migrates
+     *  the old side_pill_scale % when the dp key was never written. */
+    val sidePillDp get() = if (sp.contains(SIDE_PILL_DP))
+        sp.getInt(SIDE_PILL_DP, SIDE_PILL_DEFAULT_DP)
+            .coerceIn(SIDE_PILL_MIN_DP, SIDE_PILL_MAX_DP)
+    else LandscapeSizeLogic.migratePercent(
+        sp.getInt(SIDE_PILL_SCALE, 100), SIDE_PILL_DEFAULT_DP,
+        SIDE_PILL_MIN_DP, SIDE_PILL_MAX_DP)
     /** Privacy dot diameter dp (1.4.4); default 7 = PrivacyDotLogic.SIZE_DP. */
     val privacyDotSizeDp get() = sp.getInt(PRIVACY_DOT_SIZE, PrivacyDotLogic.SIZE_DP).coerceIn(4, 14)
     val heightScale get() = sp.getInt(HEIGHT_SCALE, 100) / 100f
@@ -141,7 +168,8 @@ class Prefs(context: Context) {
     fun resetLook() = sp.edit().remove("width_scale").remove(HEIGHT_SCALE).remove(ROUNDNESS)
         .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y)
         .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y)
-        .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove("circle_size_scale").remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE).apply()
+        .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove("circle_size_scale").remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE)
+        .remove(NOTCH_WIDTH_DP).remove(NOTCH_LENGTH_DP).remove(NOTCH_TOUCH_AREA_DP).remove(SIDE_PILL_DP).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -226,9 +254,25 @@ class Prefs(context: Context) {
         const val PILL_MAX_WIDTH = "pill_max_width"
         const val PRIVACY_DOT_OFFSET_X = "privacy_dot_offset_x"
         const val PRIVACY_DOT_OFFSET_Y = "privacy_dot_offset_y"
-        const val PONI_WIDTH_SCALE = "poni_width_scale"
-        const val PONI_LENGTH_SCALE = "poni_length_scale"
-        const val SIDE_PILL_SCALE = "side_pill_scale"
+        const val PONI_WIDTH_SCALE = "poni_width_scale" // legacy % (pre-1.4.7), migrated on read
+        const val PONI_LENGTH_SCALE = "poni_length_scale" // legacy %
+        const val SIDE_PILL_SCALE = "side_pill_scale" // legacy %
+        const val NOTCH_WIDTH_DP = "notch_width_dp"
+        const val NOTCH_LENGTH_DP = "notch_length_dp"
+        const val NOTCH_TOUCH_AREA_DP = "notch_touch_area_dp"
+        const val SIDE_PILL_DP = "side_pill_dp"
+        const val NOTCH_WIDTH_MIN_DP = 150
+        const val NOTCH_WIDTH_MAX_DP = 320
+        const val NOTCH_WIDTH_DEFAULT_DP = 210
+        const val NOTCH_LENGTH_MIN_DP = 24
+        const val NOTCH_LENGTH_MAX_DP = 56
+        const val NOTCH_LENGTH_DEFAULT_DP = 36
+        const val NOTCH_TOUCH_AREA_MIN_DP = 0
+        const val NOTCH_TOUCH_AREA_MAX_DP = 48
+        const val NOTCH_TOUCH_AREA_DEFAULT_DP = 28
+        const val SIDE_PILL_MIN_DP = 28
+        const val SIDE_PILL_MAX_DP = 64
+        const val SIDE_PILL_DEFAULT_DP = 42
         const val PRIVACY_DOT_SIZE = "privacy_dot_size"
         const val PILL_MIN_WIDTH_MIN_DP = 100
         const val PILL_MIN_WIDTH_MAX_DP = 160
@@ -277,4 +321,18 @@ object PillWidthLogic {
         val max = maxDp.coerceIn(Prefs.PILL_MAX_WIDTH_MIN_DP, Prefs.PILL_MAX_WIDTH_MAX_DP)
         return min to maxOf(max, min)
     }
+}
+
+/** Pure landscape-size migration (1.4.7), unit-tested. */
+object LandscapeSizeLogic {
+    /**
+     * Convert a legacy percent setting (100 = the old design size,
+     * [defaultDp]) into absolute dp, clamped into the new range, so
+     * upgrading / restoring an old backup keeps roughly the size the
+     * user had instead of jumping to the default.
+     */
+    fun migratePercent(percent: Int, defaultDp: Int, minDp: Int, maxDp: Int): Int =
+        (defaultDp * percent.coerceIn(10, 400) / 100f).let {
+            kotlin.math.round(it).toInt()
+        }.coerceIn(minDp, maxDp)
 }

@@ -2,6 +2,7 @@ package com.mahdiwafy.capsule
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -70,6 +71,14 @@ class PageActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 1.4.7 (Wafy): the Landscape customization page rotates the
+        // phone to landscape itself, so the notch/island preview is
+        // real landscape without turning the phone by hand. Every
+        // other page restores the normal (unspecified) orientation,
+        // so landscape never sticks outside this page.
+        requestedOrientation = if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         if (key == SettingsPages.PAGE_TOOLS || key == SettingsPages.PAGE_DIAGNOSTICS || key == SettingsPages.PAGE_SMART ||
             key == SettingsPages.PAGE_LOOK) pages.build(key)
         // Preview in the real overlay while this page is in front.
@@ -77,6 +86,10 @@ class PageActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // Leaving the Landscape page (back / tab / background):
+        // orientation back to normal before the next page shows.
+        if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         // Leaving the page / app background: preview disappears and
         // the real island state is restored by the overlay.
         if (previewMode(key) != null) CustomizePreview.stop()

@@ -33,6 +33,11 @@ class BackupTest {
             "circle_size_scale" to 120,
             "side_pill_scale" to 90,
             "privacy_dot_size" to 10,
+            // 1.4.7 settings: landscape sizes in dp + notch touch area.
+            "notch_width_dp" to 240,
+            "notch_length_dp" to 40,
+            "notch_touch_area_dp" to 36,
+            "side_pill_dp" to 48,
         ),
         "plugins" to mapOf<String, Any?>("enabled_weather" to true, "enabled_calendar" to false),
         "plugin_calendar" to mapOf<String, Any?>("lead" to 30, "calendars" to setOf("4", "7")),
@@ -65,6 +70,10 @@ class BackupTest {
         assertEquals(120, data.files["island"]?.get("circle_size_scale"))
         assertEquals(90, data.files["island"]?.get("side_pill_scale"))
         assertEquals(10, data.files["island"]?.get("privacy_dot_size"))
+        assertEquals(240, data.files["island"]?.get("notch_width_dp"))
+        assertEquals(40, data.files["island"]?.get("notch_length_dp"))
+        assertEquals(36, data.files["island"]?.get("notch_touch_area_dp"))
+        assertEquals(48, data.files["island"]?.get("side_pill_dp"))
         assertEquals(false, data.files["plugins"]?.get("enabled_calendar"))
         assertEquals(setOf("4", "7"), data.files["plugin_calendar"]?.get("calendars"))
         assertEquals(-7.25f, data.files["plugin_weather"]?.get("lat"))

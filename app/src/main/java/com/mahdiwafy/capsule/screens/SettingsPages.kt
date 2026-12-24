@@ -65,6 +65,12 @@ class SettingsPages(
         s.add(hig.slider(title, from, to, prefs.sp.getInt(key, def.toInt()).toFloat(), step = step,
             format = format ?: { "${it.toInt()}$unit" }) { prefs.setInt(key, it.toInt()); onPreviewChange(key) })
 
+    /** dp slider whose initial value is the resolved (migrated) pref. */
+    private fun dpSlider(s: Hig.Section, title: String, key: String,
+                         minDp: Int, maxDp: Int, valueDp: Int, step: Float = 1f) =
+        s.add(hig.slider(title, minDp.toFloat(), maxDp.toFloat(), valueDp.toFloat(), step = step,
+            format = { "${it.toInt()} dp" }) { prefs.setInt(key, it.toInt()); onPreviewChange(key) })
+
     // ---- Look: hub + one customization page per topic (1.4.4).
     // Every page previews in the real overlay at the punch hole
     // (1.4.5, PageActivity/CustomizePreview), live while dragging. ----
@@ -135,11 +141,19 @@ class SettingsPages(
         // notifications only; ongoing rests on the side island and
         // expands into the notch on tap. Circles follow the notch /
         // side-pill size automatically — no circle-size slider.
+        // 1.4.7: absolute dp, not percent (Wafy: percent is not
+        // reliable for this). Initial values come from Prefs so a
+        // legacy percent value shows migrated, not the default.
         val s = hig.section(column, "Notch")
-        slider(s, "Notch width", Prefs.PONI_WIDTH_SCALE, 60f, 160f, 100f, "%")
-        slider(s, "Notch length", Prefs.PONI_LENGTH_SCALE, 60f, 160f, 100f, "%")
+        dpSlider(s, "Notch width", Prefs.NOTCH_WIDTH_DP,
+            Prefs.NOTCH_WIDTH_MIN_DP, Prefs.NOTCH_WIDTH_MAX_DP, prefs.notchWidthDp, step = 5f)
+        dpSlider(s, "Notch length", Prefs.NOTCH_LENGTH_DP,
+            Prefs.NOTCH_LENGTH_MIN_DP, Prefs.NOTCH_LENGTH_MAX_DP, prefs.notchLengthDp)
+        dpSlider(s, "Notch touch area", Prefs.NOTCH_TOUCH_AREA_DP,
+            Prefs.NOTCH_TOUCH_AREA_MIN_DP, Prefs.NOTCH_TOUCH_AREA_MAX_DP, prefs.notchTouchAreaDp)
         val c = hig.section(column, "Side Pill")
-        slider(c, "Side pill", Prefs.SIDE_PILL_SCALE, 70f, 140f, 100f, "%")
+        dpSlider(c, "Side pill", Prefs.SIDE_PILL_DP,
+            Prefs.SIDE_PILL_MIN_DP, Prefs.SIDE_PILL_MAX_DP, prefs.sidePillDp)
     }
 
     private fun lookPopups() {

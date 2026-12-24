@@ -11,7 +11,7 @@ class CustomizePreviewTest {
         assertEquals(CustomizePreviewLogic.Form.COMPACT,
             CustomizePreviewLogic.form(CustomizePreview.Mode.PORTRAIT, null, 0))
         assertEquals(CustomizePreviewLogic.Form.COMPACT,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.LANDSCAPE, Prefs.PONI_WIDTH_SCALE, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.LANDSCAPE, Prefs.NOTCH_WIDTH_DP, 0))
         assertEquals(CustomizePreviewLogic.Form.EXPANDED,
             CustomizePreviewLogic.form(CustomizePreview.Mode.POPUP, Prefs.POPUP_WIDTH, 0))
         assertEquals(CustomizePreviewLogic.Form.IDLE,
@@ -62,8 +62,8 @@ class CustomizePreviewTest {
         try {
             CustomizePreview.start(CustomizePreview.Mode.LANDSCAPE)
             assertEquals(CustomizePreview.Mode.LANDSCAPE, CustomizePreview.mode)
-            CustomizePreview.update(Prefs.PONI_LENGTH_SCALE)
-            assertEquals(Prefs.PONI_LENGTH_SCALE, CustomizePreview.focusKey)
+            CustomizePreview.update(Prefs.NOTCH_LENGTH_DP)
+            assertEquals(Prefs.NOTCH_LENGTH_DP, CustomizePreview.focusKey)
             // Switching page resets the focus.
             CustomizePreview.start(CustomizePreview.Mode.FIT)
             assertNull(CustomizePreview.focusKey)

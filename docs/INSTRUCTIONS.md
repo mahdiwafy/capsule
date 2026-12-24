@@ -1,6 +1,6 @@
 # Capsule — Instruksi Final (beku, satu halaman)
 
-Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.6. Aturan lama yang bertentangan kalah.
+Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.7. Aturan lama yang bertentangan kalah.
 QC lama tidak reliable: diganti unit test + test HP asli oleh Wafy.
 Jangan klaim QC lolos.
 
@@ -45,10 +45,19 @@ Jangan klaim QC lolos.
   otomatis. Tidak ada setting Circle size (dihapus 1.4.6).
 - Expand portrait: circle ketumpuk di belakang pill sampai tidak
   kelihatan, bukan kegeser ke samping.
-- Kustomisasi: lebar + panjang notch landscape (namanya notch,
-  bukan poni), ukuran side pill, ukuran privacy dot — selain pill
-  min/max, posisi dot, tinggi pill, offset, hole, roundness,
-  opacity, pop-up.
+- Kustomisasi landscape dalam dp absolut, bukan persen (1.4.7):
+  notch width 150–320dp (default 210), notch length 24–56dp
+  (default 36), side pill 28–64dp (default 42), notch touch area
+  0–48dp (default 28 = grab room lama). Nilai persen lama
+  dimigrasi saat dibaca (100% = default baru). Selain itu: ukuran
+  privacy dot, pill min/max, posisi dot, tinggi pill, offset,
+  hole, roundness, opacity, pop-up.
+- Posisi island/notch harus diam stabil: update berkala (progress
+  musik, chrono timer) tidak boleh memicu morph/geser ulang kalau
+  ukuran/posisi target tidak berubah (jiggle fix 1.4.7).
+- Halaman kustomisasi Landscape otomatis memutar HP ke landscape
+  (sensorLandscape); keluar halaman orientasi kembali normal,
+  tidak nyangkut landscape di halaman lain.
 - Setiap halaman kustomisasi (Look: Theme/When Idle/Size/Landscape/
   Pop-ups/Fit, dan Behaviour) preview-nya langsung di punch hole HP
   lewat overlay island asli (geometri asli), bukan gambar di layar

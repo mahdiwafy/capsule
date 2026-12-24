@@ -788,6 +788,9 @@ class IslandOverlay(
         applySideProgress()
     }
     private var sideSig = ""
+    private var sideTargetW = 0
+    private var sideTargetH = 0
+    private var sideOnEnd: (() -> Unit)? = null
     private val sideApplied = IntArray(4) { Int.MIN_VALUE }
     private val sideTouchApplied = IntArray(5) { Int.MIN_VALUE }
     private val sideBubbleApplied = IntArray(3) { Int.MIN_VALUE }
@@ -797,6 +800,13 @@ class IslandOverlay(
     private var stack: com.mahdiwafy.capsule.core.IslandStack<IslandActivity> = com.mahdiwafy.capsule.core.IslandStack(null, null, 0, emptyList())
     private var previousIds: Set<String> = emptySet()
     private val tickers = mutableListOf<() -> Unit>()
+    /** Side-island tickers (chrono text) live apart from the main
+     *  surface's: render() clearing the main list must not kill the
+     *  side chrono, and renderSide() no longer needs to rebind the
+     *  whole side pill every refresh just to keep its clock alive
+     *  (that rebind was a jiggle source, 1.4.7). */
+    private val sideTickers = mutableListOf<() -> Unit>()
+    private var bindingSide = false
 
     private val collapseRunnable = Runnable {
         collapseDeadlineUptime = 0L
@@ -806,7 +816,7 @@ class IslandOverlay(
     }
     private val tickRunnable = object : Runnable {
         override fun run() {
-            tickers.forEach { it() }
+            tickers.forEach { it() }; sideTickers.forEach { it() }
             // poni34 battery: everything ticked here is second-resolution
             // (chrono text, media progress, info pill). Align to the next
             // wall-clock second instead of polling twice a second.
@@ -1498,9 +1508,17 @@ class IslandOverlay(
             prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
         val sig = if (show) sigOf(a) + "|" + geo.camSideLeft + "|" + sideStack.count +
             "|" + privacySide + "|" + IslandRepository.cameraInUse.value else "hidden"
-        if (sig == sideSig && (a == null || a.chronoBase == 0L)) return
+        // 1.4.7 jiggle fix: an unchanged signature returns here even
+        // for chrono activities. Before, chronoBase != 0 bypassed
+        // this check, so EVERY refresh (media/progress/reconcile
+        // re-posts) rebound the side pill and re-ran animateSide,
+        // resizing its window/box and resetting its morph progress
+        // — the island visibly adjusted/shifted over and over. The
+        // chrono text itself stays current via sideTickers.
+        if (sig == sideSig) return
         sideSig = sig
         if (!show || a == null) {
+            sideTickers.clear()
             sidePrivacyDot.isVisible = false
             sideQueueNext = null; bindSideBubble()
             lastSideShownId = null
@@ -1548,7 +1566,11 @@ class IslandOverlay(
             else sideStack.all.firstOrNull { it.id != a.id }
         bindSideBubble()
         (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD + dp(6)
-        binder.bindCompact(a, sideTop, sideBottom, (geo.compactH * 0.70f).roundToInt())
+        sideTickers.clear()
+        bindingSide = true
+        try {
+            binder.bindCompact(a, sideTop, sideBottom, (geo.compactH * 0.70f).roundToInt())
+        } finally { bindingSide = false }
         // Centre both ends in the narrow pill; rotate text/equaliser to read along it.
         for (host in listOf(sideTop, sideBottom)) {
             val child = host.getChildAt(0) ?: continue
@@ -1558,7 +1580,7 @@ class IslandOverlay(
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
             if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
-        val w = MorphLogic.sidePillWidthPx(geo.compactH, dp(4), prefs.sidePillScale)
+        val w = dp(prefs.sidePillDp) // 1.4.7 absolute dp, not percent
         // A real Capsule pill, rotated: fully rounded on every corner and
         // floating around the camera hole — not a notch flush with the side edge.
         // (The top-edge poni stays flush; that one is only for notifications.)
@@ -1571,13 +1593,12 @@ class IslandOverlay(
             Kind.TIMER, Kind.CALL -> dp(38) // rotated chrono text
             Kind.NAVIGATION, Kind.LIVE -> dp(42) // rotated short text
             else -> dp(30)
-        } * prefs.sidePillScale).roundToInt()
+        } * prefs.sidePillDp / Prefs.SIDE_PILL_DEFAULT_DP.toFloat()).roundToInt()
         val h = MorphLogic.sidePillHeightPx(geo.camD, dp(6), contentEach)
             .coerceAtMost(geo.screenH - dp(16))
         lockSide(w, h)
         animateSide(w, h)
-        stopTicking()
-        if (tickers.isNotEmpty()) startTicking()
+        if (tickers.isNotEmpty() || sideTickers.isNotEmpty()) startTicking() else stopTicking()
     }
 
     private fun lockSide(w: Int, h: Int) {
@@ -1587,13 +1608,27 @@ class IslandOverlay(
     }
 
     private fun animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = null) {
+        // 1.4.7 jiggle fix: retargeting the size the spring is
+        // already heading to must be a no-op. Before, every periodic
+        // refresh during a morph re-ran setSideWindow(target+slack)
+        // with a box derived from the CURRENT size and reset
+        // sideFromH, so the window/clip/scale kept shifting — the
+        // landscape island and volume pill jiggling and "adjusting
+        // themselves" before settling. Only the end callback is
+        // swapped in.
+        if (MorphLogic.isSameMorphTarget(sideSpring.running || sideAnimator?.isRunning == true,
+                sideTargetW, sideTargetH, w, h)) {
+            if (onEnd != null) sideOnEnd = onEnd
+            return
+        }
+        sideTargetW = w; sideTargetH = h; sideOnEnd = onEnd
         if (sideCurH <= 0) lastSideT = 0f
         sideFromH = if (sideCurH > 0) sideCurH else geo.camD + dp(8); sideToH = h
         if (reducedMotion()) {
             sideSpring.cancel(zeroVelocity = true)
             sideAnimator?.cancel()
             val from = if (sideCurH > 0) sideCurH else geo.camD + dp(8)
-            if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); if (!sideRetracting) finishSideFade(); onEnd?.invoke(); return }
+            if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); if (!sideRetracting) finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null; return }
             setSideWindow(w + dp(24), max(from, h) + dp(24))
             sideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = (300 / prefs.animSpeed).roundToInt().toLong()
@@ -1605,7 +1640,7 @@ class IslandOverlay(
                     applySidePill(w, sideCurH)
                     applySideProgress()
                 }
-                doOnEnd { sideCurH = h; setSideWindow(w, h); onEnd?.invoke() }
+                doOnEnd { sideCurH = h; setSideWindow(w, h); sideOnEnd?.invoke(); sideOnEnd = null }
                 start()
             }
             return
@@ -1625,9 +1660,10 @@ class IslandOverlay(
                 sideMorphOverride = sideContentSpring.values[0] / 1000f
                 applySideProgress()
                 sideContentSpring.animateTo(1000f, response = 0.42f, dampingRatio = 0.82f,
-                    speed = prefs.animSpeed) { finishSideFade(); onEnd?.invoke() }
+                    speed = prefs.animSpeed) { finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null }
             } else {
-                sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f; onEnd?.invoke()
+                sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f
+                sideOnEnd?.invoke(); sideOnEnd = null
             }
             return
         }
@@ -1641,7 +1677,7 @@ class IslandOverlay(
             speed = prefs.animSpeed,
         ) {
             setSideWindow(w, h)
-            if (!sideRetracting) finishSideFade(); onEnd?.invoke()
+            if (!sideRetracting) finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null
         }
     }
 
@@ -1713,7 +1749,7 @@ class IslandOverlay(
             } else hideNow()
             return
         }
-        val size = MorphLogic.sidePillWidthPx(geo.compactH, dp(4), prefs.sidePillScale) // circle follows side pill (1.4.6)
+        val size = dp(prefs.sidePillDp) // circle follows side pill (1.4.6)
         val sideChanged = sideBubble.tag != a.id
         if (sideChanged) {
             sideBubbleCircle.removeAllViews()
@@ -1738,7 +1774,7 @@ class IslandOverlay(
 
     private fun positionSideBubble() {
         if (!sideBubbleAttached || sideQueueNext == null) return
-        val size = MorphLogic.sidePillWidthPx(geo.compactH, dp(4), prefs.sidePillScale) // circle follows side pill (1.4.6)
+        val size = dp(prefs.sidePillDp) // circle follows side pill (1.4.6)
         sideBubbleBelow = geo.camCenterY < geo.screenH / 2
         val bx = (geo.camCenterX - size / 2).coerceIn(0, max(0, geo.screenW - size))
         val morphBottom = geo.camCenterY + sideCurH / 2
@@ -2076,7 +2112,7 @@ class IslandOverlay(
                     // below poni18 0.92x/~42dp that felt too tall). Avatar
                     // 0.52x -> 0.62x compactH keeps it proportional inside.
                     // Invisible 96dp grab zone kept.
-                    val h = MorphLogic.notchHeightPx(g.compactH, prefs.notchLengthScale) // user notch length
+                    val h = dp(prefs.notchLengthDp) // 1.4.7 user notch length, absolute dp
                     // 1.3.6: content-sized poni — no camera gap to span
                     // in landscape, so the old 280-420dp width was mostly
                     // empty black between icon and text.
@@ -2091,13 +2127,16 @@ class IslandOverlay(
                     // exact pill minimum/maximum on the notch sample.
                     val notchCap = minOf(cap,
                         g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
-                    val notchFloor = dp(150)
                     val exactNotchW = if (isPreviewId(act.id))
                         CustomizePreviewLogic.exactWidthPx(previewFocus,
                             dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp))
                     else null
+                    // 1.4.7: absolute dp width — fixed while showing,
+                    // so periodic content updates cannot resize (and
+                    // jiggle) the notch; text ellipsizes inside it.
                     val w = exactNotchW ?: MorphLogic.notchWidthPx(
-                        leftNeed + rightNeed + dp(16), prefs.notchWidthScale, notchFloor, notchCap)
+                        dp(prefs.notchWidthDp), leftNeed + rightNeed + dp(16),
+                        notchCap, act.kind == Kind.CALL && act.incoming)
                     lockHost(compactRow, w, h)
                     animateTo(w, h, h / 2f)
                 } else {
@@ -2116,8 +2155,10 @@ class IslandOverlay(
                     // on the real pill at the punch hole (1.4.5).
                     val exactW = if (isPreviewId(act.id)) CustomizePreviewLogic.exactWidthPx(
                         previewFocus, dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp)) else null
-                    val w = exactW ?: MorphLogic.compactWidthPx(
-                        leftNeed, rightNeed, g.camGap, minOf(minW, maxW), maxW)
+                    val w = exactW ?: MorphLogic.clampPillWidthPx(
+                        MorphLogic.quantizePx(MorphLogic.compactWidthPx(
+                            leftNeed, rightNeed, g.camGap, minOf(minW, maxW), maxW), dp(4)),
+                        minOf(minW, maxW), maxW)
                     lockHost(compactRow, w, g.compactH)
                     animateTo(w, g.compactH, pillRadius(g.compactH))
                 }
@@ -2242,7 +2283,7 @@ class IslandOverlay(
         // Re-post/refresh of the same activity (swap=false) with no morph
         // running must not leave a stale compact/ghost layer over the card.
         if (!swap && !spring.running && !contentSpring.running && animator?.isRunning != true) finishContentFade()
-        if (tickers.isNotEmpty()) startTicking() else stopTicking()
+        if (tickers.isNotEmpty() || sideTickers.isNotEmpty()) startTicking() else stopTicking()
     }
 
     /** Queue circles left/right of the pill or poni. Containers are symmetric so the pill stays centred. */
@@ -2269,7 +2310,7 @@ class IslandOverlay(
         // length in landscape, pill height in portrait (call-left
         // keeps its 34dp cap over the green chip). No size setting.
         val size = when {
-            geo.landscape -> MorphLogic.notchHeightPx(geo.compactH, prefs.notchLengthScale)
+            geo.landscape -> dp(prefs.notchLengthDp)
             callLeft -> minOf(geo.compactH, dp(34))
             else -> geo.compactH
         }
@@ -2349,7 +2390,7 @@ class IslandOverlay(
             // Circle centre on the camera row (portrait) / poni row
             // (landscape), independent of expanded card height.
             topMargin = if (geo.landscape) max(0,
-                (MorphLogic.notchHeightPx(geo.compactH, prefs.notchLengthScale) - size) / 2)
+                (dp(prefs.notchLengthDp) - size) / 2)
                         else max(0, (geo.compactH - size) / 2)
             this.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
@@ -2983,8 +3024,20 @@ class IslandOverlay(
      * Retargeting mid-flight keeps position and velocity, so reversing
      * feels fluid. Reduced motion falls back to a short decelerate resize.
      */
+    private var morphOnEnd: (() -> Unit)? = null
     private fun animateTo(w: Int, h: Int, r: Float, onEnd: (() -> Unit)? = null) {
-        springTargetW = w; springTargetH = h
+        // 1.4.7 jiggle fix, same as animateSide: a retarget to the
+        // size already being morphed to (periodic progress/chrono
+        // re-posts re-render with the same target) must not resize
+        // the layout box/window again or restart the spring — that
+        // repeated box resize is what made the island shift around
+        // before settling. Swap in the end callback only.
+        if (MorphLogic.isSameMorphTarget(spring.running || animator?.isRunning == true,
+                springTargetW, springTargetH, w, h)) {
+            if (onEnd != null) morphOnEnd = onEnd
+            return
+        }
+        springTargetW = w; springTargetH = h; morphOnEnd = onEnd
         if (reducedMotion()) {
             spring.cancel(zeroVelocity = true)
             animator?.cancel()
@@ -2993,7 +3046,7 @@ class IslandOverlay(
                 layoutPillBox(w, h, pillTopFor(h))
                 applyPill(w, h, r); curR = r; setWindow(w, h)
                 if (!pendingGhost) finishContentFade()
-                onEnd?.invoke(); return
+                morphOnEnd?.invoke(); morphOnEnd = null; return
             }
             val gen = ++morphGen
             // Window + layout box once (target + slack); frames only clip.
@@ -3015,7 +3068,7 @@ class IslandOverlay(
                     if (gen != morphGen) return@doOnEnd
                     curW = w; curH = h; curR = r
                     layoutPillBox(w, h, pillTopFor(h))
-                    applyPill(w, h, r); setWindow(w, h); onEnd?.invoke()
+                    applyPill(w, h, r); setWindow(w, h); morphOnEnd?.invoke(); morphOnEnd = null
                 }
                 start()
             }
@@ -3027,7 +3080,7 @@ class IslandOverlay(
             layoutPillBox(w, h, pillTopFor(h))
             applyPill(w, h, r); setWindow(w, h)
             if (!pendingGhost) finishContentFade()
-            onEnd?.invoke(); return
+            morphOnEnd?.invoke(); morphOnEnd = null; return
         }
         // 1.3.2: window + layout box set ONCE here (target + overshoot
         // slack); the spring frames only move clip/outline/translation.
@@ -3048,7 +3101,7 @@ class IslandOverlay(
             applyPill(w, h, r)
             setWindow(w, h)
             if (!contentSpring.running) finishContentFade()
-            onEnd?.invoke()
+            morphOnEnd?.invoke(); morphOnEnd = null
         }
     }
 
@@ -3299,13 +3352,17 @@ class IslandOverlay(
         // Touch window: exactly what the island shows, like the single window before 2.4.2.
         // Landscape poni gets extra grab room: the compact notch is short, and a swipe
         // that starts a few dp below it should still dismiss it.
-        val touchPadX = if (geo.landscape) dp(28) else 0
+        // 1.4.7: notch touch area is a user setting (dp, default 28 =
+        // the old fixed grab room: 28dp each side, compact touch
+        // height notch + 2x28 ~= the old 96dp zone).
+        val touchPadX = if (geo.landscape) dp(prefs.notchTouchAreaDp) else 0
         touchParams.width = w + touchPadX * 2
-        // Compact poni: 96dp tall grab zone (visual notch is only ~38dp) so a
-        // finger landing below the notch still grabs it. Expanded needs no
-        // extra: the card itself is the target, and extra height would only
-        // steal touches from the app underneath.
-        touchParams.height = if (geo.landscape && mode == Mode.COMPACT) max(h, dp(96)) else h
+        // Compact notch: taller grab zone so a finger landing below
+        // the short notch still grabs it. Expanded needs no extra
+        // height: the card itself is the target, and extra height
+        // would only steal touches from the app underneath.
+        touchParams.height = if (geo.landscape && mode == Mode.COMPACT)
+            max(h, dp(prefs.notchLengthDp) + touchPadX * 2) else h
         touchParams.x = c - w / 2 - touchPadX
         touchParams.y = y + currentTopOffset(curH)
         if (touchAttached) applyWindow(touchView, touchParams, touch = true)
@@ -4333,7 +4390,7 @@ class IslandOverlay(
         if (!sendPending(pi)) try { ctx.startActivity(intent) } catch (_: Exception) {}
     }
 
-    override fun addTicker(t: () -> Unit) { tickers += t }
+    override fun addTicker(t: () -> Unit) { if (bindingSide) sideTickers += t else tickers += t }
 
     override fun submitInput(text: String) {
         val i = input ?: return

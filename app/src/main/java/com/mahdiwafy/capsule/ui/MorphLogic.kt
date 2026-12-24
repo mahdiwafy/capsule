@@ -83,22 +83,32 @@ object MorphLogic {
         return min(userMinPx, maxPx) to maxPx
     }
 
-    /** Landscape notch hanging height: 0.82 x compactH times the
-     *  user's length scale; scale 1 keeps the design height. */
-    fun notchHeightPx(compactHPx: Int, lengthScale: Float): Int =
-        (compactHPx * 0.82f * lengthScale).toInt().coerceAtLeast(1)
+    /** Landscape notch width (1.4.7): the user's absolute dp width,
+     *  capped by the screen/circle room the caller resolved. Content
+     *  ellipsizes inside it instead of resizing the notch on every
+     *  periodic update (a content-measured width was one jiggle
+     *  source). A ringing call may exceed it up to [capPx] so the
+     *  Answer pill always fits. */
+    fun notchWidthPx(userWidthPx: Int, contentNeedPx: Int, capPx: Int, ringing: Boolean): Int {
+        val cap = capPx.coerceAtLeast(1)
+        val w = if (ringing) max(userWidthPx, min(contentNeedPx, cap)) else userWidthPx
+        return w.coerceIn(1, cap)
+    }
 
-    /** Landscape notch width: content width times the user's width
-     *  scale, clamped into the notch design floor/cap resolved by the
-     *  caller (the notch has its own size settings; pill min/max no
-     *  longer bound it, 1.4.6). */
-    fun notchWidthPx(contentWPx: Int, widthScale: Float, floorPx: Int, capPx: Int): Int =
-        clampPillWidthPx((contentWPx * widthScale).toInt(), floorPx, capPx)
+    /** Quantize a measured width to [stepPx] so 1px text-measure
+     *  wobble (chrono digits, progress text) cannot retarget the
+     *  morph spring on every periodic update (1.4.7 jiggle fix). */
+    fun quantizePx(wPx: Int, stepPx: Int): Int =
+        if (stepPx <= 1) wPx else ((wPx + stepPx / 2) / stepPx) * stepPx
 
-    /** Landscape side-island pill width; its queue circle follows
-     *  this automatically (no circle-size setting, 1.4.6). */
-    fun sidePillWidthPx(compactHPx: Int, padPx: Int, scale: Float): Int =
-        (((compactHPx * 0.82f).toInt() + padPx) * scale).toInt().coerceAtLeast(1)
+    /** True when a morph retarget asks for the size the spring is
+     *  already heading to (within [tolPx]): the caller must then do
+     *  nothing — no window/box resize, no spring restart — or
+     *  periodic activity updates visibly jiggle the island (1.4.7). */
+    fun isSameMorphTarget(running: Boolean, targetW: Int, targetH: Int,
+                          newW: Int, newH: Int, tolPx: Int = 2): Boolean =
+        running && kotlin.math.abs(targetW - newW) <= tolPx &&
+            kotlin.math.abs(targetH - newH) <= tolPx
 
     /** Notch corner radii (1.4.6): top corners square so the shape
      *  merges into the screen's top edge, bottom corners rounded.

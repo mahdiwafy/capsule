@@ -111,16 +111,16 @@ class MorphLogicTest {
         assertEquals(one, two)
     }
 
-    @Test fun notchUserScalesAndShape() {
-        // Scale 1.0 = design geometry.
-        assertEquals(82, MorphLogic.notchHeightPx(100, 1f))
-        assertEquals(123, MorphLogic.notchHeightPx(100, 1.5f))
-        assertEquals(49, MorphLogic.notchHeightPx(100, 0.6f))
-        assertEquals(600, MorphLogic.notchWidthPx(600, 1f, 450, 900))
-        assertEquals(780, MorphLogic.notchWidthPx(600, 1.3f, 450, 900))
-        // Design floor/cap still win over the user scale.
-        assertEquals(900, MorphLogic.notchWidthPx(600, 1.6f, 450, 900))
-        assertEquals(450, MorphLogic.notchWidthPx(600, 0.6f, 450, 900))
+    @Test fun notchAbsoluteDpAndShape() {
+        // 1.4.7: notch width is the user's absolute dp (px here),
+        // fixed while showing — content need does not resize it.
+        assertEquals(630, MorphLogic.notchWidthPx(630, 400, 900, ringing = false))
+        assertEquals(630, MorphLogic.notchWidthPx(630, 800, 900, ringing = false))
+        // Screen/circle cap still wins.
+        assertEquals(900, MorphLogic.notchWidthPx(1200, 400, 900, ringing = false))
+        // Ringing may exceed the user width so Answer fits, to cap.
+        assertEquals(800, MorphLogic.notchWidthPx(630, 800, 900, ringing = true))
+        assertEquals(900, MorphLogic.notchWidthPx(630, 1200, 900, ringing = true))
         // Notch radii: square top corners (merge into screen edge),
         // rounded bottom corners — never a floating pill.
         val radii = MorphLogic.notchRadiiPx(57f)
@@ -128,9 +128,21 @@ class MorphLogicTest {
         assertEquals(0f, radii[2], 0.001f); assertEquals(0f, radii[3], 0.001f)
         assertEquals(57f, radii[4], 0.001f); assertEquals(57f, radii[5], 0.001f)
         assertEquals(57f, radii[6], 0.001f); assertEquals(57f, radii[7], 0.001f)
-        // Side-island queue circle follows the side pill width.
-        assertEquals(86, MorphLogic.sidePillWidthPx(100, 4, 1f))
-        assertEquals(120, MorphLogic.sidePillWidthPx(100, 4, 1.4f))
+    }
+
+    @Test fun morphRetargetSameSizeIsNoOp() {
+        // 1.4.7 jiggle: periodic updates re-render with the same
+        // target while the spring runs -> same target, do nothing.
+        assertEquals(true, MorphLogic.isSameMorphTarget(true, 600, 120, 600, 120))
+        assertEquals(true, MorphLogic.isSameMorphTarget(true, 600, 120, 601, 119))
+        // A real size change still morphs; a settled spring is not
+        // "already heading there" (same-size swap path handles it).
+        assertEquals(false, MorphLogic.isSameMorphTarget(true, 600, 120, 640, 120))
+        assertEquals(false, MorphLogic.isSameMorphTarget(false, 600, 120, 600, 120))
+        // Measured-width quantization kills 1px text wobble.
+        assertEquals(600, MorphLogic.quantizePx(601, 12))
+        assertEquals(600, MorphLogic.quantizePx(599, 12))
+        assertEquals(612, MorphLogic.quantizePx(607, 12))
     }
 
     @Test fun expandedCirclesStackBehindPill() {
