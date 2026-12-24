@@ -312,11 +312,12 @@ class Hig(val ctx: Context) {
         }
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(text(title, Style.BODY, lines = 1), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val v = text(format(value.coerceIn(from, to)), Style.BODY, secondary, lines = 1)
+        val snapped = SliderLogic.snap(value, from, to, step)
+        val v = text(format(snapped), Style.BODY, secondary, lines = 1)
         head.addView(v)
         box.addView(head)
         box.addView(Slider(ctx).apply {
-            valueFrom = from; valueTo = to; stepSize = step; this.value = value.coerceIn(from, to)
+            valueFrom = from; valueTo = to; stepSize = step; this.value = snapped
             contentDescription = title; isTickVisible = false; trackStopIndicatorSize = 0
             trackHeight = dp(4)
             trackActiveTintList = ColorStateList.valueOf(blueFill)

@@ -1,5 +1,7 @@
 # Changelog
 
+## Capsule 1.4.11 (24 Dec 2026): Landscape page crash root cause found via ADB logcat on Wafy's S22+
+- Reproduced live over USB ADB: opening Settings -> Look -> Landscape crashed the process with `IllegalStateException: Value(208.0) must be equal to valueFrom(150.0) plus a multiple of stepSize(5.0)`. The 1.4.7 percent->dp migration produced an off-grid notch width (208dp) and Material Slider throws at layout for any value not on its step grid. It was never the auto-rotate. Every slider value is now snapped onto its step grid in the one shared slider builder (SliderLogic.snap), so migrated/restored/off-grid values can no longer crash a settings page. Verified by installing on Wafy's S22+ and opening the Landscape page there.
 ## Capsule 1.4.10 (24 Dec 2026): ROLLBACK ke perilaku 1.4.8
 - Wafy setelah tes 1.4.9 di HP asli: "tambah parah, tambah banyak bug, tolong rollback dulu ke 1.4.8". 1.4.9 ditarik. Rilis ini adalah kode 1.4.8 persis (revert commit 1.4.9 b1ce90c) dengan nomor versi lebih tinggi supaya update checker bisa memasangnya tanpa downgrade/uninstall. Auto-rotate halaman Landscape kembali seperti 1.4.8. Satu-satunya perbedaan dari v1.4.8: versi, entri changelog ini, dan catatan rollback di docs. Tanpa klaim QC.
 

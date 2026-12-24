@@ -90,11 +90,14 @@ class PageActivity : AppCompatActivity() {
         // 1.4.7 (Wafy): the Landscape customization page rotates the
         // phone to landscape itself, so the notch/island preview is
         // real landscape without turning the phone by hand. Every
-        // other page restores the normal (unspecified) orientation,
-        // so landscape never sticks outside this page.
+        // other page returns to portrait (Wafy 2026-12-24: back
+        // from Landscape must come back portrait — unspecified is
+        // not enough when the phone lies flat, the sensor then
+        // keeps landscape). Settings pages are portrait by design;
+        // only the Landscape page is landscape.
         requestedOrientation = if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         if (key == SettingsPages.PAGE_TOOLS || key == SettingsPages.PAGE_DIAGNOSTICS || key == SettingsPages.PAGE_SMART ||
             key == SettingsPages.PAGE_LOOK) pages.build(key)
         // Preview in the real overlay while this page is in front.
@@ -110,7 +113,7 @@ class PageActivity : AppCompatActivity() {
             // Leaving the Landscape page (back / tab / background):
             // orientation back to normal before the next page shows.
             if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             // Leaving the page / app background: preview disappears
             // and the real island state is restored by the overlay.
             if (previewMode(key) != null) CustomizePreview.stop()
