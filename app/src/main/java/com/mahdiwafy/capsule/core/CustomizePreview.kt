@@ -24,11 +24,7 @@ object CustomizePreview {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
-    // 1.4.9 fail-soft: an overlay preview failure must never crash
-    // the settings page that started it.
-    private fun notifyListeners() = listeners.forEach {
-        try { it() } catch (t: Throwable) { /* preview is best-effort */ }
-    }
+    private fun notifyListeners() = listeners.forEach { it() }
 
     fun start(m: Mode) {
         if (mode != m) focusKey = null

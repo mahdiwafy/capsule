@@ -1,6 +1,8 @@
 # Capsule — Instruksi Final (beku, satu halaman)
 
-Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.8. Aturan lama yang bertentangan kalah.
+Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.8.
+1.4.10 = rollback persis ke perilaku 1.4.8 atas permintaan Wafy
+(1.4.9 ditarik, bug bertambah di HP asli). Aturan lama yang bertentangan kalah.
 QC lama tidak reliable: diganti unit test + test HP asli oleh Wafy.
 Jangan klaim QC lolos.
 
@@ -67,13 +69,12 @@ Jangan klaim QC lolos.
 - Posisi island/notch harus diam stabil: update berkala (progress
   musik, chrono timer) tidak boleh memicu morph/geser ulang kalau
   ukuran/posisi target tidak berubah (jiggle fix 1.4.7).
-- 1.4.9: auto-rotate halaman Landscape DIMATIKAN. Page crash di
-  HP Wafy di 1.4.7 dan MASIH crash di 1.4.8 walau configChanges.
-  Halaman dibuka di orientasi HP saat itu; preview memakai
-  geometri landscape paksa di overlay (cara 1.4.5/1.4.6, tidak
-  crash). Akses settings > fitur preview. Jangan nyalakan lagi
-  tanpa bukti di HP One UI asli. Membuka halaman kustomisasi
-  mana pun tidak boleh crash (fail-soft build/preview).
+- Halaman kustomisasi Landscape otomatis memutar HP ke landscape
+  (sensorLandscape); keluar halaman orientasi kembali normal,
+  tidak nyangkut landscape di halaman lain. Rotasi ditangani
+  configChanges tanpa recreation activity (loop recreation =
+  crash 1.4.7, diperbaiki 1.4.8); onPause karena rotasi tidak
+  boleh me-reset orientasi.
 - Setiap halaman kustomisasi (Look: Theme/When Idle/Size/Landscape/
   Pop-ups/Fit, dan Behaviour) preview-nya langsung di punch hole HP
   lewat overlay island asli (geometri asli), bukan gambar di layar
