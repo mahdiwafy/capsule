@@ -15,6 +15,10 @@ import com.mahdiwafy.capsule.core.Prefs
 import com.mahdiwafy.capsule.core.ShakeVolumeMonitor
 import com.mahdiwafy.capsule.core.SystemEventMonitor
 import com.mahdiwafy.capsule.ui.IslandOverlay
+import com.mahdiwafy.capsule.ui.onInboxChanged
+import com.mahdiwafy.capsule.ui.refresh
+import com.mahdiwafy.capsule.ui.onPeek
+import com.mahdiwafy.capsule.ui.showVolume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

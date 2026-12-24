@@ -1,16 +1,192 @@
-# Instructions for AI coding agents
+# Capsule — panduan AI (baca ini dulu)
 
-**Building a module (an add-on app) for Dynamic Island?** Follow [docs/modules/AGENT_GUIDE.md](docs/modules/AGENT_GUIDE.md). Start from `templates/module-template/`.
+Capsule adalah Dynamic Island custom milik Wafy (`com.mahdiwafy.capsule`,
+repo `mahdiwafy/capsule`, branch `custom-poni`), fork dari
+ajitpal/dynamic-island-android. App ini dikembangkan hampir sepenuhnya oleh
+AI dengan intervensi manusia minimal; pemiliknya tidak banyak pengalaman
+code. Jadi: **buat perubahan sekecil dan sejelas mungkin, satu fitur = satu
+unit, dan selalu buktikan dengan compile + unit test + (kalau menyentuh
+tampilan) screenshot HP asli.** Jangan bikin framework/abstraksi baru kalau
+pola yang ada sudah cukup.
 
-**Working on this repository itself:**
-- Layout: `app/` (the island), `module-sdk/` (library for modules), `modules/*` (first-party modules), `templates/module-template/` (standalone template), `catalog/` (listed modules), `tools/` (docs and catalog generators), `docs/` (website + guides).
-- Build and test: `./gradlew assembleDebug testDebugUnitTest lintDebug` (JDK 17).
-- The island app must stay **offline**: never add the INTERNET permission or a library that brings it (ML Kit does; it lives in `modules/nano`).
-- UI follows Apple's Human Interface Guidelines through `app/.../ui/hig/Hig.kt`: inset grouped sections, 48 dp targets, text in sp, TalkBack labels, colours from `res/values/colors.xml`.
-- Every change that users can see ships with its docs in the same commit:
-  1. `docs/features.json` (features and modules) → `python3 tools/gen_docs.py` regenerates README and website sections.
-  2. `catalog/modules/*.json` → `python3 tools/gen_catalog.py`.
-  3. Screens changed → `./gradlew :app:testDebugUnitTest :modules:updater:testDebugUnitTest :modules:ai:testDebugUnitTest :modules:voice:testDebugUnitTest :modules:speech:testDebugUnitTest -Pscreenshots=record` updates `docs/screenshots/app/`.
-  4. Bump `versionName`, add a `## <version>` section to CHANGELOG.md, update ROADMAP.md.
-  CI fails if any of these is out of date (`tools/check_release.py`, `--check` flags, `-Pscreenshots=verify`).
-- Never commit `keystore.properties` or `*.jks`. Never add attribution trailers to commit messages.
+Sumber kebenaran perilaku: `docs/INSTRUCTIONS.md` (beku). Kalau instruksi
+baru dari Wafy bertentangan dengan file itu, instruksi Wafy menang dan
+INSTRUCTIONS.md diperbarui di commit yang sama.
+
+## Peta: mau ubah X → file Y
+
+Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
+
+| Mau ubah | File |
+|---|---|
+| Klasifikasi notifikasi (call/message/timer/live/progress/payment/generic) | `core/NotificationParser.kt` (satu branch per Kind) |
+| Musik now playing | `core/MediaTracker.kt` |
+| Event sistem (charging, senter, bluetooth, hotspot, recording, privacy) | `core/SystemEventMonitor.kt` |
+| Timer/stopwatch/senter/note bawaan | `core/IslandTools.kt`, `core/tools/Tools.kt` |
+| Prioritas/antrean aktivitas | `core/Model.kt` (Kind + basePriority), `core/IslandStack.kt` |
+| State pusat aktivitas | `core/IslandRepository.kt` |
+| Toggle fitur per Kind | `core/Prefs.kt` (`fXxx` + `kindEnabled`) |
+| Shake volume (detektor) | `core/ShakeVolume.kt`, logika murni `core/VolumeLogic.kt` |
+| Volume slider di island | `ui/OverlayVolume.kt`, `ui/VolumePill.kt` |
+| Privacy dot | `core/PrivacyDotLogic.kt` (murni) + `updateAnchoredDot` di `ui/IslandOverlay.kt` |
+| Geometri kamera/notch/side pill, orientasi | `ui/OverlayGeometry.kt` |
+| Refresh/state machine, klasifikasi portrait vs landscape | `ui/OverlayRefresh.kt` |
+| Render pill/notch compact+expanded | `ui/OverlayRender.kt`, isi konten `ui/ContentBinder.kt` |
+| Side pill landscape (ongoing di kamera samping) | `ui/OverlaySidePill.kt` |
+| Circle antrean | `ui/OverlayQueue.kt`, `ui/OverlayBubble.kt` |
+| Morph/animasi spring | `ui/OverlayMorph.kt`, logika murni `ui/MorphLogic.kt` |
+| Window overlay + touch/gesture forwarding | `ui/OverlayTouch.kt` (listener gesture ada di `IslandOverlay.kt`) |
+| Expand/collapse/peek timing, hold notifikasi | `ui/OverlayExpand.kt` |
+| Preview kustomisasi di punch hole asli | `ui/OverlayPreview.kt`, `core/CustomizePreview.kt` |
+| Warna/opacity/outline/idle pill | `ui/OverlayLook.kt`, `ui/Theme.kt` |
+| Tools panel, weather/agenda/inbox card, digest, inline input, launch | `ui/OverlayActions.kt` |
+| Background pill/notch (drawable morph) | `ui/OverlayDrawables.kt` |
+| State + view + lifecycle overlay (attach/detach) | `ui/IslandOverlay.kt` — **jangan tambah logika fitur di sini** |
+| Settings UI | `screens/SettingsPages.kt`, `screens/SettingsTab.kt`, `screens/IslandTab.kt` |
+| Slider settings | `ui/hig/Hig.kt` + `ui/hig/SliderLogic.kt` (snap step grid) |
+| Plugin weather/calendar | `plugins/weather/`, `plugins/calendar/`, registrasi `core/plugins/InternalPlugins.kt` |
+| Backup/restore semua setting | `core/Backup.kt` (enumerasi semua SharedPreferences) |
+| Update checker | `core/UpdateChecker.kt` (GitHub Releases) |
+| Demo/Try-it | `core/Demo.kt` |
+| Service host overlay / listener notifikasi | `service/IslandAccessibilityService.kt`, `service/IslandNotificationListener.kt` |
+
+File `ui/Overlay*.kt` adalah extension functions pada `IslandOverlay`
+(same package); state-nya tetap field `internal` di `IslandOverlay.kt`.
+Menambah fungsi overlay baru: taruh di file Overlay* yang sesuai topiknya,
+bukan di IslandOverlay.kt.
+
+## Modular per fitur: tambah / kurangi fitur
+
+Pola yang sudah ada, ikuti ini — jangan bikin registry/framework baru.
+
+**Fitur aktivitas baru** (jenis tampilan island baru, mis. "skor live"):
+1. Tambah `Kind` baru + basePriority di `core/Model.kt` (atau pakai Kind
+   yang ada kalau cocok).
+2. Produsennya satu unit: branch baru di `core/NotificationParser.kt`
+   (kalau dari notifikasi), atau file monitor sendiri di `core/`
+   (kalau dari sistem, contoh `MediaTracker.kt`) yang publish
+   `IslandActivity` ke `IslandRepository`.
+3. Toggle: tambah `fXxx` di `core/Prefs.kt`, daftarkan di `kindEnabled`,
+   tambah switch di `screens/SettingsPages.kt` (halaman Content).
+4. Tampilan: sesuaikan `ui/ContentBinder.kt` (`bindCompact`/`buildExpanded`)
+   hanya kalau bentuk kontennya beda dari yang sudah ada.
+5. Klasifikasi landscape: tentukan masuk notch (hanya notifikasi aplikasi)
+   atau side island (ongoing) di `ui/OverlayRefresh.kt` (`isNotification`).
+6. Demo Try-it di `core/Demo.kt` + tombolnya, supaya bisa dites tanpa
+   menunggu event asli.
+7. Logika murni (keputusan tanpa Android) taruh di `*Logic.kt` + unit test
+   di `app/src/test/...` mengikuti pola yang ada.
+
+**Menghapus fitur:** kebalikan persis langkah di atas — hapus branch/monitor,
+Kind (kalau tidak dipakai lagi), toggle + switch, demo. Compile akan
+menunjuk sisa referensi; bersihkan sampai hijau. Jangan tinggalkan kode mati.
+
+**Plugin internal baru** (weather/calendar style): satu package di
+`plugins/<nama>/` implement `IslandPlugin` (`core/plugins/PluginApi.kt`),
+lalu **satu baris** di `core/plugins/InternalPlugins.kt`. Host-nya
+`core/modules/ModuleRegistry.kt` tidak perlu diubah. Hapus plugin = hapus
+package + baris registrasinya.
+
+## Invariants (tidak boleh dilanggar; ringkasan INSTRUCTIONS.md)
+
+- Portrait: ongoing + notifikasi di island kamera. Landscape: notch
+  atas-tengah (flush tepi atas, bukan pill melayang) **hanya** notifikasi
+  aplikasi compact, tap expand di notch; semua ongoing di side island
+  kamera; expand item island terbuka di notch; volume tetap di island;
+  ringing langsung expanded di notch dengan Answer.
+- Prioritas hanya saat ringing. Panggilan aktif = ongoing biasa: bisa
+  digeser, tidak hilang, di bawah pesan dan senter.
+- Circle antrean dua kelompok tidak pernah menyeberang: notifikasi =
+  notch + circle kiri/kanan notch (melayang, diameter notch length − 2dp,
+  6dp dari tepi atas); ongoing = island + circle atas/bawah island.
+  Expand portrait: circle ketumpuk di belakang pill, tidak kegeser.
+- Privacy dot satu, di dalam island, mepet kiri kamera, sejajar sumbu
+  kamera, tidak blink; offset user-adjustable.
+- Volume menyatu island, relative sliding (delta, bukan posisi jari),
+  media + in-call hanya saat telepon. Varian System / Dynamic Island /
+  Panel; label harus sesuai perilaku. Flick saat volume terbuka hanya
+  memperpanjang timer.
+- Posisi island/notch diam stabil: update berkala (progress/chrono) tidak
+  boleh memicu morph/geser kalau target tidak berubah (jiggle).
+- Preview kustomisasi selalu di punch hole asli lewat overlay asli,
+  mengikuti slider live; keluar halaman preview hilang dan island balik;
+  ringing tetap menang.
+- Halaman Landscape auto-rotate ke landscape; back kembali portrait.
+- Hide in landscape default nonaktif. Rain alert cek 30 menit.
+  Backup/restore semua setting. Update checker GitHub Releases.
+- Ukuran dalam dp absolut, bukan persen. Pill min 100–160dp (default 120),
+  max 130–200dp (default 180), min ≤ max selalu. Notch width 150–320
+  (210), length 24–56 (36), side pill 28–64 (42), touch area 0–48 (28).
+  Tidak ada setting Width % / Circle size (dihapus, jangan hidupkan lagi).
+- Animasi Apple: cepat di awal, lambat di akhir, smooth bahkan di A51.
+  Panel satu halaman tanpa scroll, info kiri slider kanan.
+- Dieliminasi, jangan tambahkan lagi: OTP extraction, tools duplikat QS,
+  plugin eksternal/APK terpisah, halo/blur, nama "Poni" di UI (notch),
+  call mengunci island, slider pill besar.
+
+## Jebakan yang pernah kejadian (jangan ulangi)
+
+- **Slider step grid:** nilai slider Material harus tepat di grid
+  `valueFrom + k*stepSize`, kalau tidak halaman settings crash saat layout
+  (notch width hasil migrasi 208dp, step 5 → crash halaman Landscape
+  1.4.7–1.4.10). Semua slider lewat `Hig.slider` yang men-snap via
+  `SliderLogic.snap`. Nilai dari migrasi/restore selalu di-snap/di-clamp
+  saat dibaca.
+- **Geometri landscape nyangkut di portrait** setelah keluar halaman
+  kustomisasi Landscape (intermittent, panggilan aktif). Ada
+  orientation re-check tertunda + cleanup preview; jangan hapus.
+- **Installer spoof SeaBank:** install APK selalu
+  `adb install -r -i com.android.vending ...` supaya SeaBank tidak
+  memblokir sideload+accessibility. Debug-signed, signer sama, install-over
+  mempertahankan data. Jangan terima update upstream.
+- **QC gate sudah dihapus** (tidak reliable). Jangan klaim "QC lolos".
+  Bukti = unit test hijau + verifikasi HP asli (screenshot/logcat).
+- **Green chip panggilan** tidak bisa dimatikan di S22+ stock One UI 8;
+  itu batas sistem, bukan bug Capsule.
+- Per-frame morph tidak boleh layout/alokasi: pill dilayout sekali per
+  morph, per frame hanya clip/translation/drawable rect.
+- Sensor shake jangan di main thread (1.4.13: background thread + batching).
+- Nilai setting lama dari backup versi lama harus aman dibaca (clamp/snap),
+  key lama yang sudah tidak dipakai diabaikan saja.
+
+## Build, test, rilis
+
+```bash
+./gradlew :app:assembleRelease :app:testDebugUnitTest
+```
+
+- Versi: `versionName` semver, `versionCode = MAJOR*10000 + MINOR*100 + PATCH`
+  di `app/build.gradle.kts`. Refactor murni tanpa perubahan perilaku:
+  **jangan bump versi, jangan rilis.**
+- Rilis perubahan perilaku: bump versi, tambah section `## <versi>` di
+  `CHANGELOG.md`, build, commit + push branch `custom-poni`, tag `v<versi>`
+  + push, APK disalin ke `~/transit/Capsule-<versi>.apk` dan
+  `~/1.wafy/academic/inbox/` (home server), lalu GitHub Release:
+  `gh release create v<versi> ~/transit/Capsule-<versi>.apk --repo mahdiwafy/capsule --title "Capsule <versi>" --notes "..."`.
+  Update checker membaca GitHub Releases, asset harus bernama
+  `Capsule-<versi>.apk`.
+- Jangan PR ke upstream. Jangan commit keystore/secret.
+
+## Verifikasi di HP asli (ADB)
+
+- HP Wafy Galaxy S22+; ADB via USB laptop atau wireless debugging.
+  Screenshot: `adb exec-out screencap -p > shot.png`.
+  UI dump: `adb shell uiautomator dump /sdcard/ui.xml` lalu `cat`.
+  Crash: `adb logcat -d | grep -A 20 "FATAL EXCEPTION"`.
+  Versi terinstall: `adb shell dumpsys package com.mahdiwafy.capsule | grep version`.
+- Install hasil build: `adb install -r -i com.android.vending Capsule-<versi>.apk`.
+- Bug tampilan/crash jangan ditebak dari kode saja kalau HP bisa diakses:
+  reproduksi, tangkap log/screenshot, perbaiki dari bukti, install ulang,
+  buktikan lagi di HP yang sama.
+- Jangan ganggu panggilan aktif Wafy saat tes; pakai Try-it/notifikasi tes.
+
+## Konvensi kode
+
+- Keputusan murni (tanpa Android) → `*Logic.kt` + unit test. UI/overlay
+  setipis mungkin di atasnya.
+- Satu fitur satu unit file/folder dengan batas jelas; registrasi di satu
+  tempat (`InternalPlugins`, `kindEnabled`, branch parser).
+- Komentar menjelaskan *kenapa* (terutama bekas bug + versi), bukan apa.
+- Bahasa UI Inggris, nama di UI "notch" bukan "poni" (key lama di
+  SharedPreferences boleh tetap nama lama demi backup).
+- Perubahan kecil per commit, pesan commit jelas, tanpa trailer atribusi.
