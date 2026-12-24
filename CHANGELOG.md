@@ -1,5 +1,16 @@
 # Changelog
 
+## Capsule 1.4.13 (24 Dec 2026): performance audit — CPU/GPU/RAM/battery
+- Wafy: "Penggunaan CPU GPU ram nya gimana, kyk nya impact nya ke hp lumayan gede". Audited from code (phone not on ADB); fixes below change no looks or approved behaviour.
+- CPU/battery: shake accelerometer (50 Hz, default on, screen-on+unlocked only) delivered every sample to the MAIN looper — 50 wakeups/s competing with morph frames. Samples now go to a dedicated background thread with 50 ms sensor-FIFO batching (~16 wakeups/s, same samples, detector logic unchanged, panel at most 50 ms later).
+- CPU: TYPE_WINDOWS_CHANGED accessibility events (bounds/title/layer changes fire constantly) each cost a windows-list IPC; only ACTIVE/FOCUSED changes can move the foreground, the rest are now ignored.
+- CPU: notification reconcile re-parsed every active notification every 5 s for 5 min after each listener connect even with an identical key set; unchanged keys now restore at most once a minute in that window.
+- CPU: MediaTracker republished on every playback-state callback (buffering/seek/position), re-scaling full-size album art for the accent and forcing a full overlay refresh; identical track+art while playing is now skipped.
+- GPU: equalizer bars and the indeterminate progress ring invalidated at full display rate (120 Hz) for the whole song/download; redraws capped at ~30 fps, visually indistinguishable.
+- RAM: retained album art downscaled to <=256px (island shows <=64dp; apps hand over 1000px+, 4-9 MB held per song); app-icon/label caches bounded at 96 entries.
+- Already lean before this (poni34): no wakelock, no foreground service, weather JobScheduler 30 min, calendar exact-transition scheduling, 1 s ticker only while a chrono/progress is shown, render signature early-exit, no blur/shadow layers.
+- Unit tests + assembleRelease only; NOT yet measured on a real phone (dumpsys meminfo/cpuinfo/gfxinfo/batterystats pending next USB session). No QC-pass claim.
+
 ## Capsule 1.4.12 (24 Dec 2026): defensive fix, landscape geometry stuck in portrait after Landscape page
 - Wafy screenshot right after 1.4.11 install: in portrait, landscape geometry stuck (vertical side island with Discord call timer on the left edge, notch shape in the top-right corner, privacy dot alone at top centre). Restarting the app cleared it; home-screen landscape rotation was fine, and Wafy could not re-create it manually afterwards — intermittent, likely needing the exact exit conditions (active Discord call + notification + Landscape preview + service restart from install). Not reproduced on demand; this is defensive hardening of the exit path, not a proven-reproduction fix.
 - Likely mechanism: leaving the Landscape page stops the preview and requests portrait while the display is still landscape, and the configuration-change geometry recompute can read bounds that still lag in landscape. After that nothing refreshed the overlay (a call timer ticks by itself), so stale landscape geometry stayed in process memory until restart. A surviving LANDSCAPE preview would force the same state.

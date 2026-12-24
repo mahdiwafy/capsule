@@ -30,6 +30,9 @@ object NotificationParser {
 
     fun appIcon(ctx: Context, pkg: String): Drawable? {
         iconCache[pkg]?.let { return it }
+        // 1.4.13 perf/RAM: bound the caches (drawables can hold bitmaps);
+        // a full clear at 96 apps is cheaper than an LRU on this path.
+        if (iconCache.size >= 96) { iconCache.clear(); labelCache.clear() }
         return try {
             ctx.packageManager.getApplicationIcon(pkg).also { iconCache[pkg] = it }
         } catch (e: Exception) {

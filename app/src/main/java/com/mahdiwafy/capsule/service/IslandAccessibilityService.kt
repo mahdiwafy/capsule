@@ -138,6 +138,12 @@ class IslandAccessibilityService : AccessibilityService() {
                 overlay?.setForeground(pkg)
             }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                // 1.4.13 perf: bounds/title/layer changes fire constantly
+                // (animations, scrolling, our own overlay morphs) and each
+                // one cost a windows-list IPC. Foreground can only move on
+                // ACTIVE/FOCUSED changes, so ignore the rest.
+                if (event.windowChanges and (AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or
+                        AccessibilityEvent.WINDOWS_CHANGE_FOCUSED) == 0) return
                 // Fresh active-window signal: trust the currently active
                 // application window over the last window-state event.
                 val active = try {

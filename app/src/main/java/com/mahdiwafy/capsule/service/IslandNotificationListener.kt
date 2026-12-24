@@ -65,10 +65,15 @@ class IslandNotificationListener : NotificationListenerService() {
                 if (active != null) {
                     val live = active.mapTo(HashSet()) { "n:" + it.key }
                     ticksSinceConnect++
-                    // Restore during the first ~5 minutes after connect (boot
-                    // shade repopulation) and whenever the set of active keys
-                    // changes afterwards (a state notification appearing late).
-                    if (System.currentTimeMillis() - connectedAt < 5 * 60_000L || live != lastRestoreKeys) {
+                    // Restore when the set of active keys changes (boot shade
+                    // repopulation, a state notification appearing late).
+                    // 1.4.13 perf: this used to re-parse EVERY active
+                    // notification (icons, avatars, actions) every 5 s for
+                    // the first 5 minutes after each connect even when the
+                    // key set was identical; unchanged keys now restore at
+                    // most once a minute in that window as a safety net.
+                    val bootWindow = System.currentTimeMillis() - connectedAt < 5 * 60_000L
+                    if (live != lastRestoreKeys || (bootWindow && ticksSinceConnect % 12 == 0)) {
                         restoreActive(active)
                         lastRestoreKeys = live
                         try { media?.refresh() } catch (_: Exception) {}

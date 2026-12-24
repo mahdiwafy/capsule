@@ -11,6 +11,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
@@ -257,8 +258,17 @@ class ShakeVolumeMonitor(
     private val detector = ShakeDetector(prefs.shakeSensitivity)
     private var registered = false
     private var started = false
-    private var lastEventAtMs = 0L
+    @Volatile private var lastEventAtMs = 0L
     private val handler = Handler(Looper.getMainLooper())
+    // 1.4.13 perf: 50 Hz samples used to land on the MAIN looper, waking
+    // it 50x/s whenever the screen was on + unlocked (shake default on)
+    // and competing with overlay morph frames. Samples now go to a
+    // dedicated background thread, and the sensor FIFO batches them
+    // (maxReportLatency 50 ms): ~16 wakeups/s instead of 50, detector
+    // logic unchanged (it works on event timestamps), panel shows at
+    // most 50 ms after the flick completes.
+    private var sensorThread: HandlerThread? = null
+    private var sensorHandler: Handler? = null
     // 1.3.6: SCREEN_ON fires while the keyguard is still locked, so a
     // single refresh() there unregisters and — with swipe/no lock,
     // where USER_PRESENT may never come — nothing ever re-registered
@@ -310,11 +320,19 @@ class ShakeVolumeMonitor(
         handler.postDelayed(watchdog, 30_000L)
     }
 
+    private fun ensureSensorThread(): Handler {
+        sensorHandler?.let { return it }
+        val t = HandlerThread("capsule-shake").apply { start() }
+        sensorThread = t
+        return Handler(t.looper).also { sensorHandler = it }
+    }
+
     fun stop() {
         if (!started) return
         started = false
         handler.removeCallbacks(retry); handler.removeCallbacks(watchdog)
         unregister()
+        sensorThread?.quitSafely(); sensorThread = null; sensorHandler = null
         try { ctx.unregisterReceiver(screenReceiver) } catch (_: Exception) {}
     }
 
@@ -331,7 +349,8 @@ class ShakeVolumeMonitor(
         if (registered) return
         val accel = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         detector.reset()
-        registered = sensors.registerListener(this, accel, SAMPLE_PERIOD_US)
+        registered = sensors.registerListener(
+            this, accel, SAMPLE_PERIOD_US, BATCH_LATENCY_US, ensureSensorThread())
         if (registered) lastEventAtMs = SystemClock.uptimeMillis()
     }
 
@@ -347,7 +366,8 @@ class ShakeVolumeMonitor(
         val v = event.values
         if (v.size < 3) return
         // event.timestamp is ns since boot; detector works in ms.
-        if (detector.feed(v[0], v[1], v[2], event.timestamp / 1_000_000L)) showVolumePanel()
+        if (detector.feed(v[0], v[1], v[2], event.timestamp / 1_000_000L))
+            handler.post { showVolumePanel() } // sensor thread -> main
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -373,5 +393,7 @@ class ShakeVolumeMonitor(
     companion object {
         /** 50 Hz = SENSOR_DELAY_GAME: a flick peak/hold is seen within ~20 ms. */
         const val SAMPLE_PERIOD_US = 20_000
+        /** FIFO batching window (1.4.13): fewer CPU wakeups, same samples. */
+        const val BATCH_LATENCY_US = 50_000
     }
 }

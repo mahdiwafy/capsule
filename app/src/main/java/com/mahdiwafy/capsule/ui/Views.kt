@@ -188,9 +188,16 @@ class ProgressRing(ctx: Context) : View(ctx) {
     }
     private val oval = RectF()
     private var rotation0 = 0f
+    private var lastDrawMs = 0L
     private val spin = ValueAnimator.ofFloat(0f, 360f).apply {
         duration = 1000; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
-        addUpdateListener { rotation0 = it.animatedValue as Float; invalidate() }
+        // 1.4.13 perf: cap redraws at ~30 fps; at 120 Hz this spinner
+        // invalidated (and recomposited its overlay layer) every frame.
+        addUpdateListener {
+            rotation0 = it.animatedValue as Float
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastDrawMs >= 33L) { lastDrawMs = now; invalidate() }
+        }
     }
 
     var color: Int = Color.WHITE
@@ -239,9 +246,17 @@ class EqualizerView(ctx: Context) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private var t = 0f
+    private var lastDrawMs = 0L
     private val anim = ValueAnimator.ofFloat(0f, (2 * PI).toFloat()).apply {
         duration = 1100; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
-        addUpdateListener { t = it.animatedValue as Float; invalidate() }
+        // 1.4.13 perf: bars animate for the whole song; ~30 fps is
+        // indistinguishable for 4 sine bars and quarters the redraws
+        // on a 120 Hz panel.
+        addUpdateListener {
+            t = it.animatedValue as Float
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastDrawMs >= 33L) { lastDrawMs = now; invalidate() }
+        }
     }
     var color: Int = Color.WHITE
         set(v) { field = v; paint.color = v; invalidate() }
