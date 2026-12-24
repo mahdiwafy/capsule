@@ -3,6 +3,7 @@ package com.mahdiwafy.capsule
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -12,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mahdiwafy.capsule.core.CustomizePreview
+import com.mahdiwafy.capsule.core.CustomizePreviewLogic
 import com.mahdiwafy.capsule.screens.SettingsPages
 import com.mahdiwafy.capsule.ui.hig.Hig
 
@@ -46,6 +48,11 @@ class PageActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         key = intent.getStringExtra(EXTRA_KEY) ?: SettingsPages.PAGE_LOOK
+        // 1.4.8: request landscape before building content, and the
+        // manifest configChanges keeps this same activity instance
+        // across the rotation (no recreation loop).
+        if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val hig = Hig(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(hig.bg) }
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = hig.dp(52); setPadding(hig.dp(16), hig.dp(6), hig.dp(16), 0) }
@@ -69,6 +76,15 @@ class PageActivity : AppCompatActivity() {
         hig.settle(page.root, fromY = 8)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Rotation handled in place (configChanges): rebuild the page
+        // rows for the new bounds and re-assert the real-overlay
+        // preview; no activity recreation, no state loss.
+        if (::pages.isInitialized) pages.build(key)
+        previewMode(key)?.let { CustomizePreview.start(it) }
+    }
+
     override fun onResume() {
         super.onResume()
         // 1.4.7 (Wafy): the Landscape customization page rotates the
@@ -86,13 +102,19 @@ class PageActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        // Leaving the Landscape page (back / tab / background):
-        // orientation back to normal before the next page shows.
-        if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        // Leaving the page / app background: preview disappears and
-        // the real island state is restored by the overlay.
-        if (previewMode(key) != null) CustomizePreview.stop()
+        // 1.4.8 crash fix: a pause from the rotation itself must not
+        // reset orientation or stop the preview — resetting here
+        // rotated back to portrait, onResume forced landscape, and
+        // the activity recreated forever (page inaccessible/crash).
+        if (CustomizePreviewLogic.resetOrientationOnPause(isChangingConfigurations)) {
+            // Leaving the Landscape page (back / tab / background):
+            // orientation back to normal before the next page shows.
+            if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            // Leaving the page / app background: preview disappears
+            // and the real island state is restored by the overlay.
+            if (previewMode(key) != null) CustomizePreview.stop()
+        }
         super.onPause()
     }
 }

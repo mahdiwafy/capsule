@@ -1,6 +1,7 @@
 package com.mahdiwafy.capsule.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MorphLogicTest {
@@ -143,6 +144,14 @@ class MorphLogicTest {
         assertEquals(600, MorphLogic.quantizePx(601, 12))
         assertEquals(600, MorphLogic.quantizePx(599, 12))
         assertEquals(612, MorphLogic.quantizePx(607, 12))
+    }
+
+    @Test fun notchCircleFloatsProportionalToNotch() {
+        // 36dp notch at 3x = 108px, inset 2dp=6px, top gap 6dp=18px:
+        // diameter 102px (proportional), floating 18px below edge.
+        val (d, gap) = MorphLogic.notchCirclePx(108, 6, 18)
+        assertEquals(102, d); assertEquals(18, gap)
+        assertTrue(gap > 0) // never glued to the top edge
     }
 
     @Test fun expandedCirclesStackBehindPill() {

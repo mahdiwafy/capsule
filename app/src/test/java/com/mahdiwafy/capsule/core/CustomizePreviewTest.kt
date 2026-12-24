@@ -9,28 +9,39 @@ import org.junit.Test
 class CustomizePreviewTest {
     @Test fun formPerPage() {
         assertEquals(CustomizePreviewLogic.Form.COMPACT,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.PORTRAIT, null, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.PORTRAIT, null, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.COMPACT,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.LANDSCAPE, Prefs.NOTCH_WIDTH_DP, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.LANDSCAPE, Prefs.NOTCH_WIDTH_DP, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.EXPANDED,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.POPUP, Prefs.POPUP_WIDTH, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.POPUP, Prefs.POPUP_WIDTH, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.IDLE,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.IDLE, Prefs.IDLE_STYLE, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.IDLE, Prefs.IDLE_STYLE, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.COMPACT,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.FIT, Prefs.PRIVACY_DOT_SIZE, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.FIT, Prefs.PRIVACY_DOT_SIZE, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.PLAIN_IDLE,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.FIT, Prefs.HOLE_ADJUST, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.FIT, Prefs.HOLE_ADJUST, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.PLAIN_IDLE,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.FIT, Prefs.CALIBRATE, 0))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.FIT, Prefs.CALIBRATE, VolumeLogic.Style.PANEL))
     }
 
     @Test fun behaviourFormFollowsVolumeStyle() {
-        assertEquals(CustomizePreviewLogic.Form.COMPACT,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.BEHAVIOUR, null, 0))
-        assertEquals(CustomizePreviewLogic.Form.VOLUME,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.BEHAVIOUR, null, 1))
+        // 1.4.8 regression: Panel and System were swapped in preview
+        // because the ordinal was read as 0 system / 2 panel while
+        // the enum is PANEL(0) / DYNAMIC_ISLAND(1) / SYSTEM(2).
         assertEquals(CustomizePreviewLogic.Form.PANEL,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.BEHAVIOUR, null, 2))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.BEHAVIOUR, null,
+                VolumeLogic.Style.PANEL))
+        assertEquals(CustomizePreviewLogic.Form.VOLUME,
+            CustomizePreviewLogic.form(CustomizePreview.Mode.BEHAVIOUR, null,
+                VolumeLogic.Style.DYNAMIC_ISLAND))
+        assertEquals(CustomizePreviewLogic.Form.COMPACT,
+            CustomizePreviewLogic.form(CustomizePreview.Mode.BEHAVIOUR, null,
+                VolumeLogic.Style.SYSTEM))
+        // Stored ordinals keep their meaning (no migration needed):
+        // 0 panel, 1 dynamic island, 2 system.
+        assertEquals(VolumeLogic.Style.PANEL, VolumeLogic.style(0, 0))
+        assertEquals(VolumeLogic.Style.DYNAMIC_ISLAND, VolumeLogic.style(1, 0))
+        assertEquals(VolumeLogic.Style.SYSTEM, VolumeLogic.style(2, 0))
     }
 
     @Test fun exactWidthFollowsDraggedSlider() {
@@ -47,6 +58,15 @@ class CustomizePreviewTest {
             Prefs.HEIGHT_SCALE, userMinPx = 360, userMaxPx = 540))
         assertNull(CustomizePreviewLogic.exactWidthPx(
             null, userMinPx = 360, userMaxPx = 540))
+    }
+
+    @Test fun landscapePageRotationDoesNotResetOrientation() {
+        // 1.4.7 crash: onPause during the forced rotation reset the
+        // orientation, causing an infinite recreation loop.
+        assertFalse(CustomizePreviewLogic.resetOrientationOnPause(
+            isChangingConfigurations = true))
+        assertTrue(CustomizePreviewLogic.resetOrientationOnPause(
+            isChangingConfigurations = false))
     }
 
     @Test fun ringingAndRealPeekWinOverPreview() {

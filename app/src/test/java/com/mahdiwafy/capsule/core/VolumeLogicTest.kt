@@ -108,4 +108,17 @@ class VolumeLogicTest {
         assertEquals(0, VolumeLogic.percent(3, 0))
         assertEquals(0, VolumeLogic.fractionToLevel(0.5f, 0))
     }
+
+    @Test fun flickWhileVolumeOpenExtendsNeverToggles() {
+        // 1.4.8 landscape jiggle: shake tail retriggered the flick
+        // while the pill was open and toggled it closed/open.
+        assertEquals(VolumeLogic.FlickAction.EXTEND, VolumeLogic.flickAction(
+            VolumeLogic.Style.DYNAMIC_ISLAND, volumeOpen = true, panelOpen = false))
+        assertEquals(VolumeLogic.FlickAction.OPEN, VolumeLogic.flickAction(
+            VolumeLogic.Style.DYNAMIC_ISLAND, volumeOpen = false, panelOpen = false))
+        assertEquals(VolumeLogic.FlickAction.EXTEND, VolumeLogic.flickAction(
+            VolumeLogic.Style.PANEL, volumeOpen = false, panelOpen = true))
+        assertEquals(VolumeLogic.FlickAction.SYSTEM, VolumeLogic.flickAction(
+            VolumeLogic.Style.SYSTEM, volumeOpen = true, panelOpen = true))
+    }
 }

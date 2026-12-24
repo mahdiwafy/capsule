@@ -52,10 +52,16 @@ object CustomizePreviewLogic {
 
     /**
      * Which real island form a customization page previews.
-     * [volumeStyle] is VolumeLogic.Style ordinal (0 system, 1 island,
-     * 2 panel) and only matters on the Behaviour page.
+     * [volumeStyle] is the style itself, never its ordinal: 1.4.8
+     * bug — this used to read the ordinal as 0 system / 1 island /
+     * 2 panel while the enum is PANEL(0) / DYNAMIC_ISLAND(1) /
+     * SYSTEM(2), so choosing Panel previewed System and choosing
+     * System previewed the Panel. The stored value was always the
+     * enum ordinal and shake behaviour was correct, so no stored
+     * value migration is needed; only this interpretation was wrong.
      */
-    fun form(mode: CustomizePreview.Mode, focusKey: String?, volumeStyle: Int): Form = when (mode) {
+    fun form(mode: CustomizePreview.Mode, focusKey: String?,
+             volumeStyle: VolumeLogic.Style): Form = when (mode) {
         CustomizePreview.Mode.PORTRAIT, CustomizePreview.Mode.LANDSCAPE -> Form.COMPACT
         CustomizePreview.Mode.POPUP -> Form.EXPANDED
         CustomizePreview.Mode.IDLE -> Form.IDLE
@@ -65,9 +71,9 @@ object CustomizePreviewLogic {
             if (focusKey == Prefs.HOLE_ADJUST || focusKey == Prefs.CALIBRATE) Form.PLAIN_IDLE
             else Form.COMPACT
         CustomizePreview.Mode.BEHAVIOUR -> when (volumeStyle) {
-            1 -> Form.VOLUME
-            2 -> Form.PANEL
-            else -> Form.COMPACT // system panel is transient; pill rests
+            VolumeLogic.Style.DYNAMIC_ISLAND -> Form.VOLUME
+            VolumeLogic.Style.PANEL -> Form.PANEL
+            VolumeLogic.Style.SYSTEM -> Form.COMPACT // system panel is transient; pill rests
         }
     }
 
@@ -83,6 +89,14 @@ object CustomizePreviewLogic {
         Prefs.PILL_MAX_WIDTH -> userMaxPx
         else -> null
     }
+
+    /** 1.4.8 crash fix: leaving the Landscape page resets the
+     *  orientation, but a pause caused by the rotation itself
+     *  (configuration change) must NOT reset it — that flipped the
+     *  phone back to portrait, onResume forced landscape again, and
+     *  the activity recreated in a loop until it crashed. */
+    fun resetOrientationOnPause(isChangingConfigurations: Boolean): Boolean =
+        !isChangingConfigurations
 
     /** A ringing call always wins over the preview; a real peek that
      *  already took the island keeps it until it collapses. */

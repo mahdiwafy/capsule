@@ -1,6 +1,6 @@
 # Capsule — Instruksi Final (beku, satu halaman)
 
-Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.7. Aturan lama yang bertentangan kalah.
+Sumber kebenaran tunggal mulai 1.4.2, diperbarui 1.4.8. Aturan lama yang bertentangan kalah.
 QC lama tidak reliable: diganti unit test + test HP asli oleh Wafy.
 Jangan klaim QC lolos.
 
@@ -21,16 +21,28 @@ Jangan klaim QC lolos.
   - Pengecualian: volume slider tetap di island.
   - Ringing: prioritas, langsung expanded di notch dengan tombol
     Answer; menyusut jadi compact call di notch.
-  - Circle antrean: notifikasi di samping notch sejajar notch;
-    ongoing di samping island. Tidak dicampur. Panggilan aktif
-    tetap di island saat notifikasi tampil di notch.
+  - Circle antrean dua kelompok terpisah, tidak pernah menyeberang
+    (1.4.8): kelompok notifikasi = notch + circle kiri/kanan notch
+    (hanya notifikasi aplikasi); kelompok island = island + circle
+    atas/bawah island (ongoing: panggilan aktif, musik, timer,
+    senter, live). Panggilan aktif tidak boleh jadi circle di
+    samping notch saat notifikasi muncul. Circle notch melayang:
+    diameter notch length - 2dp, jarak 6dp dari tepi atas, tidak
+    menempel tepi layar.
 - Active call ongoing biasa: bisa digeser, tidak hilang, di bawah
   pesan dan senter.
 - Privacy dot satu, di dalam island, mepet kiri kamera, otomatis
   sejajar sumbu kamera, tidak blink. Posisi bisa digeser user
   (offset X/Y di Settings, default 0 = posisi otomatis).
 - Volume menyatu island, relative sliding, dua slider media +
-  in-call hanya saat telepon. Varian: System / Dynamic Island / Panel.
+  in-call hanya saat telepon. Varian: System / Dynamic Island / Panel
+  (label harus sesuai perilaku di setting, shake, dan preview;
+  preview Panel hanya tampil sesaat 4 detik, bisa ditutup, tidak
+  boleh mengunci/menutupi kontrol settings). Flick saat volume
+  sudah terbuka hanya memperpanjang timer, tidak men-toggle tutup
+  (ekor shake memicu ulang = jiggle landscape 1.4.7); pill diam,
+  hanya fill yang berubah.
+- Hide in landscape default NONAKTIF (opt-in saja).
 - Panel satu halaman, info kiri, slider kanan, tanpa scroll.
 - Animasi Apple cepat di awal lambat di akhir, smooth di A51.
 - Rain alert cek otomatis tiap 30 menit, seinformatif mungkin.
@@ -57,7 +69,10 @@ Jangan klaim QC lolos.
   ukuran/posisi target tidak berubah (jiggle fix 1.4.7).
 - Halaman kustomisasi Landscape otomatis memutar HP ke landscape
   (sensorLandscape); keluar halaman orientasi kembali normal,
-  tidak nyangkut landscape di halaman lain.
+  tidak nyangkut landscape di halaman lain. Rotasi ditangani
+  configChanges tanpa recreation activity (loop recreation =
+  crash 1.4.7, diperbaiki 1.4.8); onPause karena rotasi tidak
+  boleh me-reset orientasi.
 - Setiap halaman kustomisasi (Look: Theme/When Idle/Size/Landscape/
   Pop-ups/Fit, dan Behaviour) preview-nya langsung di punch hole HP
   lewat overlay island asli (geometri asli), bukan gambar di layar

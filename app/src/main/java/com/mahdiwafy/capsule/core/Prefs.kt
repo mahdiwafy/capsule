@@ -7,6 +7,12 @@ class Prefs(context: Context) {
     val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("island", Context.MODE_PRIVATE)
 
+    init {
+        // Run the 1.4.8 hide-in-landscape default-off reset once, so
+        // the Settings switch (which reads the raw key) agrees.
+        @Suppress("UNUSED_EXPRESSION") hideLandscape
+    }
+
     private fun b(key: String, def: Boolean) = sp.getBoolean(key, def)
     fun set(key: String, value: Boolean) = sp.edit().putBoolean(key, value).apply()
     fun setInt(key: String, value: Int) = sp.edit().putInt(key, value).apply()
@@ -75,7 +81,21 @@ class Prefs(context: Context) {
         .putInt(SHAKE_VOLUME_STYLE, if (style == VolumeLogic.Style.SYSTEM) 1 else 0)
         .apply()
     val privacyLock get() = b(PRIVACY_LOCK, true)
-    val hideLandscape get() = b(HIDE_LANDSCAPE, false) // 1.3.6: poni landscape is the design; hiding is opt-in
+    /** Hide in landscape: default OFF (Wafy 1.4.8 — the notch/island
+     *  landscape design must show; hiding is opt-in). The default was
+     *  already false here and in Settings, so an ON switch means a
+     *  stored true from an old default/backup; a stored true cannot
+     *  be distinguished from a deliberate opt-in. Wafy explicitly
+     *  directed the default off, so 1.4.8 resets it off ONCE
+     *  (marker key); re-enabling it afterwards sticks. */
+    val hideLandscape: Boolean get() {
+        if (!sp.contains(HIDE_LANDSCAPE_DEFAULT_OFF_148)) {
+            sp.edit().putBoolean(HIDE_LANDSCAPE, false)
+                .putBoolean(HIDE_LANDSCAPE_DEFAULT_OFF_148, true).apply()
+            return false
+        }
+        return b(HIDE_LANDSCAPE, false)
+    }
     val hideFullscreen get() = b(HIDE_FULLSCREEN, false)
     val hideForegroundApp get() = b(HIDE_FG_APP, true)
 
@@ -246,6 +266,7 @@ class Prefs(context: Context) {
         const val SHAKE_VOLUME_STYLE = "shake_volume_style"
         const val VOLUME_SLIDER_STYLE = "volume_slider_style"
         const val HIDE_LANDSCAPE = "hide_landscape"
+        const val HIDE_LANDSCAPE_DEFAULT_OFF_148 = "hide_landscape_default_off_148"
         const val HIDE_FULLSCREEN = "hide_fullscreen"
         const val HIDE_FG_APP = "hide_fg_app"
         const val OFFSET_X = "offset_x"

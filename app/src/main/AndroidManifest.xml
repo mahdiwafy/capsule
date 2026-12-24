@@ -55,9 +55,16 @@
             android:exported="false"
             android:label="Set up Capsule" />
 
+        <!-- configChanges: the Landscape customization page forces
+             sensorLandscape (1.4.7); without this the rotation
+             recreated the activity, onPause reset the orientation to
+             unspecified, it rotated back, onResume forced landscape
+             again — an infinite recreation loop that made the page
+             inaccessible and crashed the app (1.4.8 fix). -->
         <activity
             android:name=".PageActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
 
         <activity
             android:name=".ModulesActivity"

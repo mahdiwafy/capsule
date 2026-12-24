@@ -105,4 +105,25 @@ class CallPeekLogicTest {
         assertFalse(CallPeekLogic.callSlidesLeft(Kind.MESSAGE, activeCall = true, landscape = true))
         assertTrue(CallPeekLogic.callSlidesLeft(Kind.MESSAGE, activeCall = true, landscape = false))
     }
+
+    @Test fun landscapeTwoQueuesNeverCross() {
+        // Notch circles (left/right): app notifications only.
+        for (k in listOf(Kind.MESSAGE, Kind.GENERIC, Kind.SYSTEM)) {
+            assertTrue(CallPeekLogic.inNotchQueue(k, incoming = false))
+            assertFalse(CallPeekLogic.inIslandQueue(k, incoming = false))
+        }
+        // Island circles (above/below): ongoing only — active call,
+        // music, timer, flashlight, live/progress/nav/persistent.
+        for (k in listOf(Kind.MEDIA, Kind.TIMER, Kind.TOOL, Kind.LIVE,
+                Kind.PROGRESS, Kind.NAVIGATION, Kind.PERSISTENT, Kind.NOTE)) {
+            assertFalse(CallPeekLogic.inNotchQueue(k, incoming = false))
+            assertTrue(CallPeekLogic.inIslandQueue(k, incoming = false))
+        }
+        // The reported bug: active call must never be a notch circle.
+        assertFalse(CallPeekLogic.inNotchQueue(Kind.CALL, incoming = false))
+        assertTrue(CallPeekLogic.inIslandQueue(Kind.CALL, incoming = false))
+        // Ringing belongs to neither queue.
+        assertFalse(CallPeekLogic.inNotchQueue(Kind.CALL, incoming = true))
+        assertFalse(CallPeekLogic.inIslandQueue(Kind.CALL, incoming = true))
+    }
 }

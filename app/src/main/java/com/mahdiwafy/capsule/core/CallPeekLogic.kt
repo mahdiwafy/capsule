@@ -105,4 +105,33 @@ object CallPeekLogic {
      *  never a notification, never a ringing call. */
     fun showsInIslandCompact(kind: Kind, incoming: Boolean): Boolean =
         !isNotification(kind) && !(kind == Kind.CALL && incoming)
+
+    /** 1.4.8: landscape has TWO separate queues that never cross.
+     *  NOTIFICATION group: notch + circles left/right of the notch,
+     *  app notifications only. ISLAND group: side island + circles
+     *  above/below it, every ongoing kind (active call, music,
+     *  timer, flashlight, live...). An item appearing in one group
+     *  must never push an item of the other group into its circles
+     *  (Wafy: an active call turned into a circle beside the notch
+     *  when a notification arrived). Ringing is its own priority
+     *  surface (expanded/compact in the notch, no queue circles). */
+    enum class LandscapeQueueGroup { NOTIFICATION, ISLAND, RINGING }
+
+    fun landscapeQueueGroup(kind: Kind, incoming: Boolean): LandscapeQueueGroup = when {
+        kind == Kind.CALL && incoming -> LandscapeQueueGroup.RINGING
+        isNotification(kind) -> LandscapeQueueGroup.NOTIFICATION
+        else -> LandscapeQueueGroup.ISLAND
+    }
+
+    /** May [candidate] sit in a left/right notch circle while
+     *  [displayed] is in the notch? Notifications only. */
+    fun inNotchQueue(candidateKind: Kind, incoming: Boolean): Boolean =
+        landscapeQueueGroup(candidateKind, incoming) ==
+            LandscapeQueueGroup.NOTIFICATION
+
+    /** May [candidate] sit in an above/below island circle?
+     *  Ongoing only, never a notification or a ringing call. */
+    fun inIslandQueue(candidateKind: Kind, incoming: Boolean): Boolean =
+        landscapeQueueGroup(candidateKind, incoming) ==
+            LandscapeQueueGroup.ISLAND
 }

@@ -147,6 +147,15 @@ object MorphLogic {
     /** 1.4.2 expanded: circle centre offset so the circle lies fully
      *  behind the expanded pill (stacked, invisible), not shifted
      *  sideways out to the corner. */
+    /** 1.4.8: notch queue circles FLOAT beside the notch — they must
+     *  not stick to the top edge (Wafy: too small, glued to the top).
+     *  Diameter is the notch length less a small inset so it reads
+     *  proportional to the notch, and the top gap is explicit so a
+     *  visible strip of screen shows above the circle. Returns
+     *  (diameterPx, topGapPx) for a notch length in px. */
+    fun notchCirclePx(notchLengthPx: Int, insetPx: Int, topGapPx: Int): Pair<Int, Int> =
+        (notchLengthPx - insetPx).coerceAtLeast(1) to topGapPx.coerceAtLeast(0)
+
     fun expandedCircleOffsetPx(pillWPx: Int, circleSizePx: Int): Int =
         max(0, pillWPx / 2 - circleSizePx / 2)
 }

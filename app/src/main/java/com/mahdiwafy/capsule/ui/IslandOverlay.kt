@@ -222,6 +222,9 @@ class IslandOverlay(
         const val PREVIEW_NOTCH_QUEUE_ID = "__preview_notch_queue"
         /** Flick-opened panel shrinks back after this long untouched. */
         const val PANEL_SHAKE_MS = 6_000L
+        /** 1.4.8: Behaviour Panel preview shows only this long, so
+         *  it can never cover/lock the settings controls. */
+        const val PREVIEW_PANEL_MS = 4_000L
         /** Long-press panel shrink timer after touching the volume pill. */
         const val PANEL_IDLE_MS = 10_000L
         /** Horizontal pill shrinks back after this long untouched. */
@@ -667,6 +670,18 @@ class IslandOverlay(
     // ---- 1.4.5 customization preview in the real overlay ----
     private var previewMode: CustomizePreview.Mode? = null
     private var previewFocus: String? = null
+    /** 1.4.8: Panel preview must never lock the settings UI (Wafy:
+     *  choosing Panel left the panel up forever, menus unreachable).
+     *  It shows briefly, then falls back to the compact sample;
+     *  choosing Panel again (or re-entering Behaviour) shows it
+     *  again, swipe-up/tap-outside dismisses it at once. */
+    private var previewPanelShownAt = 0L
+    private var previewPanelDismissed = false
+    private val previewPanelTimeout = Runnable {
+        if (previewMode == CustomizePreview.Mode.BEHAVIOUR) {
+            previewPanelDismissed = true; lastSig = ""; refresh(force = true)
+        }
+    }
     private var previewSwapped = false
     private var previewPlainIdle = false
     /** Real peek currently owning the island over the preview. */
@@ -741,6 +756,13 @@ class IslandOverlay(
             newMode != CustomizePreview.Mode.POPUP) expandedId = null
         val enteringBehaviour = newMode == CustomizePreview.Mode.BEHAVIOUR &&
             (modeChanged || newFocus == Prefs.VOLUME_SLIDER_STYLE)
+        if (enteringBehaviour) {
+            previewPanelDismissed = false
+            previewPanelShownAt = System.currentTimeMillis()
+            handler.removeCallbacks(previewPanelTimeout)
+            handler.postDelayed(previewPanelTimeout, PREVIEW_PANEL_MS)
+        }
+        if (newMode == null) handler.removeCallbacks(previewPanelTimeout)
         previewMode = newMode; previewFocus = newFocus
         if (newMode == null) {
             previewSuspendedFor = null; previewPlainIdle = false
@@ -1339,8 +1361,15 @@ class IslandOverlay(
 
     /** Point the island at the preview sample; returns render target. */
     private fun applyPreviewState(pm: CustomizePreview.Mode): Pair<Mode, IslandActivity?> {
-        val form = CustomizePreviewLogic.form(
-            pm, previewFocus, prefs.volumeSliderStyle.ordinal)
+        val rawForm = CustomizePreviewLogic.form(
+            pm, previewFocus, prefs.volumeSliderStyle)
+        // Panel preview is transient (1.4.8): after its brief show,
+        // or once dismissed, the sample rests compact so the
+        // settings controls above stay reachable.
+        val form = if (rawForm == CustomizePreviewLogic.Form.PANEL &&
+            (previewPanelDismissed ||
+                System.currentTimeMillis() - previewPanelShownAt > PREVIEW_PANEL_MS))
+            CustomizePreviewLogic.Form.COMPACT else rawForm
         previewPlainIdle = form == CustomizePreviewLogic.Form.PLAIN_IDLE
         activeCall = null
         // Landscape queue beside the notch is a second notification;
@@ -1487,6 +1516,12 @@ class IslandOverlay(
             box.isVisible = true
             sideVolumeController().let { it.refreshFromSystem() }
             if (call) sideCallVolumeController().refreshFromSystem()
+            // Fill follows hardware buttons by redraw only — never a
+            // re-render/morph of the side pill (1.4.8 jiggle).
+            sideTickers.clear()
+            sideTickers += { sideVolumeController().syncFromSystem() }
+            if (call) sideTickers += { sideCallVolumeController().syncFromSystem() }
+            startTicking()
             sideBg.setColor(Color.BLACK)
             sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
                 if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
@@ -1497,12 +1532,19 @@ class IslandOverlay(
         }
         sideVolumeBox?.isVisible = false
         sideCol.isVisible = true
-        val a = sidePrimary
+        // 1.4.8 island group: while the island primary is expanded
+        // in the notch, the next ongoing item takes the island spot
+        // (its own group keeps working); it returns on collapse.
+        val a = sidePrimary?.takeIf { expandedId != it.id }
+            ?: sideStack.all.firstOrNull {
+                it.id != expandedId &&
+                com.mahdiwafy.capsule.core.CallPeekLogic.inIslandQueue(it.kind, it.incoming) }
         // 1.4.6: an active call stays on this island even while a
         // notification shows in the notch (the surfaces coexist);
         // it only leaves while its own expanded form is open in the
         // notch, and returns on collapse.
-        val show = geo.landscape && a != null && expandedId != a.id && !(a.kind == Kind.CALL && a.incoming) &&
+        val show = geo.landscape && a != null && expandedId != a.id &&
+            com.mahdiwafy.capsule.core.CallPeekLogic.inIslandQueue(a.kind, a.incoming) &&
             !(hiddenByEnvironment() && a.kind != Kind.CALL)
         val privacySide = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
             prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
@@ -1562,8 +1604,9 @@ class IslandOverlay(
         sidePrivacyDot.isVisible = false // 1.3.8 anchored dot window
         // Second ongoing activity: small circle beyond one end of the pill.
         // During a call nothing queues beside it (call is priority number one).
-        sideQueueNext = if (a.kind == Kind.CALL && a.incoming) null
-            else sideStack.all.firstOrNull { it.id != a.id }
+        sideQueueNext = sideStack.all.firstOrNull {
+            it.id != a.id && it.id != expandedId &&
+            com.mahdiwafy.capsule.core.CallPeekLogic.inIslandQueue(it.kind, it.incoming) }
         bindSideBubble()
         (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD + dp(6)
         sideTickers.clear()
@@ -1872,6 +1915,13 @@ class IslandOverlay(
         val queue = when {
             a == null || isPanel(expandedId) -> emptyList()
             a.kind == Kind.CALL && a.incoming -> emptyList()
+            // 1.4.8 two landscape queues, never crossing: circles
+            // left/right of the notch are app notifications ONLY.
+            // An ongoing item expanded in the notch gets no notch
+            // circles; its group queues above/below the island.
+            geo.landscape && !isNotification(a) -> emptyList()
+            geo.landscape -> stack.all.filter {
+                com.mahdiwafy.capsule.core.CallPeekLogic.inNotchQueue(it.kind, it.incoming) }
             a.kind == Kind.CALL -> stack.all.filter { it.id != a.id }
             else -> stack.all.filter { it.kind != Kind.CALL || !it.incoming }
         }
@@ -2310,7 +2360,10 @@ class IslandOverlay(
         // length in landscape, pill height in portrait (call-left
         // keeps its 34dp cap over the green chip). No size setting.
         val size = when {
-            geo.landscape -> dp(prefs.notchLengthDp)
+            // 1.4.8: floating notch circle, proportional to the
+            // notch (length - 2dp) with a visible top gap (below).
+            geo.landscape -> MorphLogic.notchCirclePx(
+                dp(prefs.notchLengthDp), dp(2), dp(6)).first
             callLeft -> minOf(geo.compactH, dp(34))
             else -> geo.compactH
         }
@@ -2338,8 +2391,11 @@ class IslandOverlay(
     /** Tap a queue circle: landscape call-left expands the call card in
      *  the poni (the call has no compact poni form); otherwise swap. */
     private fun onQueueCircleTap(a: IslandActivity) {
-        if (geo.landscape && a.kind == Kind.CALL && !a.incoming) {
-            haptic(Haptics.Moment.TAP); expand(a.id)
+        // 1.4.8: notch circles are notifications only; if an ongoing
+        // item ever reaches here in landscape it goes to the island
+        // group, never expands out of a notch circle.
+        if (geo.landscape && !isNotification(a)) {
+            sidePreferredId = a.id; haptic(Haptics.Moment.SWAP); refresh()
         } else swapTo(a)
     }
 
@@ -2389,8 +2445,11 @@ class IslandOverlay(
             height = if (geo.landscape) size else geo.compactH
             // Circle centre on the camera row (portrait) / poni row
             // (landscape), independent of expanded card height.
-            topMargin = if (geo.landscape) max(0,
-                (dp(prefs.notchLengthDp) - size) / 2)
+            // 1.4.8: landscape circle floats below the top edge
+            // (explicit 6dp gap), roughly centred on the notch row
+            // but never glued to the screen edge.
+            topMargin = if (geo.landscape) MorphLogic.notchCirclePx(
+                dp(prefs.notchLengthDp), dp(2), dp(6)).second
                         else max(0, (geo.compactH - size) / 2)
             this.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
@@ -2467,7 +2526,11 @@ class IslandOverlay(
             haptic(Haptics.Moment.SWAP); lastSig = ""; refresh(force = true); return
         }
         if (stickyPeekId != null) return // ringing call owns the island
-        if (geo.landscape && !isNotification(a)) { expand(a.id); return }
+        // 1.4.8: an ongoing item never swaps into the notch compact
+        // spot; it takes the island spot (expand only via island tap).
+        if (geo.landscape && !isNotification(a)) {
+            sidePreferredId = a.id; haptic(Haptics.Moment.SWAP); refresh(); return
+        }
         preferredId = a.id
         if (!isNotification(a)) sidePreferredId = a.id
         haptic(Haptics.Moment.SWAP)
@@ -2482,7 +2545,8 @@ class IslandOverlay(
     /** Swipe up: remove only what is shown; the next queued activity rises in its place. */
     private fun dismissAndAdvance(a: IslandActivity) {
         // 1.3.7: no next notification => the far-left call returns.
-        val next = queueNext ?: queuePrev?.takeIf { it.kind == Kind.CALL && !it.incoming }
+        val next = queueNext ?: queuePrev?.takeIf {
+            !geo.landscape && it.kind == Kind.CALL && !it.incoming }
         val wasExpanded = mode == Mode.EXPANDED
         val wasTouchHeld = touchHeldNotificationId == a.id
         dismissIsland(a)
@@ -2645,21 +2709,26 @@ class IslandOverlay(
         if (!attached || input != null || !prefs.islandOn) return false
         if (stickyPeekId != null) return false
         val style = prefs.volumeSliderStyle
-        if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM) return false
+        // 1.4.8: flick while already open extends, never toggles
+        // closed (shake tail retriggering made the landscape volume
+        // pill morph in/out — the remaining jiggle).
+        when (com.mahdiwafy.capsule.core.VolumeLogic.flickAction(
+            style, expandedId == VOLUME_ID, expandedId == TOOLS_ID)) {
+            com.mahdiwafy.capsule.core.VolumeLogic.FlickAction.SYSTEM -> return false
+            com.mahdiwafy.capsule.core.VolumeLogic.FlickAction.EXTEND -> {
+                scheduleCollapse(
+                    if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.PANEL)
+                        PANEL_SHAKE_MS else VOLUME_PILL_MS)
+                return true
+            }
+            com.mahdiwafy.capsule.core.VolumeLogic.FlickAction.OPEN -> Unit
+        }
         haptic(Haptics.Moment.EXPAND_SNAP)
         if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.DYNAMIC_ISLAND) {
-            // Island morphs into the slim horizontal pill (VOLUME_ID);
-            // flicking again shrinks it back.
-            if (expandedId == VOLUME_ID) { collapse(); return true }
             panelViaShake = false
             expand(VOLUME_ID)
             if (expandedId != VOLUME_ID) return false
             scheduleCollapse(VOLUME_PILL_MS)
-            return true
-        }
-        if (expandedId == TOOLS_ID) {
-            panelViaShake = false
-            collapse()
             return true
         }
         panelViaShake = true
@@ -3976,6 +4045,14 @@ class IslandOverlay(
     private fun callPeekMs(): Long = maxOf(prefs.peekSeconds * 1000L, 8_000L)
 
     fun collapse() {
+        // 1.4.8: swipe-up/tap-outside on the Panel preview dismisses
+        // the preview panel itself; it must not reopen on refresh.
+        if (previewMode == CustomizePreview.Mode.BEHAVIOUR &&
+            expandedId == TOOLS_ID) {
+            previewPanelDismissed = true
+            handler.removeCallbacks(previewPanelTimeout)
+            expandedId = null; lastSig = ""; refresh(force = true); return
+        }
         panelViaShake = false
         handler.removeCallbacks(collapseRunnable)
         collapseDeadlineUptime = 0L

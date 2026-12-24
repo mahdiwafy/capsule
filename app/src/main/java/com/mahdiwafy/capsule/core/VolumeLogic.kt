@@ -56,6 +56,23 @@ object VolumeLogic {
 
     fun isCallStream(stream: Int) = stream == AudioManager.STREAM_VOICE_CALL
 
+    /** What a flick does (1.4.8 landscape volume jiggle): the shake
+     *  detector cooldown is 1.5s but the volume pill stays 4s, and
+     *  the tail of the same shake (or a second flick while adjusting)
+     *  used to TOGGLE the pill closed, the next flick reopened it —
+     *  the landscape side pill morphing in/out repeatedly, i.e. the
+     *  jiggle Wafy still saw after 1.4.7 (that fix was the ongoing
+     *  island path; this toggle path was untouched). A flick while
+     *  the volume form is already open now only extends its timer;
+     *  it closes by timeout, swipe, or tap outside. */
+    enum class FlickAction { OPEN, EXTEND, SYSTEM }
+    fun flickAction(style: Style, volumeOpen: Boolean, panelOpen: Boolean): FlickAction = when {
+        style == Style.SYSTEM -> FlickAction.SYSTEM
+        style == Style.DYNAMIC_ISLAND && volumeOpen -> FlickAction.EXTEND
+        style == Style.PANEL && panelOpen -> FlickAction.EXTEND
+        else -> FlickAction.OPEN
+    }
+
     /** Sliders shown (1.3.4): media always, plus a second in-call
      *  slider only while a call is active — one slider silently
      *  switching stream meant the other volume was unreachable.
