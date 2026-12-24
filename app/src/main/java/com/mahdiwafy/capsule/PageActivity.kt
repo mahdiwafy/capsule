@@ -120,4 +120,18 @@ class PageActivity : AppCompatActivity() {
         }
         super.onPause()
     }
+
+    override fun onStop() {
+        // 1.4.12: finishing must always clear the preview and the
+        // forced landscape, even if onPause ran while a
+        // configuration change was in flight and skipped both —
+        // a surviving LANDSCAPE preview forces landscape geometry
+        // in portrait (side island + corner notch stuck).
+        if (isFinishing) {
+            if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            if (previewMode(key) != null) CustomizePreview.stop()
+        }
+        super.onStop()
+    }
 }

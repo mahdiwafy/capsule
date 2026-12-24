@@ -783,6 +783,10 @@ class IslandOverlay(
         if (!attached) return
         lastSig = ""; sideSig = ""
         refresh(force = true)
+        // 1.4.12: exiting a customization page (above all the
+        // Landscape page, which forced landscape) rotates the
+        // display back; bounds can lag, so re-check delayed.
+        if (newMode == null) scheduleOrientationResync()
         if (enteringBehaviour &&
             prefs.volumeSliderStyle == com.mahdiwafy.capsule.core.VolumeLogic.Style.SYSTEM) {
             // System style has no island form: show the real system
@@ -1028,12 +1032,20 @@ class IslandOverlay(
         sideGap.requestLayout()
         lastKey = ""; lastSig = ""; sideSig = ""
         refresh()
+        scheduleOrientationResync()
         handler.post { prewarmToolsPanel() }
     }
 
     fun setForeground(pkg: String?) {
         if (pkg == foregroundPkg) return
         foregroundPkg = pkg
+        // 1.4.12 safety net: a customization preview only exists
+        // while Capsule settings are in front. If foreground moved
+        // to another app with a preview still set (missed page
+        // pause), clear it so forced landscape geometry cannot
+        // stick in portrait.
+        if (pkg != null && pkg != ctx.packageName && previewMode != null)
+            CustomizePreview.stop()
         IslandDebug.foreground = pkg ?: "-"
         refresh()
         // A peek that arrived while its app was foreground was consumed by
@@ -1185,29 +1197,54 @@ class IslandOverlay(
     /** Recompute geometry if the display rotated since geo was cached. geo is only
      *  recomputed on attach/settings/config-change, and a missed or lagging config
      *  change left geo.landscape=true in portrait, suppressing portrait auto-expand. */
-    private fun syncOrientation() {
+    private fun syncOrientation(): Boolean {
         val b = wm.maximumWindowMetrics.bounds
-        val landscapeNow = if (b.width() != b.height()) b.width() > b.height() else geo.landscape
         // 1.4.5: Landscape preview forces landscape geometry on a
         // portrait screen; only a real size change recomputes it.
         val forceLandscape = previewMode == CustomizePreview.Mode.LANDSCAPE
-        if (b.width() != geo.screenW || b.height() != geo.screenH ||
-            (!forceLandscape && landscapeNow != geo.landscape) ||
-            (forceLandscape && !geo.landscape)) {
-            geo = computeGeo(forceLandscape)
-            (compactGap.layoutParams as? LinearLayout.LayoutParams)?.width = geo.camGap
-            compactGap.requestLayout()
-            (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camGap
-            sideGap.requestLayout()
-            lastKey = ""; lastSig = ""; sideSig = ""
+        if (!com.mahdiwafy.capsule.core.OrientationResyncLogic.needsRecompute(
+                geo.screenW, geo.screenH, geo.landscape,
+                b.width(), b.height(), forceLandscape)) return false
+        geo = computeGeo(forceLandscape)
+        (compactGap.layoutParams as? LinearLayout.LayoutParams)?.width = geo.camGap
+        compactGap.requestLayout()
+        (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camGap
+        sideGap.requestLayout()
+        lastKey = ""; lastSig = ""; sideSig = ""
+        return true
+    }
+
+    /** 1.4.12: leaving the Landscape customization page stuck
+     *  landscape geometry in portrait (side island left, notch in
+     *  the corner, dot alone). The exit stops the preview and
+     *  requests portrait while the display is still landscape, and
+     *  the config-change recompute can read lagging landscape
+     *  bounds; after that no refresh arrives (a call timer ticks
+     *  by itself), so stale geometry stayed until app restart.
+     *  Re-check on a short delayed schedule; each check recomputes
+     *  and re-renders only if the bounds actually moved. */
+    private val orientationResyncs = mutableListOf<Runnable>()
+    fun scheduleOrientationResync() {
+        if (!attached) return
+        orientationResyncs.forEach { handler.removeCallbacks(it) }
+        orientationResyncs.clear()
+        for (delay in com.mahdiwafy.capsule.core.OrientationResyncLogic.RESYNC_DELAYS_MS) {
+            val r = Runnable {
+                if (attached && syncOrientation()) {
+                    updateAnchoredDot()
+                    refresh(force = true)
+                }
+            }
+            orientationResyncs += r
+            handler.postDelayed(r, delay)
         }
     }
 
     fun refresh(force: Boolean = false) {
         if (!attached) return
-        syncOrientation()
+        val orientationChanged = syncOrientation()
         updateAnchoredDot()
-        if (input != null && !force) return // don't rebuild while the user is typing
+        if (input != null && !force && !orientationChanged) return // don't rebuild while the user is typing
         // Forget dismissals for activities that are gone, so the next one with the same
         // id/hash (e.g. the next call from the same person) is not born dismissed.
         val visible = IslandRepository.activities.value.values
