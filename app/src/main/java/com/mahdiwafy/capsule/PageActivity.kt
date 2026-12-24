@@ -48,11 +48,15 @@ class PageActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         key = intent.getStringExtra(EXTRA_KEY) ?: SettingsPages.PAGE_LOOK
-        // 1.4.8: request landscape before building content, and the
-        // manifest configChanges keeps this same activity instance
-        // across the rotation (no recreation loop).
-        if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // 1.4.9 EMERGENCY: auto-rotate on the Landscape page is
+        // DISABLED. 1.4.7 added sensorLandscape and the page crashed /
+        // was inaccessible on Wafy's real phone; 1.4.8's configChanges
+        // fix did not cure it (still crashing 2026-12-24). Settings
+        // access beats a real-landscape preview: the page opens in the
+        // phone's current orientation and the preview uses forced
+        // landscape geometry exactly as 1.4.5/1.4.6 did (no crash).
+        // Do not re-enable without proof on a real One UI phone.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val hig = Hig(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(hig.bg) }
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = hig.dp(52); setPadding(hig.dp(16), hig.dp(6), hig.dp(16), 0) }
@@ -72,49 +76,49 @@ class PageActivity : AppCompatActivity() {
         }
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, i -> val b = i.getInsets(WindowInsetsCompat.Type.systemBars()); v.setPadding(0, b.top, 0, b.bottom); i }
-        pages.build(key)
+        safeBuild()
         hig.settle(page.root, fromY = 8)
+    }
+
+    /** Opening a customization page must never crash the app
+     *  (1.4.9): a page-build or preview failure leaves the page
+     *  shell standing instead of taking Settings down. */
+    private fun safeBuild() {
+        if (!::pages.isInitialized) return
+        try { pages.build(key) } catch (t: Throwable) { /* fail-soft */ }
+    }
+
+    private fun safePreviewStart() {
+        try { previewMode(key)?.let { CustomizePreview.start(it) } }
+        catch (t: Throwable) { /* fail-soft: no preview, page still works */ }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Rotation handled in place (configChanges): rebuild the page
-        // rows for the new bounds and re-assert the real-overlay
-        // preview; no activity recreation, no state loss.
-        if (::pages.isInitialized) pages.build(key)
-        previewMode(key)?.let { CustomizePreview.start(it) }
+        // Manual rotation handled in place (configChanges): rebuild
+        // rows for the new bounds and re-assert the preview.
+        safeBuild()
+        safePreviewStart()
     }
 
     override fun onResume() {
         super.onResume()
-        // 1.4.7 (Wafy): the Landscape customization page rotates the
-        // phone to landscape itself, so the notch/island preview is
-        // real landscape without turning the phone by hand. Every
-        // other page restores the normal (unspecified) orientation,
-        // so landscape never sticks outside this page.
-        requestedOrientation = if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // 1.4.9: never force an orientation (see onCreate). The
+        // Landscape preview uses forced landscape geometry in the
+        // overlay, as 1.4.5/1.4.6 did.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         if (key == SettingsPages.PAGE_TOOLS || key == SettingsPages.PAGE_DIAGNOSTICS || key == SettingsPages.PAGE_SMART ||
-            key == SettingsPages.PAGE_LOOK) pages.build(key)
+            key == SettingsPages.PAGE_LOOK) safeBuild()
         // Preview in the real overlay while this page is in front.
-        previewMode(key)?.let { CustomizePreview.start(it) }
+        safePreviewStart()
     }
 
     override fun onPause() {
-        // 1.4.8 crash fix: a pause from the rotation itself must not
-        // reset orientation or stop the preview — resetting here
-        // rotated back to portrait, onResume forced landscape, and
-        // the activity recreated forever (page inaccessible/crash).
-        if (CustomizePreviewLogic.resetOrientationOnPause(isChangingConfigurations)) {
-            // Leaving the Landscape page (back / tab / background):
-            // orientation back to normal before the next page shows.
-            if (key == SettingsPages.PAGE_LOOK_LANDSCAPE)
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            // Leaving the page / app background: preview disappears
-            // and the real island state is restored by the overlay.
-            if (previewMode(key) != null) CustomizePreview.stop()
-        }
+        // Leaving the page / app background: preview disappears and
+        // the real island state is restored by the overlay. No
+        // orientation is ever forced (1.4.9), so nothing to reset.
+        try { if (previewMode(key) != null) CustomizePreview.stop() }
+        catch (t: Throwable) { /* fail-soft */ }
         super.onPause()
     }
 }
