@@ -1,5 +1,13 @@
 # Changelog
 
+## Capsule 1.4.21 (25 Dec 2026): island = sidepill, one rotated pill
+- Wafy ("oke, eksekusi"): the island (portrait punch hole) and the sidepill (landscape side camera) are the same pill rotated — identical except orientation and camera position. The notch stays the separate landscape top-edge surface for app notifications only; the physical punch hole is unchanged.
+- One shared minimum/maximum: island width = sidepill length, same keys (pill_min_width/pill_max_width) edited from Size ("Island minimum/maximum width") and Landscape ("Sidepill minimum/maximum length"). Generous union ranges: minimum 70-240dp, maximum 90-420dp, defaults 120/180, snapped to the 5dp grid, minimum <= maximum. Migration: the island pair is the reference when written; a legacy sidepill pair (1.4.16-1.4.20) only carries over when the island keys were never written.
+- One thickness: sidepill width = island compact height (cutout + Height setting). The separate "Side pill width" slider is gone; the Landscape page has the same Height slider as Size. Ongoing queue-circle diameter = thickness in both orientations (notch circles stay notch length - 2dp). Content scale and roundness now match too (0.74x thickness, shared roundness).
+- One camera margin: "Island camera margin" (Size) and "Sidepill camera margin" (Landscape) edit the same key (legacy side_pill_camera_margin, 0-80dp, default 8), so the chosen value carries over. Island content now starts near the camera like the sidepill (gap = hole + 2x margin, content hugs the gap); one end-padding rule (0.18x thickness) pads the rounded ends on both.
+- Naming: island / sidepill (one word) / notch in UI, docs and comments; no poni in UI.
+- Pure PillGeometryLogic (rotated geometry, bounds snap/clamp, island-reference migration, camera margin, end pad, circle, natural length) + unit tests. Not yet verified on-device; install via ADB Play Store installer, no UI control.
+
 ## Capsule 1.4.20 (25 Dec 2026): side pill content starts near the camera, adjustable margin
 - Wafy: with 1.4.19 end-pinning, the content start sat too far from the camera on a long side pill; chose "content starts near the camera, margin adjustable".
 - New Landscape slider "Side pill camera margin" 0-80dp, default 8dp (close to the hole, not touching), live preview on the real side pill, backup/restore + reset Look cover the new key, restored values clamp on read.

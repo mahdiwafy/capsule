@@ -70,9 +70,9 @@ class CustomizePreviewTest {
     @Test fun exactSideLengthFollowsDraggedSlider() {
         // 1.4.16: side-pill Minimum/Maximum length preview exactly.
         assertEquals(240, CustomizePreviewLogic.exactSideLengthPx(
-            Prefs.SIDE_PILL_MIN_LENGTH, sideMinPx = 240, sideMaxPx = 600))
+            Prefs.PILL_MIN_WIDTH, sideMinPx = 240, sideMaxPx = 600))
         assertEquals(600, CustomizePreviewLogic.exactSideLengthPx(
-            Prefs.SIDE_PILL_MAX_LENGTH, sideMinPx = 240, sideMaxPx = 600))
+            Prefs.PILL_MAX_WIDTH, sideMinPx = 240, sideMaxPx = 600))
         // Width slider / anything else: content-sized length.
         assertNull(CustomizePreviewLogic.exactSideLengthPx(
             Prefs.SIDE_PILL_DP, sideMinPx = 240, sideMaxPx = 600))

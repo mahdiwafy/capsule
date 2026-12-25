@@ -103,16 +103,12 @@ class SettingsPages(
         sw(s, "Glow outline", Prefs.OUTLINE, false)
     }
 
-    private fun lookSize() {
-        val size = hig.section(column, "Pill")
-        // Pill min/max width (1.4.15 generous ranges: minimum
-        // 80-180dp, maximum 110-260dp; defaults 120/180). No Width % slider —
-        // it was redundant with min/max (Wafy). The two sliders are
-        // coupled so minimum never exceeds maximum: dragging one
-        // past the other carries the other with it. The overlay
-        // preview shows the exact minimum/maximum while dragging.
-        // Queue circles follow the pill size; no circle-size slider.
-        size.add(hig.slider("Minimum width",
+    /** Shared island/sidepill controls (1.4.21: island = sidepill,
+     *  one rotated pill). The Size page labels them island, the
+     *  Landscape page sidepill, but both edit the SAME keys:
+     *  minimum/maximum length, Height (thickness) and camera margin. */
+    private fun pillLengthSliders(s: Hig.Section, label: String) {
+        s.add(hig.slider("$label minimum " + if (label == "Island") "width" else "length",
             Prefs.PILL_MIN_WIDTH_MIN_DP.toFloat(), Prefs.PILL_MIN_WIDTH_MAX_DP.toFloat(),
             prefs.pillMinWidthDp.toFloat(), step = 5f,
             format = { "${it.toInt()} dp" }) { v ->
@@ -121,7 +117,7 @@ class SettingsPages(
                 .putInt(Prefs.PILL_MAX_WIDTH, maxOf(prefs.pillMaxWidthDp, min)).apply()
             onPreviewChange(Prefs.PILL_MIN_WIDTH)
         })
-        size.add(hig.slider("Maximum width",
+        s.add(hig.slider("$label maximum " + if (label == "Island") "width" else "length",
             Prefs.PILL_MAX_WIDTH_MIN_DP.toFloat(), Prefs.PILL_MAX_WIDTH_MAX_DP.toFloat(),
             prefs.pillMaxWidthDp.toFloat(), step = 5f,
             format = { "${it.toInt()} dp" }) { v ->
@@ -130,7 +126,26 @@ class SettingsPages(
                 .putInt(Prefs.PILL_MIN_WIDTH, minOf(prefs.pillMinWidthDp, max)).apply()
             onPreviewChange(Prefs.PILL_MAX_WIDTH)
         })
-        slider(size, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
+    }
+
+    private fun pillSharedSliders(s: Hig.Section, label: String) {
+        slider(s, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
+        dpSlider(s, "$label camera margin", Prefs.CAMERA_MARGIN,
+            Prefs.CAMERA_MARGIN_MIN_DP, Prefs.CAMERA_MARGIN_MAX_DP, prefs.cameraMarginDp)
+    }
+
+    private fun lookSize() {
+        val size = hig.section(column, "Island")
+        // Island = sidepill (1.4.21): minimum/maximum width here is
+        // the sidepill minimum/maximum length there — same keys,
+        // generous union ranges (minimum 70-240dp, maximum
+        // 90-420dp, defaults 120/180), coupled so minimum never
+        // exceeds maximum. Height is the one thickness (island
+        // compact height = sidepill width); camera margin is the
+        // one content-start distance from the hole. No Width % /
+        // circle-size slider; circles follow the thickness.
+        pillLengthSliders(size, "Island")
+        pillSharedSliders(size, "Island")
         slider(size, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
         val m = hig.section(column, "Motion")
         slider(m, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")
@@ -140,11 +155,11 @@ class SettingsPages(
         // 1.4.6: it is called the notch, not poni. Notch = app
         // notifications only; ongoing rests on the side island and
         // expands into the notch on tap. Circles follow the notch /
-        // side-pill size automatically — no circle-size slider.
+        // sidepill size automatically — no circle-size slider.
         // 1.4.15 (Wafy: landscape customization the same as
         // portrait): same structure as Size/Fit — Minimum/Maximum
         // width first (coupled sliders, exact-width preview), then
-        // the landscape-only length/touch area/side pill (width +
+        // the landscape-only length/touch area/sidepill (width +
         // 1.4.16 min/max length), then the
         // shared Motion and Privacy Dot controls (same keys as
         // portrait, not copies). Absolute dp, not percent (1.4.7).
@@ -173,41 +188,13 @@ class SettingsPages(
             Prefs.NOTCH_LENGTH_MIN_DP, Prefs.NOTCH_LENGTH_MAX_DP, prefs.notchLengthDp)
         dpSlider(s, "Notch touch area", Prefs.NOTCH_TOUCH_AREA_DP,
             Prefs.NOTCH_TOUCH_AREA_MIN_DP, Prefs.NOTCH_TOUCH_AREA_MAX_DP, prefs.notchTouchAreaDp)
-        val c = hig.section(column, "Side Pill")
-        dpSlider(c, "Side pill width", Prefs.SIDE_PILL_DP,
-            Prefs.SIDE_PILL_MIN_DP, Prefs.SIDE_PILL_MAX_DP, prefs.sidePillDp)
-        // 1.4.16 (Wafy: "kamu lupa dengan side pill nya?"): the
-        // side pill gets Minimum/Maximum length like the pill /
-        // notch width — coupled sliders, exact-length preview on
-        // the real side pill, generous ranges (minimum 70-240dp,
-        // maximum 90-420dp, defaults 80/200 bracket the old
-        // content-derived lengths so nothing jumps).
-        c.add(hig.slider("Minimum length",
-            Prefs.SIDE_PILL_MIN_LENGTH_MIN_DP.toFloat(), Prefs.SIDE_PILL_MIN_LENGTH_MAX_DP.toFloat(),
-            prefs.sidePillMinLengthDp.toFloat(), step = 5f,
-            format = { "${it.toInt()} dp" }) { v ->
-            val min = v.toInt()
-            prefs.sp.edit().putInt(Prefs.SIDE_PILL_MIN_LENGTH, min)
-                .putInt(Prefs.SIDE_PILL_MAX_LENGTH, maxOf(prefs.sidePillMaxLengthDp, min)).apply()
-            onPreviewChange(Prefs.SIDE_PILL_MIN_LENGTH)
-        })
-        c.add(hig.slider("Maximum length",
-            Prefs.SIDE_PILL_MAX_LENGTH_MIN_DP.toFloat(), Prefs.SIDE_PILL_MAX_LENGTH_MAX_DP.toFloat(),
-            prefs.sidePillMaxLengthDp.toFloat(), step = 5f,
-            format = { "${it.toInt()} dp" }) { v ->
-            val max = v.toInt()
-            prefs.sp.edit().putInt(Prefs.SIDE_PILL_MAX_LENGTH, max)
-                .putInt(Prefs.SIDE_PILL_MIN_LENGTH, minOf(prefs.sidePillMinLengthDp, max)).apply()
-            onPreviewChange(Prefs.SIDE_PILL_MAX_LENGTH)
-        })
-        // 1.4.20 (Wafy: content starts near the camera, margin
-        // adjustable): distance from the hole edge to the
-        // logo/label start, previewed live on the real side pill.
-        dpSlider(c, "Side pill camera margin", Prefs.SIDE_PILL_CAMERA_MARGIN,
-            Prefs.SIDE_PILL_CAMERA_MARGIN_MIN_DP, Prefs.SIDE_PILL_CAMERA_MARGIN_MAX_DP,
-            prefs.sidePillCameraMarginDp)
-        // Shared with portrait (same keys): roundness + motion from
-        // Size, privacy dot from Fit.
+        val c = hig.section(column, "Sidepill")
+        // Sidepill = island rotated (1.4.21): minimum/maximum
+        // length, Height (thickness = island compact height, no
+        // separate width slider anymore) and camera margin edit
+        // the same keys as the Size page island controls.
+        pillLengthSliders(c, "Sidepill")
+        pillSharedSliders(c, "Sidepill")
         slider(c, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
         val m = hig.section(column, "Motion")
         slider(m, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")

@@ -120,7 +120,12 @@ internal fun IslandOverlay.computeGeo(forceLandscape: Boolean = false): IslandOv
         (sideCut?.let { minOf(it.width(), it.height()) }?.takeIf { it >= dp(5) } ?: camD)
             .coerceAtMost(maxCam)
     else camD
-    return IslandOverlay.Geo(sw, sh, cx, top, idle, idle, camD + dp(10), expandedW, compactH, compactW, landscape,
+    // 1.4.21 island = sidepill: camGap is the hole plus the shared
+    // camera margin on both sides, so island content starts near
+    // the camera exactly like sidepill content (notch overrides
+    // its gap in OverlayRender; notch is a separate surface).
+    return IslandOverlay.Geo(sw, sh, cx, top, idle, idle,
+        camD + dp(prefs.cameraMarginDp) * 2, expandedW, compactH, compactW, landscape,
         camSideLeft, camCenterY, sideCamD, camCenterX, expandedMargin, rotation)
 }
 

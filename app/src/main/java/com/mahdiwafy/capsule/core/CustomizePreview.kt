@@ -103,9 +103,11 @@ object CustomizePreviewLogic {
      * screen/queue-circle cap on top.
      */
     fun exactSideLengthPx(focusKey: String?, sideMinPx: Int, sideMaxPx: Int): Int? =
+        // 1.4.21: sidepill length sliders write the shared island
+        // min/max keys, so the same focus keys preview both.
         when (focusKey) {
-            Prefs.SIDE_PILL_MIN_LENGTH -> sideMinPx
-            Prefs.SIDE_PILL_MAX_LENGTH -> sideMaxPx
+            Prefs.PILL_MIN_WIDTH -> sideMinPx
+            Prefs.PILL_MAX_WIDTH -> sideMaxPx
             else -> null
         }
 

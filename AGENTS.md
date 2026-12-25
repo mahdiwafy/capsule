@@ -29,11 +29,11 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Shake volume (detektor) | `core/ShakeVolume.kt`, logika murni `core/VolumeLogic.kt` |
 | Volume slider di island | `ui/OverlayVolume.kt`, `ui/VolumePill.kt` |
 | Privacy dot | `core/PrivacyDotLogic.kt` (murni) + `updateAnchoredDot` di `ui/IslandOverlay.kt` |
-| Model orientasi pill (leading/trailing, dot, side pill 2 arah) | `core/PillOrientationLogic.kt` (murni, 1.4.17) |
-| Geometri kamera/notch/side pill, orientasi | `ui/OverlayGeometry.kt` |
+| Model orientasi pill (leading/trailing, dot, sidepill 2 arah) | `core/PillOrientationLogic.kt` (murni, 1.4.17) |
+| Geometri kamera/notch/sidepill, orientasi | `ui/OverlayGeometry.kt` |
 | Refresh/state machine, klasifikasi portrait vs landscape | `ui/OverlayRefresh.kt` |
 | Render pill/notch compact+expanded | `ui/OverlayRender.kt`, isi konten `ui/ContentBinder.kt` |
-| Side pill landscape (ongoing di kamera samping) | `ui/OverlaySidePill.kt` |
+| Sidepill landscape (ongoing di kamera samping) | `ui/OverlaySidePill.kt` |
 | Circle antrean | `ui/OverlayQueue.kt`, `ui/OverlayBubble.kt` |
 | Morph/animasi spring | `ui/OverlayMorph.kt`, logika murni `ui/MorphLogic.kt` |
 | Window overlay + touch/gesture forwarding | `ui/OverlayTouch.kt` (listener gesture ada di `IslandOverlay.kt`) |
@@ -117,19 +117,26 @@ package + baris registrasinya.
 - Halaman Landscape auto-rotate ke landscape; back kembali portrait.
 - Hide in landscape default nonaktif. Rain alert cek 30 menit.
   Backup/restore semua setting. Update checker GitHub Releases.
-- Ukuran dalam dp absolut, bukan persen. Kustomisasi landscape sama
-  dengan portrait (1.4.15): pill min 80–180dp (default 120), max
-  110–260dp (default 180); notch min 120–280dp, max 140–480dp (fresh
-  180/260, lebar tetap lama migrasi jadi min=max), min ≤ max selalu,
-  konten menyesuaikan di dalam rentang. Notch length 20–72 (36),
-  side pill width 24–80 (42) + side pill min/max LENGTH 70–240 /
-  90–420dp (default 80/200, 1.4.16 — side pill adalah pill portrait
-  diputar, jangan kelewat lagi; konten mulai dekat kamera
-  sejauh slider camera margin 0–80dp default 8 (1.4.20,
-  mengganti pin-ujung 1.4.19), sisa panjang padding ujung,
-  logo tegak tidak dirotasi,
-  cap layar/circle menang), touch area 0–64 (28). Rentang slider jangan
-  pelit (Wafy 2026-12-25).
+- Ukuran dalam dp absolut, bukan persen. **Island = sidepill
+  (1.4.21, Wafy "oke, eksekusi"): satu pill dirotasi, identik
+  kecuali orientasi/posisi kamera** — island di punch hole
+  portrait, sidepill di kamera samping landscape, notch terpisah
+  (tepi atas, hanya notifikasi aplikasi), lubang fisik tidak
+  berubah. Satu min/max bersama (lebar island = panjang sidepill,
+  key pill_min/max_width diedit dari Size + Landscape, rentang
+  gabungan min 70–240 / max 90–420, default 120/180, snap 5dp,
+  min ≤ max; migrasi island jadi referensi, pasangan sidepill
+  lama hanya kalau island belum pernah ditulis). Satu ketebalan:
+  lebar sidepill = tinggi compact island (cutout + Height, slider
+  Height sama di Landscape, tidak ada slider lebar sidepill).
+  Satu camera margin bersama (key lama side_pill_camera_margin,
+  0–80 default 8; konten island mulai dekat kamera seperti
+  sidepill), satu aturan padding ujung 0,18× ketebalan, diameter
+  circle ongoing = ketebalan dua orientasi (notch length − 2dp
+  tetap untuk notch). Logika murni `core/PillGeometryLogic.kt`.
+  Notch min 120–280, max 140–480 (fresh 180/260, lebar tetap lama
+  migrasi min=max), notch length 20–72 (36), touch area 0–64
+  (28). Rentang slider jangan pelit (Wafy 2026-12-25).
   Tidak ada setting Width % / Circle size (dihapus, jangan hidupkan lagi).
 - Animasi Apple: cepat di awal, lambat di akhir, smooth bahkan di A51.
   Panel satu halaman tanpa scroll, info kiri slider kanan.
@@ -216,7 +223,7 @@ package + baris registrasinya.
   landscape kamera-kiri (ROTATION_90, HP berputar CCW) leading bawah,
   trailing atas; kamera-kanan (ROTATION_270, CW) leading atas,
   trailing bawah. Dot selalu sisi leading kamera. Notch: leading di
-  ujung sisi kamera (mirror saat kamera-kanan). Side pill simetris
+  ujung sisi kamera (mirror saat kamera-kanan). Sidepill simetris
   dua arah, rotasi adalah identitas geometri (bounds landscape
   kiri/kanan identik — tanpa cek rotasi geometri basi). Fallback
   ROTATION_270 = kamera-kiri itu TERBALIK, jangan ulangi.

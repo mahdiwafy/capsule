@@ -81,9 +81,9 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
     val g = geo
     val privacyAll = previewActive || com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
         prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
-    // Single dot (1.3.7): in landscape it lives on the side pill at
+    // Single dot (1.3.7): in landscape it lives on the sidepill at
     // the camera while that shows; the poni dot is only for when no
-    // side pill is up. Portrait: always left of the punch-hole,
+    // sidepill is up. Portrait: always left of the punch-hole,
     // same 7dp, same camera-row centre, compact/expanded/volume/
     // panel/ringing/active alike. Alpha never rides the morph.
     val sideShowing = geo.landscape && sidePrimary != null &&
@@ -194,8 +194,10 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             compactRow.isVisible = true
             privacyDot.isVisible = false // 1.3.8 anchored dot window
             setBubbles(null, null)
-            compactLeft.setPadding((g.compactH * 0.32f).roundToInt(), 0, 0, 0)
-            compactRight.setPadding(0, 0, (g.compactH * 0.32f).roundToInt(), 0)
+            // One end-padding rule (1.4.21), same as sidepill.
+            val infoPad = com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(g.compactH)
+            compactLeft.setPadding(infoPad, 0, 0, 0)
+            compactRight.setPadding(0, 0, infoPad, 0)
             idleKey = ""
             bindInfoPill()
             tickers += { bindInfoPill() }
@@ -232,9 +234,18 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             privacyDot.isVisible = false // 1.3.8 anchored dot window
             // Symmetric end padding: the Answer pill on the right sits as
             // close to its edge as the avatar does on the left.
-            val sidePad = if (g.landscape) dp(14) else (g.compactH * 0.18f).roundToInt()
-            compactLeft.setPadding(sidePad, 0, 0, 0)
-            compactRight.setPadding(0, 0, sidePad, 0)
+            // 1.4.21 island = sidepill: portrait content starts
+            // near the camera (shared camera margin in camGap,
+            // binder hugs the gap), leftover width pads the ends
+            // by the one endPad rule — sidePad is that end pad in
+            // the width need below, not a host padding. The notch
+            // (separate surface) keeps its end padding + gap.
+            val sidePad = if (g.landscape) dp(14)
+                else com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(g.compactH)
+            compactLeft.setPadding(if (g.landscape) sidePad else 0, 0, 0, 0)
+            compactRight.setPadding(0, 0, if (g.landscape) sidePad else 0, 0)
+            (compactGap.layoutParams as? android.widget.LinearLayout.LayoutParams)?.width =
+                if (g.landscape) g.camD + dp(10) else g.camGap
             // 1.4.17: notch leading (logo) on the camera-side end —
             // left camera-left, right camera-right (RTL mirrors the
             // row + START/END gravities, text itself unmirrored).
@@ -243,7 +254,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                     com.mahdiwafy.capsule.core.PillOrientationLogic.of(true, g.camSideLeft)))
                 android.view.View.LAYOUT_DIRECTION_RTL
             else android.view.View.LAYOUT_DIRECTION_LTR
-            binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
+            binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt(), nearCamera = !g.landscape)
             applyLook(act)
             // Queue circles beside the poni/pill: swipe or tap one to swap.
             setBubbles(queueNext, queuePrev)
@@ -302,8 +313,16 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 // Only the Size-page preview in landscape shows the
                 // exact pill minimum/maximum on the notch sample.
                 val notchCap = (g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
+                // 1.4.21: island/sidepill min/max share keys, so on
+                // the Landscape page those focus keys preview the
+                // sidepill length, not the notch width.
+                val notchFocus = if (com.mahdiwafy.capsule.core.CustomizePreview.mode ==
+                    com.mahdiwafy.capsule.core.CustomizePreview.Mode.LANDSCAPE &&
+                    (previewFocus == com.mahdiwafy.capsule.core.Prefs.PILL_MIN_WIDTH ||
+                     previewFocus == com.mahdiwafy.capsule.core.Prefs.PILL_MAX_WIDTH)) null
+                    else previewFocus
                 val exactNotchW = if (isPreviewId(act.id))
-                    CustomizePreviewLogic.exactWidthPx(previewFocus,
+                    CustomizePreviewLogic.exactWidthPx(notchFocus,
                         dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp),
                         dp(prefs.notchMinWidthDp), dp(prefs.notchMaxWidthDp))
                 else null

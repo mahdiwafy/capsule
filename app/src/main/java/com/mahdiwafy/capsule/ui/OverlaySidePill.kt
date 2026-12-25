@@ -19,12 +19,12 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Landscape side pill (ongoing at the side camera): render, morph, bubble, swap. Extension functions on IslandOverlay, extracted mechanically from IslandOverlay.kt — same code, no behavior change. State lives in IslandOverlay fields (internal).
+ * Landscape sidepill (ongoing at the side camera): render, morph, bubble, swap. Extension functions on IslandOverlay, extracted mechanically from IslandOverlay.kt — same code, no behavior change. State lives in IslandOverlay fields (internal).
  */
 /** The small vertical pill at the landscape side camera, for the ongoing activity. */
 internal fun IslandOverlay.renderSide() {
     if (!sideAttached) return
-    // 1.3.8: landscape Dynamic Island volume lives IN the side pill
+    // 1.3.8: landscape Dynamic Island volume lives IN the sidepill
     // at the camera (vertical sliders), not a poni card over it.
     if (geo.landscape && expandedId == IslandOverlay.VOLUME_ID) {
         val call = callActive()
@@ -44,7 +44,7 @@ internal fun IslandOverlay.renderSide() {
         sideVolumeController().let { it.refreshFromSystem() }
         if (call) sideCallVolumeController().refreshFromSystem()
         // Fill follows hardware buttons by redraw only — never a
-        // re-render/morph of the side pill (1.4.8 jiggle).
+        // re-render/morph of the sidepill (1.4.8 jiggle).
         sideTickers.clear()
         sideTickers += { sideVolumeController().syncFromSystem() }
         if (call) sideTickers += { sideCallVolumeController().syncFromSystem() }
@@ -77,11 +77,11 @@ internal fun IslandOverlay.renderSide() {
         prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
     val sig = if (show) sigOf(a) + "|" + geo.camSideLeft + "|" + sideStack.count +
         "|" + privacySide + "|" + IslandRepository.cameraInUse.value +
-        "|" + prefs.sidePillCameraMarginDp else "hidden"
+        "|" + prefs.cameraMarginDp else "hidden"
     // 1.4.7 jiggle fix: an unchanged signature returns here even
     // for chrono activities. Before, chronoBase != 0 bypassed
     // this check, so EVERY refresh (media/progress/reconcile
-    // re-posts) rebound the side pill and re-ran animateSide,
+    // re-posts) rebound the sidepill and re-ran animateSide,
     // resizing its window/box and resetting its morph progress
     // — the island visibly adjusted/shifted over and over. The
     // chrono text itself stays current via sideTickers.
@@ -123,7 +123,7 @@ internal fun IslandOverlay.renderSide() {
     sidePill.contentDescription = "${a.title}. ${a.text ?: ""}" +
         if (sideQueueNext != null) ". Swipe toward the small circle to switch" else ""
     sideBadge.isVisible = false // queue circle replaces the +N badge
-    // Single privacy dot, at the camera: side pill wins over poni.
+    // Single privacy dot, at the camera: sidepill wins over poni.
     sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
     sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(
         geo.camD, dp(prefs.privacyDotSizeDp),
@@ -146,12 +146,12 @@ internal fun IslandOverlay.renderSide() {
     val trailingHost = if (geo.camSideLeft) sideTop else sideBottom
     bindingSide = true
     try {
-        binder.bindCompact(a, leadingHost, trailingHost, (geo.compactH * 0.70f).roundToInt())
+        binder.bindCompact(a, leadingHost, trailingHost, (geo.compactH * 0.74f).roundToInt()) // same content scale as island (1.4.21)
     } finally { bindingSide = false }
     sideBg.setColor(Color.BLACK)
     sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
         if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
-    val w = dp(prefs.sidePillDp) // 1.4.7 absolute dp, not percent
+    val w = geo.compactH // 1.4.21: sidepill width = island thickness (compact height)
     // A real Capsule pill, rotated: fully rounded on every corner and
     // floating around the camera hole — not a notch flush with the side edge.
     // (The top-edge poni stays flush; that one is only for notifications.)
@@ -159,31 +159,34 @@ internal fun IslandOverlay.renderSide() {
     // sits in the middle (gap = camD + 6dp), icon in the slot above
     // it, timer/text in the slot below; the old fixed 140/180/160dp
     // (poni21) left long empty ends around a small icon and timer.
-    val contentEach = (when (a.kind) {
-        Kind.MEDIA, Kind.PROGRESS -> dp(24) // icon + equaliser/ring
-        Kind.TIMER, Kind.CALL -> dp(38) // rotated chrono text
-        Kind.NAVIGATION, Kind.LIVE -> dp(42) // rotated short text
-        else -> dp(30)
-    } * prefs.sidePillDp / Prefs.SIDE_PILL_DEFAULT_DP.toFloat()).roundToInt()
+    val contentEach = com.mahdiwafy.capsule.core.PillGeometryLogic.contentEachPx(
+        when (a.kind) {
+            Kind.MEDIA, Kind.PROGRESS -> dp(24) // icon + equaliser/ring
+            Kind.TIMER, Kind.CALL -> dp(38) // rotated chrono text
+            Kind.NAVIGATION, Kind.LIVE -> dp(42) // rotated short text
+            else -> dp(30)
+        }, geo.compactH, dp(Prefs.SIDE_PILL_DEFAULT_DP))
     // 1.4.16: length is content-sized between the user's
     // minimum/maximum length bounds, like the portrait pill
-    // width and the notch width — the side pill was the one
+    // width and the notch width — the sidepill was the one
     // surface the 1.4.15 landscape = portrait pass missed.
     // Screen/queue-circle cap always wins: reserve the queue
     // circle's room beyond one end even when no second item is
     // queued, so the pill never resizes just because a circle
     // appeared. Dragging a length slider previews that exact
-    // length on the real side pill (cap still applies).
-    val lengthCap = (geo.screenH - dp(16) - dp(prefs.sidePillDp + 8))
+    // length on the real sidepill (cap still applies).
+    val lengthCap = (geo.screenH - dp(16) - (geo.compactH + dp(8))) // reserve ongoing circle = thickness
         .coerceAtLeast(dp(60))
     val exactLength = if (isPreviewId(a.id))
         com.mahdiwafy.capsule.core.CustomizePreviewLogic.exactSideLengthPx(
-            previewFocus, dp(prefs.sidePillMinLengthDp), dp(prefs.sidePillMaxLengthDp))
+            previewFocus, dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp))
     else null
     val h = exactLength?.coerceIn(1, lengthCap)
         ?: MorphLogic.sidePillLengthPx(
-            dp(prefs.sidePillMinLengthDp), dp(prefs.sidePillMaxLengthDp),
-            MorphLogic.sidePillHeightPx(geo.camD, dp(prefs.sidePillCameraMarginDp * 2 + 10), contentEach), lengthCap)
+            dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp),
+            com.mahdiwafy.capsule.core.PillGeometryLogic.naturalLengthPx(
+                geo.camD, dp(prefs.cameraMarginDp), contentEach,
+                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH)), lengthCap)
     // Content starts near the camera (1.4.20, Wafy): logo on the
     // leading side of the hole, label on the trailing side, each
     // offset from the hole edge by the user's camera margin
@@ -207,12 +210,13 @@ internal fun IslandOverlay.renderSide() {
             com.mahdiwafy.capsule.core.PillOrientationLogic
                 .sideTrailingRotationDeg(geo.camSideLeft)
         else com.mahdiwafy.capsule.core.PillOrientationLogic.sideLogoRotationDeg()
-        val layoutW = if (lp.width > 0) lp.width else dp(prefs.sidePillDp)
+        val layoutW = if (lp.width > 0) lp.width else geo.compactH
         val layoutH = if (lp.height > 0) lp.height else dp(20)
         val inset = com.mahdiwafy.capsule.core.PillOrientationLogic
             .sideCameraMarginInsetPx(
                 if (trailing) layoutW else layoutH, layoutH,
-                dp(prefs.sidePillCameraMarginDp), hostH, dp(5))
+                dp(prefs.cameraMarginDp), hostH,
+                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH))
         lp.topMargin = if (camTop) inset else 0
         lp.bottomMargin = if (camTop) 0 else inset
         child.layoutParams = lp
@@ -302,14 +306,14 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
     }
 }
 
-/** Per-frame side-pill morph step: clip + background rect only. */
+/** Per-frame sidepill morph step: clip + background rect only. */
 internal fun IslandOverlay.applySidePill(w: Int, h: Int) {
     if (sideBoxW <= 0) { sideBoxW = w; sideBoxH = h }
     val left = (sideBoxW - w) / 2
     val top = (sideBoxH - h) / 2
     sideMorphRect.set(left, top, left + w, top + h)
     sidePill.clipBounds = sideMorphRect
-    sideBg.setMorph(sideMorphRect, w / 2f, squareTop = false)
+    sideBg.setMorph(sideMorphRect, pillRadius(w), squareTop = false) // shared roundness (1.4.21)
     sidePill.invalidateOutline()
     sidePill.invalidate()
 }
@@ -370,7 +374,7 @@ internal fun IslandOverlay.bindSideBubble() {
         } else hideNow()
         return
     }
-    val size = dp(prefs.sidePillDp) // circle follows side pill (1.4.6)
+    val size = com.mahdiwafy.capsule.core.PillGeometryLogic.circleDiameterPx(geo.compactH) // ongoing circle = thickness (1.4.21)
     val sideChanged = sideBubble.tag != a.id
     if (sideChanged) {
         sideBubbleCircle.removeAllViews()
@@ -395,7 +399,7 @@ internal fun IslandOverlay.bindSideBubble() {
 
 internal fun IslandOverlay.positionSideBubble() {
     if (!sideBubbleAttached || sideQueueNext == null) return
-    val size = dp(prefs.sidePillDp) // circle follows side pill (1.4.6)
+    val size = com.mahdiwafy.capsule.core.PillGeometryLogic.circleDiameterPx(geo.compactH) // ongoing circle = thickness (1.4.21)
     sideBubbleBelow = geo.camCenterY < geo.screenH / 2
     val bx = (geo.camCenterX - size / 2).coerceIn(0, max(0, geo.screenW - size))
     val morphBottom = geo.camCenterY + sideCurH / 2
@@ -416,7 +420,7 @@ internal fun IslandOverlay.positionSideBubble() {
     }
 }
 
-/** Swap the side pill with its queue circle (tap circle / swipe toward it). */
+/** Swap the sidepill with its queue circle (tap circle / swipe toward it). */
 internal fun IslandOverlay.swapSideTo(a: IslandActivity) {
     if (isPreviewId(a.id)) { haptic(Haptics.Moment.SWAP); return }
     sidePreferredId = a.id; haptic(Haptics.Moment.SWAP); refresh() // island queue only; notch choice untouched
