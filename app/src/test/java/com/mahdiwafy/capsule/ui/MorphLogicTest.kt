@@ -55,6 +55,21 @@ class MorphLogicTest {
         assertEquals(78 + 18 + 156 * 2, MorphLogic.sidePillHeightPx(78, 18, 156))
     }
 
+    @Test fun sidePillLengthClampsBetweenUserBounds() {
+        // 1.4.16: content-sized between min/max length, like pill width.
+        assertEquals(300, MorphLogic.sidePillLengthPx(240, 600, 300, 900))
+        assertEquals(240, MorphLogic.sidePillLengthPx(240, 600, 200, 900))
+        assertEquals(600, MorphLogic.sidePillLengthPx(240, 600, 800, 900))
+    }
+
+    @Test fun sidePillLengthScreenCircleCapAlwaysWins() {
+        // Cap beats the user maximum AND an extreme user minimum,
+        // so the queue circle never gets pushed off-screen.
+        assertEquals(500, MorphLogic.sidePillLengthPx(240, 1200, 800, 500))
+        assertEquals(500, MorphLogic.sidePillLengthPx(720, 1200, 800, 500))
+        assertEquals(500, MorphLogic.sidePillLengthPx(720, 1200, 300, 500))
+    }
+
     @Test fun flipTopNeverAbovePillTop() {
         // Compact avatar at y=110, expanded at y=160, pill top at y=100: full dy.
         assertEquals(-50f, MorphLogic.flipDy(110f, 160f, 100f), 0.001f)

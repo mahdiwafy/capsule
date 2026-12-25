@@ -141,10 +141,17 @@ internal fun IslandOverlay.renderSide() {
     try {
         binder.bindCompact(a, sideTop, sideBottom, (geo.compactH * 0.70f).roundToInt())
     } finally { bindingSide = false }
-    // Centre both ends in the narrow pill; rotate text/equaliser to read along it.
+    // Both ends hug the camera gap (1.4.16): when the user's
+    // minimum length stretches the pill past its natural
+    // content length, the extra pads the rounded ends instead
+    // of opening empty black around the hole (the tall, hollow
+    // side island in Wafy's 2026-12-24 screenshot). Rotate
+    // text/equaliser to read along the pill.
     for (host in listOf(sideTop, sideBottom)) {
         val child = host.getChildAt(0) ?: continue
-        (child.layoutParams as? FrameLayout.LayoutParams)?.gravity = Gravity.CENTER
+        (child.layoutParams as? FrameLayout.LayoutParams)?.gravity =
+            if (host === sideTop) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            else Gravity.TOP or Gravity.CENTER_HORIZONTAL
         if (host === sideBottom) child.rotation = if (geo.camSideLeft) -90f else 90f
     }
     sideBg.setColor(Color.BLACK)
@@ -164,8 +171,25 @@ internal fun IslandOverlay.renderSide() {
         Kind.NAVIGATION, Kind.LIVE -> dp(42) // rotated short text
         else -> dp(30)
     } * prefs.sidePillDp / Prefs.SIDE_PILL_DEFAULT_DP.toFloat()).roundToInt()
-    val h = MorphLogic.sidePillHeightPx(geo.camD, dp(6), contentEach)
-        .coerceAtMost(geo.screenH - dp(16))
+    // 1.4.16: length is content-sized between the user's
+    // minimum/maximum length bounds, like the portrait pill
+    // width and the notch width — the side pill was the one
+    // surface the 1.4.15 landscape = portrait pass missed.
+    // Screen/queue-circle cap always wins: reserve the queue
+    // circle's room beyond one end even when no second item is
+    // queued, so the pill never resizes just because a circle
+    // appeared. Dragging a length slider previews that exact
+    // length on the real side pill (cap still applies).
+    val lengthCap = (geo.screenH - dp(16) - dp(prefs.sidePillDp + 8))
+        .coerceAtLeast(dp(60))
+    val exactLength = if (isPreviewId(a.id))
+        com.mahdiwafy.capsule.core.CustomizePreviewLogic.exactSideLengthPx(
+            previewFocus, dp(prefs.sidePillMinLengthDp), dp(prefs.sidePillMaxLengthDp))
+    else null
+    val h = exactLength?.coerceIn(1, lengthCap)
+        ?: MorphLogic.sidePillLengthPx(
+            dp(prefs.sidePillMinLengthDp), dp(prefs.sidePillMaxLengthDp),
+            MorphLogic.sidePillHeightPx(geo.camD, dp(6), contentEach), lengthCap)
     lockSide(w, h)
     animateSide(w, h)
     if (tickers.isNotEmpty() || sideTickers.isNotEmpty()) startTicking() else stopTicking()

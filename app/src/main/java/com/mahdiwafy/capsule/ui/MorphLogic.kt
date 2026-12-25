@@ -49,6 +49,21 @@ object MorphLogic {
     fun sidePillHeightPx(camD: Int, gapExtraPx: Int, contentEachPx: Int): Int =
         camD + gapExtraPx + contentEachPx * 2
 
+    /** Landscape side-pill length (1.4.16, same as the portrait
+     *  pill width / notch width): the natural content length
+     *  ([sidePillHeightPx]) clamped between the user's minimum
+     *  and maximum length bounds, with the screen/queue-circle
+     *  [capPx] the caller resolved always winning — even over
+     *  the user minimum, so an extreme minimum on a short
+     *  landscape screen stays sane instead of pushing the queue
+     *  circle off-screen. */
+    fun sidePillLengthPx(minPx: Int, maxPx: Int, contentNeedPx: Int, capPx: Int): Int {
+        val cap = capPx.coerceAtLeast(1)
+        val hi = min(maxPx, cap)
+        val lo = min(minPx, hi)
+        return contentNeedPx.coerceIn(lo, hi).coerceIn(1, cap)
+    }
+
     fun topOffsetPx(h: Int, compactH: Int, fullOffsetPx: Int, rangePx: Int): Int {
         if (fullOffsetPx == 0 || rangePx <= 0) return 0
         val t = ((h - compactH).toFloat() / rangePx).coerceIn(0f, 1f)

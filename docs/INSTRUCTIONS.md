@@ -70,7 +70,14 @@ Jangan klaim QC lolos.
   (di-snap ke grid 5dp) supaya tampilan tidak lompat. Halaman
   Landscape strukturnya setara Size/Fit: Minimum/Maximum width,
   notch length 20–72dp (default 36), notch touch area 0–64dp
-  (default 28), side pill 24–80dp (default 42), lalu Roundness,
+  (default 28), side pill width 24–80dp (default 42) +
+  minimum/maximum length seperti lebar pill/notch (1.4.16,
+  Wafy: side pill jangan kelewat — minimum 70–240dp, maksimum
+  90–420dp, default 80/200 mengapit panjang alami lama
+  ~80–115dp jadi tampilan tidak lompat; konten menyesuaikan
+  di dalam rentang dan mepet celah kamera, kelebihan panjang
+  jadi padding ujung membulat, bukan kosong di tengah; cap
+  layar/circle antrean selalu menang), lalu Roundness,
   Animation speed, Privacy Dot (key bersama portrait, bukan
   duplikat). Semua dalam dp absolut, bukan persen. Rentang slider
   jangan pelit (Wafy 2026-12-25).

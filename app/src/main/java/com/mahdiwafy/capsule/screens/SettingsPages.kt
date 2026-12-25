@@ -144,7 +144,8 @@ class SettingsPages(
         // 1.4.15 (Wafy: landscape customization the same as
         // portrait): same structure as Size/Fit — Minimum/Maximum
         // width first (coupled sliders, exact-width preview), then
-        // the landscape-only length/touch area/side pill, then the
+        // the landscape-only length/touch area/side pill (width +
+        // 1.4.16 min/max length), then the
         // shared Motion and Privacy Dot controls (same keys as
         // portrait, not copies). Absolute dp, not percent (1.4.7).
         // Initial values come from Prefs so migrated values show
@@ -173,8 +174,32 @@ class SettingsPages(
         dpSlider(s, "Notch touch area", Prefs.NOTCH_TOUCH_AREA_DP,
             Prefs.NOTCH_TOUCH_AREA_MIN_DP, Prefs.NOTCH_TOUCH_AREA_MAX_DP, prefs.notchTouchAreaDp)
         val c = hig.section(column, "Side Pill")
-        dpSlider(c, "Side pill", Prefs.SIDE_PILL_DP,
+        dpSlider(c, "Side pill width", Prefs.SIDE_PILL_DP,
             Prefs.SIDE_PILL_MIN_DP, Prefs.SIDE_PILL_MAX_DP, prefs.sidePillDp)
+        // 1.4.16 (Wafy: "kamu lupa dengan side pill nya?"): the
+        // side pill gets Minimum/Maximum length like the pill /
+        // notch width — coupled sliders, exact-length preview on
+        // the real side pill, generous ranges (minimum 70-240dp,
+        // maximum 90-420dp, defaults 80/200 bracket the old
+        // content-derived lengths so nothing jumps).
+        c.add(hig.slider("Minimum length",
+            Prefs.SIDE_PILL_MIN_LENGTH_MIN_DP.toFloat(), Prefs.SIDE_PILL_MIN_LENGTH_MAX_DP.toFloat(),
+            prefs.sidePillMinLengthDp.toFloat(), step = 5f,
+            format = { "${it.toInt()} dp" }) { v ->
+            val min = v.toInt()
+            prefs.sp.edit().putInt(Prefs.SIDE_PILL_MIN_LENGTH, min)
+                .putInt(Prefs.SIDE_PILL_MAX_LENGTH, maxOf(prefs.sidePillMaxLengthDp, min)).apply()
+            onPreviewChange(Prefs.SIDE_PILL_MIN_LENGTH)
+        })
+        c.add(hig.slider("Maximum length",
+            Prefs.SIDE_PILL_MAX_LENGTH_MIN_DP.toFloat(), Prefs.SIDE_PILL_MAX_LENGTH_MAX_DP.toFloat(),
+            prefs.sidePillMaxLengthDp.toFloat(), step = 5f,
+            format = { "${it.toInt()} dp" }) { v ->
+            val max = v.toInt()
+            prefs.sp.edit().putInt(Prefs.SIDE_PILL_MAX_LENGTH, max)
+                .putInt(Prefs.SIDE_PILL_MIN_LENGTH, minOf(prefs.sidePillMinLengthDp, max)).apply()
+            onPreviewChange(Prefs.SIDE_PILL_MAX_LENGTH)
+        })
         // Shared with portrait (same keys): roundness + motion from
         // Size, privacy dot from Fit.
         slider(c, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")

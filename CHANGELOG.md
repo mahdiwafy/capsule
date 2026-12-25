@@ -1,5 +1,12 @@
 # Changelog
 
+## Capsule 1.4.16 (25 Dec 2026): side pill min/max length, the surface 1.4.15 missed
+- Wafy: "kamu lupa dengan side pill nya?" — the 1.4.15 landscape = portrait pass gave the notch min/max width but left the landscape side pill (ongoing at the side camera: music/timer/active call) with only a width slider. The side pill is the portrait pill rotated, so its LENGTH now gets the same treatment: Minimum length slider 70-240dp, Maximum length 90-420dp (generous ranges, not stingy), content-sized between them, screen/queue-circle cap always wins (queue circle room reserved even when nothing is queued, so the pill never resizes just because a circle appeared).
+- No legacy length setting existed (length was purely content-derived, ~80-115dp by kind/width), so defaults 80/200 bracket today's natural lengths and the pill does not jump on upgrade. New keys side_pill_min_length/side_pill_max_length are covered by backup/restore (all SharedPreferences enumerated); stored values snap to the 5dp slider grid and clamp on read (208dp crash lesson), minimum never exceeds maximum (coupled sliders).
+- Content now hugs the camera gap at both ends: when the minimum length stretches the pill past its natural length, the extra pads the rounded ends instead of opening empty black around the hole (the tall, hollow side island in Wafy's 2026-12-24 screenshot).
+- Landscape page Side Pill section: Side pill width (renamed for clarity, same key/range 24-80dp), Minimum length, Maximum length — dragging a length slider previews that exact length on the real side pill, like pill/notch width.
+- Not yet verified on-device (phone not on ADB); install via ADB with Play Store installer together with the SeaBank/accessibility recovery.
+
 ## Capsule 1.4.15 (25 Dec 2026): landscape customization the same as portrait, generous slider ranges
 - Wafy: landscape customization must equal portrait, and slider ranges must not be stingy with the minimum.
 - The notch now uses Minimum/Maximum width like the portrait pill (minimum slider 120-280dp, maximum 140-480dp; fresh defaults 180/260). Content sizes the notch inside those bounds, so avatar/label sit snug instead of stranded at the edges of a fixed width with empty black between (screenshot 2026-12-24). Screen/queue-circle cap still wins; a ringing call may exceed the maximum up to the cap. The fixed 300/340dp notch caps are gone so a wide user maximum is real.

@@ -94,6 +94,21 @@ object CustomizePreviewLogic {
         else -> null
     }
 
+    /**
+     * Exact side-pill preview length while a side-pill length
+     * slider is being dragged (1.4.16, same decoy semantics as
+     * [exactWidthPx]): Minimum length -> exactly that minimum,
+     * Maximum length -> exactly that maximum. Null =
+     * content-sized. The overlay still applies the
+     * screen/queue-circle cap on top.
+     */
+    fun exactSideLengthPx(focusKey: String?, sideMinPx: Int, sideMaxPx: Int): Int? =
+        when (focusKey) {
+            Prefs.SIDE_PILL_MIN_LENGTH -> sideMinPx
+            Prefs.SIDE_PILL_MAX_LENGTH -> sideMaxPx
+            else -> null
+        }
+
     /** 1.4.8 crash fix: leaving the Landscape page resets the
      *  orientation, but a pause caused by the rotation itself
      *  (configuration change) must NOT reset it — that flipped the

@@ -67,6 +67,19 @@ class CustomizePreviewTest {
             notchMinPx = 600, notchMaxPx = 900))
     }
 
+    @Test fun exactSideLengthFollowsDraggedSlider() {
+        // 1.4.16: side-pill Minimum/Maximum length preview exactly.
+        assertEquals(240, CustomizePreviewLogic.exactSideLengthPx(
+            Prefs.SIDE_PILL_MIN_LENGTH, sideMinPx = 240, sideMaxPx = 600))
+        assertEquals(600, CustomizePreviewLogic.exactSideLengthPx(
+            Prefs.SIDE_PILL_MAX_LENGTH, sideMinPx = 240, sideMaxPx = 600))
+        // Width slider / anything else: content-sized length.
+        assertNull(CustomizePreviewLogic.exactSideLengthPx(
+            Prefs.SIDE_PILL_DP, sideMinPx = 240, sideMaxPx = 600))
+        assertNull(CustomizePreviewLogic.exactSideLengthPx(
+            null, sideMinPx = 240, sideMaxPx = 600))
+    }
+
     @Test fun landscapePageRotationDoesNotResetOrientation() {
         // 1.4.7 crash: onPause during the forced rotation reset the
         // orientation, causing an infinite recreation loop.

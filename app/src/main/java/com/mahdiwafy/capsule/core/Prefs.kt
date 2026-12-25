@@ -175,6 +175,26 @@ class Prefs(context: Context) {
     else LandscapeSizeLogic.migratePercent(
         sp.getInt(SIDE_PILL_SCALE, 100), SIDE_PILL_DEFAULT_DP,
         SIDE_PILL_MIN_DP, SIDE_PILL_MAX_DP)
+    /** Landscape side-pill LENGTH bounds in dp (1.4.16, Wafy:
+     *  "kamu lupa dengan side pill nya?" — the 1.4.15 landscape =
+     *  portrait pass gave the notch min/max width but left the
+     *  side pill with only a width slider). The side pill is the
+     *  portrait pill rotated, so its length gets the same min/max
+     *  treatment: minimum slider 70-240, maximum slider 90-420
+     *  (generous ranges, Wafy: do not be stingy with the minimum;
+     *  screen/queue-circle cap still wins in the overlay),
+     *  content-sized between them. There was no legacy length
+     *  setting to migrate — length was purely content-derived
+     *  (~80-115dp depending on kind/width) — so the defaults
+     *  80/200 bracket today's natural lengths and the pill does
+     *  not jump on upgrade. Resolved pair: minimum <= maximum,
+     *  snapped to the 5dp slider grid. */
+    val sidePillMinLengthDp get() = SidePillLengthLogic.resolve(
+        sp.getInt(SIDE_PILL_MIN_LENGTH, Int.MIN_VALUE),
+        sp.getInt(SIDE_PILL_MAX_LENGTH, Int.MIN_VALUE)).first
+    val sidePillMaxLengthDp get() = SidePillLengthLogic.resolve(
+        sp.getInt(SIDE_PILL_MIN_LENGTH, Int.MIN_VALUE),
+        sp.getInt(SIDE_PILL_MAX_LENGTH, Int.MIN_VALUE)).second
     /** Privacy dot diameter dp (1.4.4); default 7 = PrivacyDotLogic.SIZE_DP. */
     val privacyDotSizeDp get() = sp.getInt(PRIVACY_DOT_SIZE, PrivacyDotLogic.SIZE_DP).coerceIn(4, 14)
     val heightScale get() = sp.getInt(HEIGHT_SCALE, 100) / 100f
@@ -204,7 +224,8 @@ class Prefs(context: Context) {
         .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y)
         .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y)
         .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove("circle_size_scale").remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE)
-        .remove(NOTCH_WIDTH_DP).remove(NOTCH_MIN_WIDTH).remove(NOTCH_MAX_WIDTH).remove(NOTCH_LENGTH_DP).remove(NOTCH_TOUCH_AREA_DP).remove(SIDE_PILL_DP).apply()
+        .remove(NOTCH_WIDTH_DP).remove(NOTCH_MIN_WIDTH).remove(NOTCH_MAX_WIDTH).remove(NOTCH_LENGTH_DP).remove(NOTCH_TOUCH_AREA_DP).remove(SIDE_PILL_DP)
+        .remove(SIDE_PILL_MIN_LENGTH).remove(SIDE_PILL_MAX_LENGTH).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -299,6 +320,8 @@ class Prefs(context: Context) {
         const val NOTCH_LENGTH_DP = "notch_length_dp"
         const val NOTCH_TOUCH_AREA_DP = "notch_touch_area_dp"
         const val SIDE_PILL_DP = "side_pill_dp"
+        const val SIDE_PILL_MIN_LENGTH = "side_pill_min_length"
+        const val SIDE_PILL_MAX_LENGTH = "side_pill_max_length"
         const val NOTCH_WIDTH_MIN_DP = 150
         const val NOTCH_WIDTH_MAX_DP = 320
         const val NOTCH_WIDTH_DEFAULT_DP = 210
@@ -314,9 +337,15 @@ class Prefs(context: Context) {
         const val NOTCH_TOUCH_AREA_MIN_DP = 0
         const val NOTCH_TOUCH_AREA_MAX_DP = 64
         const val NOTCH_TOUCH_AREA_DEFAULT_DP = 28
-        const val SIDE_PILL_MIN_DP = 24
+        const val SIDE_PILL_MIN_DP = 24 // width slider bounds
         const val SIDE_PILL_MAX_DP = 80
         const val SIDE_PILL_DEFAULT_DP = 42
+        const val SIDE_PILL_MIN_LENGTH_MIN_DP = 70
+        const val SIDE_PILL_MIN_LENGTH_MAX_DP = 240
+        const val SIDE_PILL_MIN_LENGTH_DEFAULT_DP = 80
+        const val SIDE_PILL_MAX_LENGTH_MIN_DP = 90
+        const val SIDE_PILL_MAX_LENGTH_MAX_DP = 420
+        const val SIDE_PILL_MAX_LENGTH_DEFAULT_DP = 200
         const val PRIVACY_DOT_SIZE = "privacy_dot_size"
         const val PILL_MIN_WIDTH_MIN_DP = 80
         const val PILL_MIN_WIDTH_MAX_DP = 180
@@ -397,6 +426,31 @@ object NotchWidthLogic {
             .coerceIn(Prefs.NOTCH_MIN_WIDTH_MIN_DP, Prefs.NOTCH_MIN_WIDTH_MAX_DP)
         val max = snap5(if (maxDp == Int.MIN_VALUE) Prefs.NOTCH_MAX_WIDTH_DEFAULT_DP else maxDp)
             .coerceIn(Prefs.NOTCH_MAX_WIDTH_MIN_DP, Prefs.NOTCH_MAX_WIDTH_MAX_DP)
+        return min to maxOf(max, min)
+    }
+}
+
+/** Pure side-pill length-bound resolution (1.4.16), unit-tested. */
+object SidePillLengthLogic {
+    /**
+     * Resolve stored side-pill minimum/maximum length dp, the
+     * rotated counterpart of NotchWidthLogic. [Int.MIN_VALUE]
+     * means the key was never written: both absent = defaults
+     * 80/200 (bracketing the pre-1.4.16 content-derived lengths,
+     * so no jump on upgrade; there is no legacy length key).
+     * One absent (partial restore) falls back to that bound's
+     * default. Values are snapped to the 5dp slider grid (the
+     * 208dp crash lesson) and clamped into their slider ranges;
+     * a conflicting pair raises the maximum to the minimum, so
+     * minimum <= maximum always.
+     */
+    fun resolve(minDp: Int, maxDp: Int): Pair<Int, Int> {
+        val min = NotchWidthLogic.snap5(
+            if (minDp == Int.MIN_VALUE) Prefs.SIDE_PILL_MIN_LENGTH_DEFAULT_DP else minDp)
+            .coerceIn(Prefs.SIDE_PILL_MIN_LENGTH_MIN_DP, Prefs.SIDE_PILL_MIN_LENGTH_MAX_DP)
+        val max = NotchWidthLogic.snap5(
+            if (maxDp == Int.MIN_VALUE) Prefs.SIDE_PILL_MAX_LENGTH_DEFAULT_DP else maxDp)
+            .coerceIn(Prefs.SIDE_PILL_MAX_LENGTH_MIN_DP, Prefs.SIDE_PILL_MAX_LENGTH_MAX_DP)
         return min to maxOf(max, min)
     }
 }
