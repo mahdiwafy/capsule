@@ -207,4 +207,29 @@ object MorphLogic {
      */
     fun sideContentHostPx(targetPx: Int, slackPx: Int): Int =
         targetPx.coerceAtLeast(1)
+
+    /** Sidepill morph cross-axis (1.4.31, Wafy video: volume
+     *  did not appear to grow out of the pill in landscape).
+     *  The morph box is target+slack and its window X is clamped
+     *  6dp off the edge; centring the clip in that box put the
+     *  still-compact pill slack/2 inward of its real position
+     *  on the first morph frame (a jump away from the camera),
+     *  then it slid back as it grew. Instead the visual axis
+     *  interpolates from the compact pill axis to the target
+     *  axis (edge-anchored growth, like portrait volume growing
+     *  down from the hole), so frame one is exactly the compact
+     *  pill and settle is exactly the target. Returns the clip
+     *  left inside the morph box. */
+    fun sideMorphAxisPx(curWPx: Int, fromWPx: Int, toWPx: Int,
+                        axisFromPx: Int, axisToPx: Int): Int {
+        if (toWPx == fromWPx) return axisToPx
+        val t = ((curWPx - fromWPx).toFloat() / (toWPx - fromWPx))
+            .coerceIn(0f, 1f)
+        return (axisFromPx + (axisToPx - axisFromPx) * t).toInt()
+    }
+
+    fun sideMorphLeftPx(windowXPx: Int, curWPx: Int, fromWPx: Int,
+                        toWPx: Int, axisFromPx: Int, axisToPx: Int): Int =
+        sideMorphAxisPx(curWPx, fromWPx, toWPx, axisFromPx, axisToPx) -
+            curWPx / 2 - windowXPx
 }

@@ -83,6 +83,17 @@ class VolumeLogicTest {
         assertEquals(90, VolumeLogic.relativeLevel(
             startLevel = 70, max = 100, vertical = true,
             dx = 0f, dy = -34f, width = 48f, height = 170f))
+        // 1.4.31 camera-right: leading at top, drag toward the
+        // trailing bottom raises, drag up lowers (rotated
+        // portrait drag-right).
+        assertEquals(90, VolumeLogic.relativeLevel(
+            startLevel = 70, max = 100, vertical = true,
+            dx = 0f, dy = 34f, width = 48f, height = 170f,
+            verticalLeadingAtBottom = false))
+        assertEquals(30, VolumeLogic.relativeLevel(
+            startLevel = 70, max = 100, vertical = true,
+            dx = 0f, dy = -68f, width = 48f, height = 170f,
+            verticalLeadingAtBottom = false))
         // A tap (zero delta) never changes the level, wherever it lands.
         assertEquals(70, VolumeLogic.relativeLevel(70, 100, false, 0f, 0f, 200f, 48f))
         assertEquals(70, VolumeLogic.relativeLevel(70, 100, true, 0f, 0f, 48f, 170f))

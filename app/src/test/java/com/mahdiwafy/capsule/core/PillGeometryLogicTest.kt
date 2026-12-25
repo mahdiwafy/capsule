@@ -18,6 +18,20 @@ class PillGeometryLogicTest {
         // One end margin (1.4.25 slider, default 6dp) both ways.
     }
 
+    @Test fun volumeLandscapeIsPortraitRotatedExactly() {
+        // 1.4.31: portrait volume 264dp long x camera-strip
+        // (~30dp) + 38dp thick = 792x204px at 3x; landscape is
+        // exactly that pair swapped, call 792x300 portrait ->
+        // 300x792 landscape. Old landscape-only 54x196dp
+        // (162x588px) was a different design entirely.
+        assertEquals(792 to 204,
+            PillGeometryLogic.volumeSizePx(792, 204, landscape = false))
+        assertEquals(204 to 792,
+            PillGeometryLogic.volumeSizePx(792, 204, landscape = true))
+        assertEquals(300 to 792,
+            PillGeometryLogic.volumeSizePx(792, 300, landscape = true))
+    }
+
     @Test fun naturalLengthSameFormulaBothWays() {
         // hole + 2*(margin + content + endMargin), island width and
         // sidepill length alike; length grows with the slider.

@@ -99,17 +99,31 @@ internal fun IslandOverlay.sideCallVolumeController(): IslandOverlay.VolumeContr
         label = "Call volume", iconRes = R.drawable.ic_phone,
         holdMs = { IslandOverlay.VOLUME_PILL_MS },
     ).also { sideCallVolume = it }
-internal fun IslandOverlay.sideVolumeBox(callActive: Boolean): LinearLayout {
+/**
+ * Landscape volume = portrait volume rotated (1.4.31): the
+ * portrait camera strip (top) becomes the strip on the camera
+ * edge side, the slider row(s) sit inward of it at the same
+ * 32dp row thickness, media row nearest the strip like portrait
+ * media above in-call. Camera-right mirrors padding + order.
+ */
+internal fun IslandOverlay.sideVolumeBox(
+    callActive: Boolean, camStripPx: Int, camSideLeft: Boolean,
+): LinearLayout {
     val box = sideVolumeBox ?: LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
-        setPadding(dp(3), dp(10), dp(3), dp(10))
         addView(sideVolumeController().pill,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         addView(sideCallVolumeController().pill,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                .apply { marginStart = dp(6) })
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
     }.also { sideVolumeBox = it }
     sideCallVolumeController().pill.isVisible = callActive
+    box.layoutDirection = if (camSideLeft)
+        android.view.View.LAYOUT_DIRECTION_LTR
+    else android.view.View.LAYOUT_DIRECTION_RTL
+    if (camSideLeft) box.setPadding(camStripPx, 0, dp(6), 0)
+    else box.setPadding(dp(6), 0, camStripPx, 0)
+    sideVolumeController().pill.leadingAtBottom = camSideLeft
+    sideCallVolumeController().pill.leadingAtBottom = camSideLeft
     return box
 }
 

@@ -99,10 +99,16 @@ object VolumeLogic {
      * the full pill length is a full 0..max sweep. Clamped to 0..max.
      */
     fun relativeLevel(startLevel: Int, max: Int, vertical: Boolean,
-                      dx: Float, dy: Float, width: Float, height: Float): Int {
+                      dx: Float, dy: Float, width: Float, height: Float,
+                      verticalLeadingAtBottom: Boolean = true): Int {
         if (max <= 0) return 0
+        // Drag toward the trailing end raises the level, like
+        // portrait drag right: up when leading is at the bottom
+        // (camera-left), down when leading is at the top
+        // (camera-right) — the rotated portrait slider (1.4.31).
         val delta = if (vertical) {
-            if (height <= 0f) 0f else -dy / height
+            if (height <= 0f) 0f
+            else (if (verticalLeadingAtBottom) -dy else dy) / height
         } else {
             if (width <= 0f) 0f else dx / width
         }

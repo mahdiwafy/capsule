@@ -189,6 +189,30 @@ class MorphLogicTest {
         assertEquals(162, MorphLogic.sideContentHostPx(162, 72))
     }
 
+    @Test fun sideMorphGrowsOutOfCompactPillAxis() {
+        // 1.4.31 (Wafy video: landscape volume did not appear to
+        // grow out of the pill). 3x: compact thickness 102px,
+        // hole centre 60px, edge clamp 18px -> compact X=18,
+        // axis=69. Volume thickness 204px -> X=18, axis=120.
+        // Morph box 204+72 slack, window X clamped to 18: the
+        // old box-centred clip put the compact pill at visual
+        // left 18+(276-102)/2=105, a jump away from the camera.
+        // Anchored axis: frame one is exactly the compact pill
+        // (left 18), settle exactly the volume pill (left 18,
+        // edge-anchored growth like portrait growing downward),
+        // axis interpolating 69 -> 120 with no jump.
+        assertEquals(69, MorphLogic.sideMorphAxisPx(102, 102, 204, 69, 120))
+        assertEquals(120, MorphLogic.sideMorphAxisPx(204, 102, 204, 69, 120))
+        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 102, 102, 204, 69, 120))
+        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 204, 102, 204, 69, 120))
+        // Mid-morph left stays on the edge anchor too.
+        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 153, 102, 204, 69, 120))
+        // Shrink back is the same path reversed.
+        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 102, 204, 102, 120, 69))
+        // Same-size swap: axis never moves.
+        assertEquals(69, MorphLogic.sideMorphAxisPx(102, 102, 102, 69, 69))
+    }
+
     @Test fun expandedCirclesStackBehindPill() {
         // Circle fully inside expanded pill width: centre offset +
         // radius == pill half width, nothing pokes out sideways.

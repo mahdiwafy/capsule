@@ -113,6 +113,7 @@ package + baris registrasinya.
   boleh memicu morph/geser kalau target tidak berubah (jiggle).
 - Sidepill saat ongoing expanded di notch (1.4.29): fade out di tempat, jangan promosikan ongoing berikutnya (video musik->hotspot memanjang + ghost); notifikasi di notch tidak men-suppress sidepill.
 - Transisi sidepill (1.4.30): satu layer konten saja, JANGAN bitmap ghost crossfade / scale konten (itu duplikat teks vertikal yang dilaporkan Wafy); swap/volume fade-in konten masuk sendirian; box volume dikunci ukuran final di tengah slack box morph, jangan MATCH_PARENT (stretch target+slack lalu jump saat settle).
+- Volume landscape = volume portrait dirotasi persis (1.4.31, Wafy konsistensi): ukuran pasangan portrait ditukar (264dp x camera-strip + 38/70dp, bukan desain landscape sendiri 54x196dp lama), camera strip di sisi tepi kamera, kolom slider 32dp ke dalam, leading icon/percent/fill/drag ikut ujung leading terotasi (kamera-kiri ikon bawah, kamera-kanan atas). Morph sumbu visual interpolasi sumbu compact -> sumbu target (MorphLogic.sideMorphAxisPx), JANGAN clip terpusat di slack box (window X ter-clamp tepi bikin pill lompat slack/2 ke dalam di frame pertama); volume tanpa pill tumbuh dari ketebalan compact di posisi idle.
 - Preview kustomisasi selalu di punch hole asli lewat overlay asli,
   mengikuti slider live; keluar halaman preview hilang dan island balik;
   ringing tetap menang.

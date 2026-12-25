@@ -480,6 +480,12 @@ class IslandOverlay(
         morphOverride = (v[0] / 1000f).coerceIn(0f, 1f); applyContentProgress()
     }
     internal var sideFromH = 0; internal var sideToH = 0
+    // 1.4.31: sidepill morph cross-axis endpoints (compact axis ->
+    // target axis) + morph box window X, so the clip grows out of
+    // the compact pill instead of jumping slack/2 inward.
+    internal var sideFromW = 0
+    internal var sideAxisFromPx = 0; internal var sideAxisToPx = 0
+    internal var sideWindowXPx = 0
     internal var expandedId: String? = null
     internal var stickyPeekId: String? = null
     /** Horizontal volume pill is dropped below the camera (1.3.4); kept
@@ -1083,6 +1089,7 @@ class IslandOverlay(
                                 dx = e.x - startX, dy = e.y - startY,
                                 width = span,
                                 height = span,
+                                verticalLeadingAtBottom = pill.leadingAtBottom,
                             ),
                             fromUser = true, animateFill = false,
                         )

@@ -140,6 +140,18 @@ object PillGeometryLogic {
                 camCenterXPx, thicknessPx, screenWPx, edgeMarginPx),
             thicknessPx, circleDiameterPx(thicknessPx))
 
+    /** Volume size (1.4.31, Wafy: landscape volume must be the
+     *  portrait volume rotated, exactly — no landscape design of
+     *  its own). Portrait volume card is length x thickness
+     *  (264dp x camera-strip + slider row(s)); landscape swaps
+     *  the pair. Before, landscape had its own 54x196dp (102dp
+     *  in a call): much thicker than the compact sidepill and
+     *  far shorter than portrait, so it appeared as a separate
+     *  big pill instead of growing out of the sidepill. */
+    fun volumeSizePx(portraitLengthPx: Int, portraitThicknessPx: Int,
+                     landscape: Boolean): Pair<Int, Int> =
+        rotatedSizePx(portraitLengthPx, portraitThicknessPx, landscape)
+
     /** Rotated geometry: island (length x thickness), sidepill is
      *  the same pair swapped. Returns (widthPx, heightPx). */
     fun rotatedSizePx(lengthPx: Int, thicknessPx: Int, landscape: Boolean): Pair<Int, Int> =

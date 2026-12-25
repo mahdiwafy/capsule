@@ -43,9 +43,22 @@ internal fun IslandOverlay.renderSide() {
         sideWrap.visibility = View.VISIBLE
         sideCol.isVisible = false; sideGhost.isVisible = false; sideBadge.isVisible = false
         sideQueueNext = null; bindSideBubble()
-        val w = if (call) dp(102) else dp(54)
-        val h = minOf(dp(196), geo.screenH - dp(16))
-        val box = sideVolumeBox(call)
+        // 1.4.31 (Wafy: landscape volume = portrait volume
+        // rotated, consistency — no landscape design of its
+        // own): portrait card is 264dp long x camera-strip +
+        // 38/70dp thick; landscape is that pair swapped. The
+        // old landscape-only 54x196dp (102dp in a call) was far
+        // thicker than the compact sidepill and far shorter
+        // than portrait, so it read as a separate big pill
+        // appearing beside the camera instead of the sidepill
+        // itself growing.
+        val camStrip = geo.compactH - dp(4)
+        val (w, h) = com.mahdiwafy.capsule.core.PillGeometryLogic
+            .volumeSizePx(
+                minOf(dp(264), geo.screenH - dp(24)),
+                camStrip + if (call) dp(70) else dp(38),
+                landscape = true)
+        val box = sideVolumeBox(call, camStrip, geo.camSideLeft)
         if (box.parent !== sidePill) {
             box.detachFromParent()
             sidePill.addView(box, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
@@ -376,6 +389,21 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
         if (onEnd != null) sideOnEnd = onEnd
         return
     }
+    // 1.4.31: capture morph cross-axis endpoints. From = the
+    // axis the pill visually has right now (interpolated if a
+    // morph is interrupted; the compact/idle axis when nothing
+    // shows, so volume grows out of the pill position at the
+    // camera). To = target axis with the same edge clamp
+    // setSideWindow applies.
+    fun axisOf(widthPx: Int) = com.mahdiwafy.capsule.core
+        .PillOrientationLogic.sidePillXPx(
+            geo.camCenterX, widthPx, geo.screenW, dp(6)) + widthPx / 2
+    sideAxisFromPx = if (sideCurW > 0 && sideFromW > 0)
+        MorphLogic.sideMorphAxisPx(sideCurW, sideFromW, sideTargetW,
+            sideAxisFromPx, sideAxisToPx)
+        else axisOf(if (sideCurW > 0) sideCurW else geo.compactH)
+    sideFromW = if (sideCurW > 0) sideCurW else geo.compactH
+    sideAxisToPx = axisOf(w)
     sideTargetW = w; sideTargetH = h; sideOnEnd = onEnd
     if (sideCurH <= 0) lastSideT = 0f
     sideFromH = if (sideCurH > 0) sideCurH else geo.camD + dp(8); sideToH = h
@@ -402,8 +430,11 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
     }
     sideAnimator?.cancel()
     if (!sideSpring.running && sideCurH <= 0) {
-        // Grow out of the camera hole, like the portrait island.
-        sideCurW = w; sideCurH = geo.camD + dp(8)
+        // Grow out of the camera hole, like the portrait island:
+        // start at compact thickness on the compact axis (1.4.31
+        // volume with no pill showing grows from the idle pill
+        // position, width morphing too, not full-width at once).
+        sideCurW = geo.compactH; sideCurH = geo.camD + dp(8)
         sideSpring.snap(sideCurW.toFloat(), sideCurH.toFloat())
     }
     if (!sideSpring.running && sideCurW == w && sideCurH == h) {
@@ -439,8 +470,20 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
 /** Per-frame sidepill morph step: clip + background rect only. */
 internal fun IslandOverlay.applySidePill(w: Int, h: Int) {
     if (sideBoxW <= 0) { sideBoxW = w; sideBoxH = h }
-    val left = (sideBoxW - w) / 2
+    // 1.4.31: clip left from the interpolated visual axis, not
+    // centred in the slack box — centring jumped the compact
+    // pill slack/2 inward on the first morph frame because the
+    // box window X is edge-clamped (Wafy: volume did not grow
+    // out of the pill). Content hosts translate by the same
+    // delta so they stay centred in the clip, not the box.
+    val left = if (sideFromW > 0) MorphLogic.sideMorphLeftPx(
+        sideWindowXPx, w, sideFromW, sideTargetW,
+        sideAxisFromPx, sideAxisToPx)
+        else (sideBoxW - w) / 2
     val top = (sideBoxH - h) / 2
+    val contentDx = (left + w / 2 - sideBoxW / 2).toFloat()
+    sideCol.translationX = contentDx
+    sideVolumeBox?.translationX = contentDx
     sideMorphRect.set(left, top, left + w, top + h)
     sidePill.clipBounds = sideMorphRect
     sideBg.setMorph(sideMorphRect, pillRadius(w), squareTop = false) // shared roundness (1.4.21)
@@ -456,6 +499,7 @@ internal fun IslandOverlay.setSideWindow(w: Int, h: Int) {
     sideBoxW = w; sideBoxH = h
     val x = com.mahdiwafy.capsule.core.PillOrientationLogic
         .sidePillXPx(geo.camCenterX, w, geo.screenW, dp(6))
+    sideWindowXPx = x
     val y = (geo.camCenterY - h / 2).coerceIn(0, max(0, geo.screenH - h))
     val pad = sideShadow.pad
     sideParams.width = w + pad * 2; sideParams.height = h + pad * 2

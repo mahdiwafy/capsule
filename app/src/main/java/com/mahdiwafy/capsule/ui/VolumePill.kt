@@ -49,6 +49,13 @@ class VolumePillView(
     /** Kept for callers that sized touch room around the old pill. */
     val touchPad: Int = ctx.dp(touchPadDp)
 
+    /** Vertical only: leading end (icon) at the bottom when
+     *  camera-left, at the top when camera-right — the portrait
+     *  row (icon left, percent right) rotated (1.4.31). Fill
+     *  grows from the leading end toward the trailing percent. */
+    var leadingAtBottom: Boolean = true
+        set(value) { if (field != value) { field = value; invalidate() } }
+
     var percent: Int = 0
         private set
     private var percentText = "0%"
@@ -140,16 +147,25 @@ class VolumePillView(
             track.set(cx - trackThick / 2f, top, cx + trackThick / 2f, bottom)
             canvas.drawRoundRect(track, trackRadius, trackRadius, trackPaint)
             if (f > 0f) {
-                // Fill rises from the bottom; at least a round cap tall
-                // so a low level still reads as a dot, not a sliver.
-                val fillTop = (bottom - (bottom - top) * f)
-                    .coerceAtMost(bottom - trackThick)
-                fillRect.set(track.left, fillTop, track.right, bottom)
+                // Fill grows from the leading end; at least a round
+                // cap long so a low level reads as a dot.
+                if (leadingAtBottom) {
+                    val fillTop = (bottom - (bottom - top) * f)
+                        .coerceAtMost(bottom - trackThick)
+                    fillRect.set(track.left, fillTop, track.right, bottom)
+                } else {
+                    val fillBottom = (top + (bottom - top) * f)
+                        .coerceAtLeast(top + trackThick)
+                    fillRect.set(track.left, top, track.right, fillBottom)
+                }
                 canvas.drawRoundRect(fillRect, trackRadius, trackRadius, fillPaint)
             }
-            iconCx = cx; iconCy = vIconCy
+            iconCx = cx
+            iconCy = if (leadingAtBottom) height - vIconCy else vIconCy
             textPaint.textAlign = Paint.Align.CENTER
-            val baseline = height - vPctBottomInset -
+            val pctCy = if (leadingAtBottom) vPctBottomInset
+                else height - vPctBottomInset
+            val baseline = pctCy -
                 (textPaint.descent() + textPaint.ascent()) / 2f
             canvas.drawText(percentText, cx, baseline, textPaint)
         } else {
