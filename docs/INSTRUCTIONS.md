@@ -163,4 +163,5 @@ Width %, setting Circle size.
 
 - End margin (1.4.27): only fixed content may shrink the effective end margin in a short slot; ellipsizable message/generic text truncates in its slot and never drives the margin to 0 (WhatsApp vanished at slider 6dp while Discord chrono was fine).
 - Sidepill tap-expand (1.4.29): ongoing expanded in the notch -> sidepill fades out in place, never promotes the next ongoing, never stretches/ghosts; collapse returns it compact. Notification in notch: sidepill coexists.
+- Sidepill transitions (1.4.30): exactly one content layer, never a bitmap ghost crossfade and never content scale; same-size swap / volume in-out fades incoming content in alone; volume box locked to final pill size centred in the morph slack box (never MATCH_PARENT slack), revealed by clip like activity content.
 - Ellipsized trailing text (1.4.28): truncated text fills its slot character-wise anchored at the camera side — first letter exactly at the camera margin, ellipsis at the end margin, island and sidepill; ellipsize slack must never shift the first word (long Telegram). Short text keeps rata-ujung end alignment.

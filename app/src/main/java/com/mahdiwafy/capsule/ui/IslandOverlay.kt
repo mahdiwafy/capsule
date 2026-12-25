@@ -543,6 +543,8 @@ class IslandOverlay(
         sideBubbleShadow.setStrength(sideBubble.alpha)
     }
     internal var sideMorphOverride: Float? = null
+    /** 1.4.30: same-size sidepill swap fades incoming content in alone, no bitmap ghost. */
+    internal var sideSwapFade = false
     internal var sideRetracting = false
     internal var lastSideShownId: String? = null
     internal val sideContentSpring = SpringMotion(1, settlePos = 2f, settleVel = 30f) { v ->

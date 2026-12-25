@@ -112,6 +112,7 @@ package + baris registrasinya.
 - Posisi island/notch diam stabil: update berkala (progress/chrono) tidak
   boleh memicu morph/geser kalau target tidak berubah (jiggle).
 - Sidepill saat ongoing expanded di notch (1.4.29): fade out di tempat, jangan promosikan ongoing berikutnya (video musik->hotspot memanjang + ghost); notifikasi di notch tidak men-suppress sidepill.
+- Transisi sidepill (1.4.30): satu layer konten saja, JANGAN bitmap ghost crossfade / scale konten (itu duplikat teks vertikal yang dilaporkan Wafy); swap/volume fade-in konten masuk sendirian; box volume dikunci ukuran final di tengah slack box morph, jangan MATCH_PARENT (stretch target+slack lalu jump saat settle).
 - Preview kustomisasi selalu di punch hole asli lewat overlay asli,
   mengikuti slider live; keluar halaman preview hilang dan island balik;
   ringing tetap menang.

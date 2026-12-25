@@ -177,4 +177,34 @@ object MorphLogic {
 
     fun expandedCircleOffsetPx(pillWPx: Int, circleSizePx: Int): Int =
         max(0, pillWPx / 2 - circleSizePx / 2)
+
+    private fun smooth01(a: Float, b: Float, t: Float): Float {
+        val x = ((t - a) / (b - a)).coerceIn(0f, 1f); return x * x * (3f - 2f * x)
+    }
+
+    /**
+     * Sidepill content alpha during a morph (1.4.30). The old
+     * same-size swap crossfaded a bitmap ghost of the outgoing
+     * content over the incoming content at a different length —
+     * two copies of the rotated text visible at once, the ghost
+     * Wafy kept seeing (music/hotspot, volume). Now exactly ONE
+     * content layer exists: a swap fades the incoming content in
+     * from invisible, a grow reveals it late (end-aligned text
+     * is clipped mid-letter by the still-short pill early on).
+     * Alpha is monotonic and reaches exactly 1 at settle.
+     */
+    fun sideContentAlpha(t: Float, swapping: Boolean): Float =
+        if (swapping) smooth01(0.10f, 0.80f, t)
+        else 0.25f + 0.75f * smooth01(0.20f, 0.85f, t)
+
+    /**
+     * Sidepill content host size (1.4.30): always the FINAL pill
+     * size, centred in the morph slack box and revealed by the
+     * clip — never the slack box itself. The volume box used
+     * MATCH_PARENT, so it stretched to target+slack (196+36dp)
+     * during the morph and jumped back at settle: the shake-
+     * volume ghost/stretch even with no pill showing before.
+     */
+    fun sideContentHostPx(targetPx: Int, slackPx: Int): Int =
+        targetPx.coerceAtLeast(1)
 }

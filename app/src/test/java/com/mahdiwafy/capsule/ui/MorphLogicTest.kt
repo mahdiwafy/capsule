@@ -170,6 +170,25 @@ class MorphLogicTest {
         assertTrue(gap > 0) // never glued to the top edge
     }
 
+    @Test fun sidepillTransitionHasNoGhostLayer() {
+        // 1.4.30: swap = incoming content alone, invisible at
+        // t=0 (no outgoing copy beside it), exactly 1 at settle,
+        // monotonic — music/hotspot and volume swaps alike.
+        assertEquals(0f, MorphLogic.sideContentAlpha(0f, swapping = true), 0.001f)
+        assertEquals(1f, MorphLogic.sideContentAlpha(1f, swapping = true), 0.001f)
+        var prev = -1f
+        for (i in 0..10) { val a = MorphLogic.sideContentAlpha(i / 10f, true)
+            assertTrue(a >= prev); prev = a }
+        // Grow reveals late: clipped end-aligned letters stay
+        // faint early, full at settle.
+        assertTrue(MorphLogic.sideContentAlpha(0f, false) < 0.5f)
+        assertEquals(1f, MorphLogic.sideContentAlpha(1f, false), 0.001f)
+        // Volume/activity host locked to final size, never the
+        // morph slack box (196dp target + 36dp slack stayed 196).
+        assertEquals(588, MorphLogic.sideContentHostPx(588, 108))
+        assertEquals(162, MorphLogic.sideContentHostPx(162, 72))
+    }
+
     @Test fun expandedCirclesStackBehindPill() {
         // Circle fully inside expanded pill width: centre offset +
         // radius == pill half width, nothing pokes out sideways.

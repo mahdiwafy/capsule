@@ -32,16 +32,35 @@ internal fun IslandOverlay.renderSide() {
         val sig = "volume|$call|${geo.camSideLeft}"
         if (sig == sideSig) return
         sideSig = sig
+        // 1.4.30: entering volume is a content swap like any
+        // other — kill any leftover swap fade/ghost first, and
+        // if activity content was showing, fade volume in alone
+        // instead of snapping it over the morph.
+        val wasShowingContent = sideWrap.visibility == View.VISIBLE && sideCol.isVisible
+        finishSideFade()
+        if (wasShowingContent) captureSideGhost()
         sideWrap.animate().cancel(); sideWrap.alpha = 1f
         sideWrap.visibility = View.VISIBLE
         sideCol.isVisible = false; sideGhost.isVisible = false; sideBadge.isVisible = false
         sideQueueNext = null; bindSideBubble()
+        val w = if (call) dp(102) else dp(54)
+        val h = minOf(dp(196), geo.screenH - dp(16))
         val box = sideVolumeBox(call)
         if (box.parent !== sidePill) {
             box.detachFromParent()
-            sidePill.addView(box, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+            sidePill.addView(box, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
         }
+        // 1.4.30: lock the volume box to the FINAL pill size,
+        // centred in the morph slack box like sideCol. It was
+        // MATCH_PARENT, so during the morph it stretched to
+        // target+slack and jumped back at settle — shake-volume
+        // ghost/stretch even with no pill showing before.
+        (box.layoutParams as FrameLayout.LayoutParams).apply {
+            width = MorphLogic.sideContentHostPx(w, dp(36))
+            height = MorphLogic.sideContentHostPx(h, dp(36))
+            gravity = Gravity.CENTER
+        }
+        box.requestLayout()
         box.isVisible = true
         sideVolumeController().let { it.refreshFromSystem() }
         if (call) sideCallVolumeController().refreshFromSystem()
@@ -54,11 +73,10 @@ internal fun IslandOverlay.renderSide() {
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
             if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
-        val w = if (call) dp(102) else dp(54)
-        val h = minOf(dp(196), geo.screenH - dp(16))
         lockSide(w, h); animateSide(w, h)
         return
     }
+    val wasVolume = sideVolumeBox?.isVisible == true
     sideVolumeBox?.isVisible = false
     sideCol.isVisible = true
     // 1.4.29: while an ongoing item is expanded in the notch,
@@ -151,7 +169,7 @@ internal fun IslandOverlay.renderSide() {
     }
     sideRetracting = false
     // Same-size swap (queue switch): snapshot before rebinding in place.
-    if (lastSideShownId != null && lastSideShownId != a.id &&
+    if (((lastSideShownId != null && lastSideShownId != a.id) || wasVolume) &&
         sideWrap.visibility == View.VISIBLE && sideCol.width > 0) captureSideGhost()
     val returningFromSuppressed = sideWrap.alpha < 1f
     lastSideShownId = a.id
@@ -390,7 +408,7 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
     }
     if (!sideSpring.running && sideCurW == w && sideCurH == h) {
         setSideWindow(w, h)
-        if (sideGhost.isVisible && !sideRetracting) {
+        if (sideSwapFade && !sideRetracting) {
             // Same-size swap: crossfade on a spring with the morph's physics.
             if (!sideContentSpring.running) sideContentSpring.snap(0f)
             else if (sideContentSpring.values[0] > 350f) sideContentSpring.snap(350f)

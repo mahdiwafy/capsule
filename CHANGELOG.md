@@ -1,5 +1,10 @@
 # Changelog
 
+## Capsule 1.4.30 (26 Dec 2026): sidepill ghost actually removed
+- Wafy after 1.4.29: ghost still happens with the sidepill, not just music vs hotspot — also shake-to-volume even with no pill showing, and volume with music. 1.4.29 only removed the next-ongoing promotion; the ghost mechanism itself was untouched.
+- Roots: (1) same-size swap crossfaded a bitmap ghost of outgoing content over incoming content at a different length — two copies of rotated text at once; content also scaleY-squeezed during morph. (2) Volume box was MATCH_PARENT inside the morph slack box, stretching to target+36dp slack then jumping back at settle, and snapped in/out with no fade.
+- Fix: exactly one content layer; swap and volume in/out fade incoming content in alone (MorphLogic.sideContentAlpha), no scale; volume box locked to final pill size centred in the slack box (sideContentHostPx), revealed by clip. 199 unit tests, 0 failures.
+
 ## Capsule 1.4.29 (26 Dec 2026): sidepill no longer morph-glitches on tap-expand
 - Wafy video: landscape now playing in the sidepill, tap expands in the notch (correct), but the sidepill glitched as if morph-expanding itself — it stretched long with vertical text ("Tap here t...") and ghosted on every expand/collapse.
 - Root: while the primary was expanded in the notch, the next ongoing item was promoted into the sidepill (1.4.8); in the video that was a long hotspot activity, so the sidepill rebound and stretched to its length, then swapped back to music with a same-size ghost crossfade on collapse.

@@ -361,7 +361,11 @@ internal fun IslandOverlay.rectOnScreen(v: View): FloatArray {
     return floatArrayOf(loc[0].toFloat(), loc[1].toFloat(), v.width.toFloat(), v.height.toFloat())
 }
 
-/** Side (landscape camera) pill content fades/scales with its spring too. */
+/** Side (landscape camera) pill content fades with its spring.
+ *  1.4.30: exactly one content layer, no bitmap ghost and no
+ *  scale — the ghost crossfade showed outgoing + incoming
+ *  rotated text at once (duplicate/stretch), and scaleY<1
+ *  squeezed the vertical text during every morph. */
 internal fun IslandOverlay.applySideProgress() {
     val d = sideToH - sideFromH
     val rawT = sideMorphOverride
@@ -369,41 +373,29 @@ internal fun IslandOverlay.applySideProgress() {
     val t = max(rawT, lastSideT).also { lastSideT = it }
     if (sideRetracting) {
         sideCol.alpha = 1f - smooth(0f, 0.72f, t)
-        val sc = 1f - 0.04f * t; sideCol.scaleX = sc; sideCol.scaleY = sc
+        sideCol.scaleX = 1f; sideCol.scaleY = 1f
         return
     }
-    sideCol.alpha = if (sideGhost.isVisible) 0.18f + 0.82f * smooth(0f, 0.62f, t)
-                    else 0.55f + 0.45f * smooth(0f, 0.7f, t)
-    val sc = 0.96f + 0.04f * t; sideCol.scaleX = sc; sideCol.scaleY = sc
-    if (sideGhost.isVisible) {
-        sideGhost.alpha = 1f - smooth(0.25f, 0.85f, t)
-        val gs = 1f - 0.035f * t; sideGhost.scaleX = gs; sideGhost.scaleY = gs
-    }
+    val alpha = MorphLogic.sideContentAlpha(t, sideSwapFade)
+    sideCol.alpha = alpha; sideCol.scaleX = 1f; sideCol.scaleY = 1f
+    sideVolumeBox?.let { it.alpha = alpha; it.scaleX = 1f; it.scaleY = 1f }
 }
 
+/** Mark a same-size content swap: incoming content fades in
+ *  alone (1.4.30). No snapshot is taken — the old bitmap ghost
+ *  is exactly the duplicate Wafy reported. */
 internal fun IslandOverlay.captureSideGhost() {
-    if (sideCol.width <= 0 || sideCol.height <= 0) return
     lastSideT = 0f
-    sideCol.measure(View.MeasureSpec.makeMeasureSpec(sideCol.width, View.MeasureSpec.EXACTLY),
-        View.MeasureSpec.makeMeasureSpec(sideCol.height, View.MeasureSpec.EXACTLY))
-    sideCol.layout(sideCol.left, sideCol.top, sideCol.left + sideCol.width, sideCol.top + sideCol.height)
-    val bmp = android.graphics.Bitmap.createBitmap(sideCol.width, sideCol.height,
-        android.graphics.Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(bmp)
-    val save = canvas.saveLayerAlpha(0f, 0f, sideCol.width.toFloat(), sideCol.height.toFloat(),
-        (sideCol.alpha * 255).roundToInt().coerceIn(0, 255))
-    sideCol.draw(canvas); canvas.restoreToCount(save)
-    sideGhost.setImageBitmap(bmp)
-    sideGhostBitmap?.takeIf { it !== bmp }?.recycle()
-    sideGhostBitmap = bmp
-    sideGhost.layoutParams = FrameLayout.LayoutParams(sideCol.width, sideCol.height, Gravity.CENTER)
-    sideGhost.alpha = 1f; sideGhost.scaleX = 1f; sideGhost.scaleY = 1f
-    sideGhost.isVisible = true
+    sideSwapFade = true
+    sideGhost.isVisible = false
+    sideGhost.setImageBitmap(null); sideGhostBitmap?.recycle(); sideGhostBitmap = null
 }
 
 internal fun IslandOverlay.finishSideFade() {
     sideContentSpring.cancel(); sideMorphOverride = null; lastSideT = 0f
+    sideSwapFade = false
     sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f
+    sideVolumeBox?.let { it.alpha = 1f; it.scaleX = 1f; it.scaleY = 1f }
     sideGhost.isVisible = false; sideGhost.alpha = 1f
     sideGhost.setImageBitmap(null); sideGhostBitmap?.recycle(); sideGhostBitmap = null
 }
