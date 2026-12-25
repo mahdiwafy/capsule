@@ -73,9 +73,19 @@ Jangan klaim QC lolos.
   label rata ujung trailing, di island dan sidepill identik;
   camera margin adalah jarak MINIMUM konten dari tepi lubang,
   bukan titik mulai: pill memanjang dalam min/max supaya margin
-  minimum tetap dihormati, dan di slot pendek padding ujung
-  (0,18× ketebalan) menyusut duluan sebelum margin dilanggar,
-  konten tidak overlap lubang dan tidak overflow ujung membulat.
+  minimum tetap dihormati, dan di slot pendek margin ujung
+  menyusut duluan (simetris kedua ujung) sebelum margin
+  dilanggar, konten tidak overlap lubang dan tidak overflow
+  ujung membulat. Satu slider "End margin" bersama (1.4.25,
+  key pill_end_margin, 0–40dp default 6 = 0,18× ketebalan
+  ~34dp lama, diedit dari Size + Landscape): SATU slider untuk
+  kedua ujung, selalu simetris — bukan slider leading/trailing
+  terpisah — dan yang diukur adalah jarak INK konten ke ujung
+  pill: inset ink di dalam kotak konten (glyph ikon leading
+  ~5dp, bearing kanan teks trailing ~0,5dp) dikompensasi per
+  sisi supaya margin visual leading = trailing persis sama
+  dengan nilai slider, di island dan sidepill dua arah;
+  bearing digit chrono dikompensasi ulang tiap detik.
   Margin ujung trailing = margin ujung leading secara visual
   (1.4.23): konten trailing berotasi diukur dulu (bukan tebakan
   ukuran layout), sel idle trailing rata ujung seperti konten
@@ -98,7 +108,8 @@ Jangan klaim QC lolos.
   cap. Lebar tetap lama dimigrasi jadi min = max (snap 5dp).
   Notch length 20–72dp (default 36), notch touch area 0–64dp
   (default 28). Sidepill mengikuti aturan island = sidepill di
-  atas (min/max length + Height + camera margin = key bersama
+  atas (min/max length + Height + camera margin + End margin
+  = key bersama
   Size; logo tegak tidak dirotasi, label berotasi searah pill;
   cap layar/circle menang), lalu Roundness, Animation speed,
   Privacy Dot (key bersama). Semua dp absolut, bukan persen.

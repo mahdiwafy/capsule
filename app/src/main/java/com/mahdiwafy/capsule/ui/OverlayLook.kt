@@ -24,6 +24,18 @@ internal fun IslandOverlay.bindInfoPill() {
     if (key == idleKey) return
     idleKey = key
     binder.bindIdle(l, r, compactLeft, compactRight, (geo.compactH * 0.74f).roundToInt())
+    // One end margin, ink-compensated per cell (1.4.25), re-applied
+    // whenever the cells change (minute tick) so a new digit's
+    // bearing cannot drift the trailing margin.
+    val endPx = dp(prefs.endMarginDp)
+    compactLeft.setPadding(
+        com.mahdiwafy.capsule.core.PillGeometryLogic.inkCompensatedInsetPx(
+            endPx, InkBounds.inkInsetPx(compactLeft.getChildAt(0), InkBounds.Edge.LEFT)),
+        0, 0, 0)
+    compactRight.setPadding(0, 0,
+        com.mahdiwafy.capsule.core.PillGeometryLogic.inkCompensatedInsetPx(
+            endPx, InkBounds.inkInsetPx(compactRight.getChildAt(0), InkBounds.Edge.RIGHT)),
+        0)
     pill.contentDescription = com.mahdiwafy.capsule.core.IdleInfo.spoken(l, r)
 }
 

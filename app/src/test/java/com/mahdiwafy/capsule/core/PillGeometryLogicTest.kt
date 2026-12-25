@@ -15,15 +15,14 @@ class PillGeometryLogicTest {
         assertEquals(150 to 540, PillGeometryLogic.rotatedSizePx(540, 150, landscape = true))
         // Ongoing circle diameter = thickness in both orientations.
         assertEquals(150, PillGeometryLogic.circleDiameterPx(150))
-        // One end-padding rule from the one thickness.
-        assertEquals(27, PillGeometryLogic.endPadPx(150))
+        // One end margin (1.4.25 slider, default 6dp) both ways.
     }
 
     @Test fun naturalLengthSameFormulaBothWays() {
-        // hole + 2*(margin + content + endPad), island width and
-        // sidepill length alike.
-        assertEquals(78 + 2 * (24 + 90 + 27),
-            PillGeometryLogic.naturalLengthPx(78, 24, 90, PillGeometryLogic.endPadPx(150)))
+        // hole + 2*(margin + content + endMargin), island width and
+        // sidepill length alike; length grows with the slider.
+        assertEquals(78 + 2 * (24 + 90 + 18),
+            PillGeometryLogic.naturalLengthPx(78, 24, 90, 18))
     }
 
     @Test fun boundsSnapClampUnionRanges() {
@@ -83,40 +82,40 @@ class PillGeometryLogicTest {
         val length = 540; val camD = 78; val margin = 24; val content = 90
         val slot = (length - camD) / 2
         val islandInset = PillGeometryLogic.endAlignedVisualInsetPx(
-            PillGeometryLogic.endPadPx(150), slot, margin, content)
+            18, slot, margin, content)
         val sideInset = PillOrientationLogic.sideEndAlignedInsetPx(
-            content, content, PillGeometryLogic.endPadPx(150), slot, margin)
+            content, content, 18, slot, margin)
         assertEquals(islandInset, sideInset)
         assertTrue(PillGeometryLogic.holeDistancePx(slot, islandInset, content) >= margin)
         // Natural length honours the margin at full end pad.
         val natural = PillGeometryLogic.naturalLengthPx(
-            camD, margin, content, PillGeometryLogic.endPadPx(150))
+            camD, margin, content, 18)
         val naturalSlot = (natural - camD) / 2
-        assertEquals(PillGeometryLogic.endPadPx(150),
+        assertEquals(18,
             PillGeometryLogic.endAlignedVisualInsetPx(
-                PillGeometryLogic.endPadPx(150), naturalSlot, margin, content))
+                18, naturalSlot, margin, content))
         assertEquals(margin, PillGeometryLogic.holeDistancePx(
-            naturalSlot, PillGeometryLogic.endPadPx(150), content))
+            naturalSlot, 18, content))
     }
 
     @Test fun cameraGapIdenticalIslandSidepillBothDirections() {
         // 1.4.24 audit (dp values x3 px): margin 8, hole 14,
-        // thickness 34 -> endPad ~6, logo 25, label 55,
+        // thickness 34 -> endMargin ~6, logo 25, label 55,
         // min 120 / max 180. One length formula from the actual
         // widest extent gives ONE length; hole distances from
         // that length are the island's and the sidepill's alike
         // (either landscape direction — same slot math).
-        val camD = 42; val margin = 24; val endPad = 18
+        val camD = 42; val margin = 24; val endMargin = 18
         val lead = 75; val trail = 165
         val natural = PillGeometryLogic.naturalLengthPx(
-            camD, margin, maxOf(lead, trail), endPad)
+            camD, margin, maxOf(lead, trail), endMargin)
         val length = PillGeometryLogic.pillLengthPx(
             360, 540, 2000, natural, 12)
         assertEquals(456, length) // quantized natural, inside bounds
         val island = PillGeometryLogic.holeDistancesPx(
-            length, camD, endPad, margin, lead, trail)
+            length, camD, endMargin, margin, lead, trail)
         val sidepill = PillGeometryLogic.holeDistancesPx(
-            length, camD, endPad, margin, lead, trail)
+            length, camD, endMargin, margin, lead, trail)
         assertEquals(island, sidepill)
         // Widest (trailing) side sits exactly at the margin;
         // leading is farther by the extent difference — same
@@ -129,11 +128,11 @@ class PillGeometryLogicTest {
         assertEquals(480, minLength)
         assertEquals(
             PillGeometryLogic.holeDistancesPx(
-                minLength, camD, endPad, margin, lead, trail),
+                minLength, camD, endMargin, margin, lead, trail),
             PillGeometryLogic.holeDistancesPx(
-                minLength, camD, endPad, margin, lead, trail))
+                minLength, camD, endMargin, margin, lead, trail))
         assertTrue(PillGeometryLogic.holeDistancesPx(
-            minLength, camD, endPad, margin, lead, trail).second >= margin)
+            minLength, camD, endMargin, margin, lead, trail).second >= margin)
     }
 
     @Test fun effectiveCamDFromSideCutoutInLandscape() {
@@ -142,6 +141,73 @@ class PillGeometryLogicTest {
         assertEquals(42, PillGeometryLogic.effectiveCamDPx(42, 42, false))
         assertEquals(42, PillGeometryLogic.effectiveCamDPx(30, 42, true))
         assertEquals(30, PillGeometryLogic.effectiveCamDPx(30, 42, false))
+    }
+
+    @Test fun endMarginSharedClampAndDefault() {
+        // One slider (1.4.25): unset = 6dp (old 0.18x ~34dp),
+        // restored values clamp into 0-40.
+        assertEquals(6, PillGeometryLogic.endMarginDp(unset))
+        assertEquals(0, PillGeometryLogic.endMarginDp(-5))
+        assertEquals(40, PillGeometryLogic.endMarginDp(999))
+        assertEquals(17, PillGeometryLogic.endMarginDp(17))
+        // Natural length follows the slider on both orientations
+        // (same formula): +10dp end margin = +20dp length.
+        val base = PillGeometryLogic.naturalLengthPx(42, 24, 165, 18)
+        assertEquals(base + 60,
+            PillGeometryLogic.naturalLengthPx(42, 24, 165, 48))
+    }
+
+    @Test fun inkMarginsIdenticalBothEndsBothOrientations() {
+        // 1.4.25 audit (px, x3): end margin slider 6dp = 18,
+        // leading tinted-icon glyph ink inset ~5dp = 15, trailing
+        // text right bearing ~0.7dp = 2. Before: visual margins
+        // 18+15=33 leading vs 18+2=20 trailing (trailing mepet).
+        val endMargin = 18; val leadInk = 15; val trailInk = 2
+        assertEquals(33, PillGeometryLogic.visualInkMarginPx(endMargin, leadInk))
+        assertEquals(20, PillGeometryLogic.visualInkMarginPx(endMargin, trailInk))
+        // After ink compensation: both ink margins == slider,
+        // portrait host padding and sidepill inset alike, either
+        // landscape direction (same inset math, hosts swap).
+        val leadPad = PillGeometryLogic.inkCompensatedInsetPx(endMargin, leadInk)
+        val trailPad = PillGeometryLogic.inkCompensatedInsetPx(endMargin, trailInk)
+        assertEquals(endMargin, PillGeometryLogic.visualInkMarginPx(leadPad, leadInk))
+        assertEquals(endMargin, PillGeometryLogic.visualInkMarginPx(trailPad, trailInk))
+        val host = 231; val margin = 24
+        val sideLead = PillOrientationLogic.sideEndAlignedInsetPx(
+            75, 75, endMargin, host, margin, leadInk)
+        assertEquals(endMargin, PillGeometryLogic.visualInkMarginPx(
+            PillOrientationLogic.visualEndMarginPx(sideLead, 75, 75), leadInk))
+        val sideTrail = PillOrientationLogic.sideEndAlignedInsetPx(
+            165, 54, endMargin, host, margin, trailInk)
+        assertEquals(endMargin, PillGeometryLogic.visualInkMarginPx(
+            PillOrientationLogic.visualEndMarginPx(sideTrail, 165, 54), trailInk))
+        // Margin smaller than the ink inset: layout inset goes
+        // negative, ink still exactly at the slider value.
+        assertEquals(0, PillGeometryLogic.visualInkMarginPx(
+            PillGeometryLogic.inkCompensatedInsetPx(0, leadInk), leadInk))
+        assertEquals(120, PillGeometryLogic.visualInkMarginPx(
+            PillGeometryLogic.inkCompensatedInsetPx(120, leadInk), leadInk))
+    }
+
+    @Test fun effectiveEndMarginShrinksSymmetricallyCameraWins() {
+        // Short slot: ONE effective margin from the widest
+        // content, applied to both ends; camera margin kept.
+        val slot = 240; val margin = 24; val widest = 165
+        val effective = PillGeometryLogic.endAlignedVisualInsetPx(
+            120, slot, margin, widest) // slider 40dp at x3
+        assertEquals(slot - margin - widest, effective)
+        assertTrue(effective < 120)
+        // Both ends' ink margins equal the effective value and
+        // the widest side still sits exactly at the camera margin.
+        for (ink in listOf(15, 2, 0)) assertEquals(effective,
+            PillGeometryLogic.visualInkMarginPx(
+                PillGeometryLogic.inkCompensatedInsetPx(effective, ink), ink))
+        assertEquals(margin, PillGeometryLogic.holeDistancePx(
+            slot, effective, widest))
+        // Cap wins entirely: effective 0, ink at the very end,
+        // never negative, no overflow past the rounded tip.
+        assertEquals(0, PillGeometryLogic.endAlignedVisualInsetPx(
+            120, 100, margin, widest))
     }
 
     @Test fun contentScalesWithOneThickness() {

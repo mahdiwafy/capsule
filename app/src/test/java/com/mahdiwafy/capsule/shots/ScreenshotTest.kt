@@ -1136,7 +1136,7 @@ class ScreenshotTest {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             textSize = android.util.TypedValue.applyDimension(
                 android.util.TypedValue.COMPLEX_UNIT_SP, 13f, themed.resources.displayMetrics) }
-        val sidePad = (compactH * 0.18f).toInt(); val avatar = (compactH * 0.74f).toInt()
+        val sidePad = dp(6); val avatar = (compactH * 0.74f).toInt()
         val rightNeed = sidePad + kotlin.math.ceil(paint.measureText(longMsg.compactText.toString())).toInt()
         val bubbleW = circleSize + dp(6)
         val compactW = com.mahdiwafy.capsule.ui.MorphLogic.compactWidthPx(
@@ -1288,7 +1288,7 @@ class ScreenshotTest {
         val density = themed.resources.displayMetrics.density
         fun dp(v: Int) = (v * density + 0.5f).toInt()
         val screenW = 786; val camGap = dp(34); val compactH = dp(36)
-        val sidePad = (compactH * 0.18f).toInt(); val avatar = (compactH * 0.74f).toInt()
+        val sidePad = dp(6); val avatar = (compactH * 0.74f).toInt()
         val paint = android.graphics.Paint().apply { typeface = android.graphics.Typeface.DEFAULT_BOLD
             textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f, themed.resources.displayMetrics) }
         val timerW = kotlin.math.ceil(paint.measureText("15:04")).toInt()

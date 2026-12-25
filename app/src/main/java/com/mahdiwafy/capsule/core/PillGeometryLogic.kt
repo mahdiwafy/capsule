@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
  * Island and sidepill therefore share ONE minimum/maximum length
  * (island width = sidepill length), ONE thickness (island compact
  * height from cutout + Height setting = sidepill width), ONE camera
- * margin, ONE end-padding rule and ONE ongoing queue-circle diameter
+ * margin, ONE end margin and ONE ongoing queue-circle diameter
  * (= thickness). Only orientation and camera position differ; the
  * physical punch hole never changes. Pure Kotlin, unit-tested.
  */
@@ -75,10 +75,38 @@ object PillGeometryLogic {
         (if (storedDp == UNSET) Prefs.CAMERA_MARGIN_DEFAULT_DP else storedDp)
             .coerceIn(Prefs.CAMERA_MARGIN_MIN_DP, Prefs.CAMERA_MARGIN_MAX_DP)
 
-    /** One end-padding rule: leftover length pads the rounded ends
-     *  by this much on island and sidepill (was island 0.18x
-     *  compactH vs sidepill fixed 5dp before 1.4.21). */
-    fun endPadPx(thicknessPx: Int): Int = (thicknessPx * 0.18f).roundToInt()
+    /** Shared end margin dp (1.4.25, Wafy: ONE slider, both ends
+     *  symmetric, island and sidepill alike): visual ink distance
+     *  from the rounded end to leading and trailing content.
+     *  Replaces the fixed 0.18x thickness end margin; unset =
+     *  default 6dp (0.18 x the typical ~34dp thickness), restored
+     *  values clamp into the generous 0-40dp slider range (step
+     *  1dp, so clamping is also the snap). */
+    fun endMarginDp(storedDp: Int): Int =
+        (if (storedDp == UNSET) Prefs.END_MARGIN_DEFAULT_DP else storedDp)
+            .coerceIn(Prefs.END_MARGIN_MIN_DP, Prefs.END_MARGIN_MAX_DP)
+
+    /**
+     * Layout inset that puts the content INK at [effectiveMarginPx]
+     * from the pill end (1.4.25 visual audit): content boxes carry
+     * their own ink inset — a tinted leading icon's glyph sits
+     * ~0.2x its box inside the box (view padding size/10 plus the
+     * vector glyph's viewport inset, ~5dp at the usual 25dp box),
+     * trailing text ink sits its right side bearing inside the
+     * advance width — so equal layout insets gave a leading visual
+     * margin ~5dp larger than trailing (Wafy: trailing mepet
+     * ujung). Subtracting each side's measured ink inset makes
+     * the ink margins identical; the result may go negative when
+     * the margin is smaller than the ink inset (content box then
+     * extends past the pill end, ink still inside, clipped only
+     * by the pill shape like any content).
+     */
+    fun inkCompensatedInsetPx(effectiveMarginPx: Int, inkInsetPx: Int): Int =
+        effectiveMarginPx - inkInsetPx
+
+    /** Visual ink margin a layout inset actually produces. */
+    fun visualInkMarginPx(layoutInsetPx: Int, inkInsetPx: Int): Int =
+        layoutInsetPx + inkInsetPx
 
     /** Ongoing queue-circle diameter = pill thickness, both ways.
      *  (Notch circles stay notch length - 2dp; notch is separate.) */
@@ -90,12 +118,12 @@ object PillGeometryLogic {
         if (landscape) thicknessPx to lengthPx else lengthPx to thicknessPx
 
     /** Natural length before min/max clamp: hole + both sides'
-     *  camera margin + content + end padding, so an end-aligned
+     *  camera margin + content + end marginding, so an end-aligned
      *  content slot still keeps the margin minimum from the hole.
      *  Same formula drives island width and sidepill length; the
      *  pill lengthens inside min/max to honour the margin. */
-    fun naturalLengthPx(camDPx: Int, marginPx: Int, contentEachPx: Int, endPadPx: Int): Int =
-        camDPx + 2 * (marginPx + contentEachPx + endPadPx)
+    fun naturalLengthPx(camDPx: Int, marginPx: Int, contentEachPx: Int, endMarginPx: Int): Int =
+        camDPx + 2 * (marginPx + contentEachPx + endMarginPx)
 
     /**
      * End-aligned content inset (1.4.22, Wafy Word analogy: rata
@@ -103,18 +131,18 @@ object PillGeometryLogic {
      * leading end, trailing to the trailing end, like left- and
      * right-aligned text on one line — the 1.4.20/1.4.21 layout
      * clustered both around the camera centre. The visual inset
-     * from the rounded end is the end pad, UNLESS the slot (half
+     * from the rounded end is the end margin, UNLESS the slot (half
      * the pill length beyond the hole) is so short that end
      * alignment would break the camera-margin minimum: then the
-     * end pad shrinks first (content shifts outward, never over
+     * end margin shrinks first (content shifts outward, never over
      * the hole), and only a slot shorter than margin + content
      * itself (max-length/screen cap winning) lets the distance
      * fall below the margin, inset 0, still no end overflow.
      * One formula for island slot and sidepill host alike.
      */
-    fun endAlignedVisualInsetPx(endPadPx: Int, slotPx: Int,
+    fun endAlignedVisualInsetPx(endMarginPx: Int, slotPx: Int,
                                 marginPx: Int, contentExtentPx: Int): Int =
-        minOf(endPadPx, maxOf(0, slotPx - marginPx - contentExtentPx))
+        minOf(endMarginPx, maxOf(0, slotPx - marginPx - contentExtentPx))
 
     /** Visual distance from the hole edge to end-aligned content
      *  in a slot; >= margin whenever the slot can hold it. */
@@ -125,7 +153,7 @@ object PillGeometryLogic {
      *  (1.4.24): landscape must size thickness/gap from the SIDE
      *  cutout, not the portrait-filtered rect (which is absent in
      *  landscape, so camD fell back to half the status bar and
-     *  compactH/endPad/content scale drifted from portrait). */
+     *  compactH/end margin/content scale drifted from portrait). */
     fun effectiveCamDPx(portraitCamDPx: Int, sideCamDPx: Int, landscape: Boolean): Int =
         if (landscape) sideCamDPx else portraitCamDPx
 
@@ -154,14 +182,14 @@ object PillGeometryLogic {
      *  portrait camGap already contains the margin, so it must
      *  not be subtracted again). Identical inputs give identical
      *  distances island and sidepill, either landscape direction. */
-    fun holeDistancesPx(lengthPx: Int, camDPx: Int, endPadPx: Int,
+    fun holeDistancesPx(lengthPx: Int, camDPx: Int, endMarginPx: Int,
                         marginPx: Int, leadingExtentPx: Int,
                         trailingExtentPx: Int): Pair<Int, Int> {
         val slot = ((lengthPx - camDPx) / 2).coerceAtLeast(0)
         val leadInset = endAlignedVisualInsetPx(
-            endPadPx, slot, marginPx, leadingExtentPx)
+            endMarginPx, slot, marginPx, leadingExtentPx)
         val trailInset = endAlignedVisualInsetPx(
-            endPadPx, slot, marginPx, trailingExtentPx)
+            endMarginPx, slot, marginPx, trailingExtentPx)
         return holeDistancePx(slot, leadInset, leadingExtentPx) to
             holeDistancePx(slot, trailInset, trailingExtentPx)
     }

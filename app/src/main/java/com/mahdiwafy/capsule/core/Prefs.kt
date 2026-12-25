@@ -178,6 +178,20 @@ class Prefs(context: Context) {
      *  value carries over. Slider 0-80, default 8. */
     val cameraMarginDp get() = PillGeometryLogic.cameraMarginDp(
         sp.getInt(CAMERA_MARGIN, PillGeometryLogic.UNSET))
+    /** Shared island/sidepill end margin in dp (1.4.25, Wafy: one
+     *  slider, both ends always symmetric — not separate leading/
+     *  trailing sliders): visual ink distance from the rounded
+     *  pill end to the leading AND trailing content, identical on
+     *  island and sidepill, edited from both Size and Landscape.
+     *  Slider 0-40, default 6 = the old fixed 0.18x thickness end
+     *  pad at the typical ~34dp thickness, so upgrading does not
+     *  visibly change the pill. Ink insets inside the content
+     *  (icon glyph padding, text side bearing) are compensated
+     *  per side so the INK sits at this margin (1.4.25 audit:
+     *  the leading tinted icon's glyph inset made its visual
+     *  margin ~5dp larger than the trailing text's). */
+    val endMarginDp get() = PillGeometryLogic.endMarginDp(
+        sp.getInt(END_MARGIN, PillGeometryLogic.UNSET))
     /** Privacy dot diameter dp (1.4.4); default 7 = PrivacyDotLogic.SIZE_DP. */
     val privacyDotSizeDp get() = sp.getInt(PRIVACY_DOT_SIZE, PrivacyDotLogic.SIZE_DP).coerceIn(4, 14)
     val heightScale get() = sp.getInt(HEIGHT_SCALE, 100) / 100f
@@ -208,7 +222,7 @@ class Prefs(context: Context) {
         .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y)
         .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove("circle_size_scale").remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE)
         .remove(NOTCH_WIDTH_DP).remove(NOTCH_MIN_WIDTH).remove(NOTCH_MAX_WIDTH).remove(NOTCH_LENGTH_DP).remove(NOTCH_TOUCH_AREA_DP).remove(SIDE_PILL_DP)
-        .remove(SIDE_PILL_MIN_LENGTH).remove(SIDE_PILL_MAX_LENGTH).remove(CAMERA_MARGIN).apply()
+        .remove(SIDE_PILL_MIN_LENGTH).remove(SIDE_PILL_MAX_LENGTH).remove(CAMERA_MARGIN).remove(END_MARGIN).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -306,6 +320,7 @@ class Prefs(context: Context) {
         const val SIDE_PILL_MIN_LENGTH = "side_pill_min_length"
         const val SIDE_PILL_MAX_LENGTH = "side_pill_max_length"
         const val CAMERA_MARGIN = "side_pill_camera_margin" // legacy key name, shared island/sidepill since 1.4.21
+        const val END_MARGIN = "pill_end_margin" // one symmetric end margin, island+sidepill (1.4.25)
         const val NOTCH_WIDTH_MIN_DP = 150
         const val NOTCH_WIDTH_MAX_DP = 320
         const val NOTCH_WIDTH_DEFAULT_DP = 210
@@ -328,6 +343,9 @@ class Prefs(context: Context) {
         const val CAMERA_MARGIN_MIN_DP = 0
         const val CAMERA_MARGIN_MAX_DP = 80
         const val CAMERA_MARGIN_DEFAULT_DP = 8
+        const val END_MARGIN_MIN_DP = 0
+        const val END_MARGIN_MAX_DP = 40
+        const val END_MARGIN_DEFAULT_DP = 6 // old 0.18x ~34dp thickness
         const val PRIVACY_DOT_SIZE = "privacy_dot_size"
         // Shared island width / sidepill length union ranges (1.4.21).
         const val PILL_MIN_WIDTH_MIN_DP = 70

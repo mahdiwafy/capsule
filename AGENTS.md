@@ -139,8 +139,14 @@ package + baris registrasinya.
   identik dua orientasi 1.4.24 — satu rumus panjang dari extent
   asli terlebar, extent teks berotasi = lebar glyph, camD
   landscape dari cutout samping, sideGap = lubang persis),
-  satu aturan padding ujung
-  0,18× ketebalan, diameter
+  satu slider End margin bersama (1.4.25, key pill_end_margin,
+  0–40 default 6, Size + Landscape; SATU slider kedua ujung
+  selalu simetris, bukan leading/trailing terpisah; margin =
+  jarak INK ke ujung — inset glyph ikon leading ~5dp dan
+  bearing teks trailing dikompensasi per sisi via
+  ui/InkBounds.kt + PillGeometryLogic.inkCompensatedInsetPx,
+  menyusut simetris di slot pendek sebelum camera margin),
+  diameter
   circle ongoing = ketebalan dua orientasi (notch length − 2dp
   tetap untuk notch). Logika murni `core/PillGeometryLogic.kt`.
   Notch min 120–280, max 140–480 (fresh 180/260, lebar tetap lama

@@ -106,7 +106,8 @@ class SettingsPages(
     /** Shared island/sidepill controls (1.4.21: island = sidepill,
      *  one rotated pill). The Size page labels them island, the
      *  Landscape page sidepill, but both edit the SAME keys:
-     *  minimum/maximum length, Height (thickness) and camera margin. */
+     *  minimum/maximum length, Height (thickness), camera margin
+     *  and the one symmetric End margin. */
     private fun pillLengthSliders(s: Hig.Section, label: String) {
         s.add(hig.slider("$label minimum " + if (label == "Island") "width" else "length",
             Prefs.PILL_MIN_WIDTH_MIN_DP.toFloat(), Prefs.PILL_MIN_WIDTH_MAX_DP.toFloat(),
@@ -132,6 +133,12 @@ class SettingsPages(
         slider(s, "Height", Prefs.HEIGHT_SCALE, 40f, 150f, 100f, "%")
         dpSlider(s, "$label camera margin", Prefs.CAMERA_MARGIN,
             Prefs.CAMERA_MARGIN_MIN_DP, Prefs.CAMERA_MARGIN_MAX_DP, prefs.cameraMarginDp)
+        // One End margin slider (1.4.25, Wafy: a single slider for
+        // both ends, always symmetric — not separate leading/
+        // trailing sliders), same key on Size and Landscape,
+        // previewed live on the real island/sidepill.
+        dpSlider(s, "End margin", Prefs.END_MARGIN,
+            Prefs.END_MARGIN_MIN_DP, Prefs.END_MARGIN_MAX_DP, prefs.endMarginDp)
     }
 
     private fun lookSize() {

@@ -66,6 +66,16 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
      *  caller name reserves room so the dot never sits on the text. */
     var privacyDotVisible = false
 
+    /** Shifts the trailing chrono label toward its pill end by a
+     *  px delta (1.4.25): the last digit's right side bearing
+     *  changes every second ('1' ink sits far inside its advance,
+     *  '8' nearly touches it), so the ticker re-compensates or
+     *  the trailing ink margin would breathe by ~1-2dp. The
+     *  overlay sets this before bindCompact (portrait: +x;
+     *  sidepill: ±y toward the outer end); captured at bind time
+     *  so a later notch/sidepill bind cannot steal the ticker. */
+    var trailingChronoInkAdjust: ((TextView, Int) -> Unit)? = null
+
     private fun dp(v: Int) = ctx.dp(v)
     private val pal get() = host.palette
 
@@ -98,7 +108,13 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 val tv = label(chronoText(a), a.accent, 14f, bold = true).apply {
                     tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 }
-                host.addTicker { tv.text = chronoText(a) }
+                val adjust = trailingChronoInkAdjust
+                val initialBearing = InkBounds.textRightBearingPx(tv)
+                host.addTicker {
+                    tv.text = chronoText(a)
+                    adjust?.invoke(tv,
+                        InkBounds.textRightBearingPx(tv) - initialBearing)
+                }
                 right.addView(tv, trailingParams()); tv
             }
             else -> {

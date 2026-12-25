@@ -60,6 +60,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
     }
     val sig = listOf(target, geo.landscape, geo.camSideLeft, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
         previewMode, previewFocus, previewSwapped,
+        prefs.cameraMarginDp, prefs.endMarginDp,
         if (target == IslandOverlay.Mode.EXPANDED && expandedId == IslandOverlay.TOOLS_ID)
             panelInfoAt else 0).joinToString("|")
     if (sig == lastSig && target != IslandOverlay.Mode.HIDDEN) return
@@ -194,15 +195,18 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             compactRow.isVisible = true
             privacyDot.isVisible = false // 1.3.8 anchored dot window
             setBubbles(null, null)
-            // One end-padding rule (1.4.21), same as sidepill.
-            val infoPad = com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(g.compactH)
-            compactLeft.setPadding(infoPad, 0, 0, 0)
-            compactRight.setPadding(0, 0, infoPad, 0)
+            // One end margin (1.4.25), same slider as compact:
+            // bindInfoPill sets the ink-compensated host padding.
             idleKey = ""
             bindInfoPill()
             tickers += { bindInfoPill() }
             applyLook(null)
-            val extra = (g.compactH * 3.4f).roundToInt()
+            // Width follows the end margin around its 6dp default
+            // so a larger margin pads the ends instead of squeezing
+            // the cells toward the camera (min/max still clamp).
+            val extra = (g.compactH * 3.4f).roundToInt() +
+                2 * (dp(prefs.endMarginDp) -
+                    dp(com.mahdiwafy.capsule.core.Prefs.END_MARGIN_DEFAULT_DP))
             // Same user min/max bounds as the compact pill.
             val (infoMinW, infoMaxW) = MorphLogic.pillBoundsPx(
                 dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp), g.screenW - dp(24))
@@ -232,16 +236,18 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             expandedHost.isVisible = morphOutHost === expandedHost || (!swap && morphOut === expandedHost)
             compactRow.isVisible = true
             privacyDot.isVisible = false // 1.3.8 anchored dot window
-            // Symmetric end padding: the Answer pill on the right sits as
-            // close to its edge as the avatar does on the left.
             // 1.4.22 end-aligned (rata ujung): leading/trailing
-            // align to the pill ends with the one endPad rule as
-            // host padding, island and notch alike; camGap (hole
-            // + 2x camera margin) keeps the margin minimum from
-            // the hole even when the width cap wins. sidePad is
-            // that end pad in the width need below too.
-            val sidePad = if (g.landscape) dp(14)
-                else com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(g.compactH)
+            // align to the pill ends; camGap (hole + 2x camera
+            // margin) keeps the margin minimum from the hole even
+            // when the width cap wins. 1.4.25: the island end
+            // margin is the ONE user slider (both ends symmetric,
+            // same key as the sidepill); the notch keeps its own
+            // fixed 14dp. sidePad is that desired margin in the
+            // width need below; the host padding actually applied
+            // after the width is known is ink-compensated per side
+            // (InkBounds) so the ink — not the layout box — sits
+            // exactly sidePad from each end.
+            val sidePad = if (g.landscape) dp(14) else dp(prefs.endMarginDp)
             compactLeft.setPadding(sidePad, 0, 0, 0)
             compactRight.setPadding(0, 0, sidePad, 0)
             (compactGap.layoutParams as? android.widget.LinearLayout.LayoutParams)?.width =
@@ -254,7 +260,13 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                     com.mahdiwafy.capsule.core.PillOrientationLogic.of(true, g.camSideLeft)))
                 android.view.View.LAYOUT_DIRECTION_RTL
             else android.view.View.LAYOUT_DIRECTION_LTR
+            binder.trailingChronoInkAdjust = { tv, delta ->
+                tv.translationX = delta.toFloat() }
             binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
+            val leadInk = InkBounds.inkInsetPx(
+                compactLeft.getChildAt(0), InkBounds.Edge.LEFT)
+            val trailInk = InkBounds.inkInsetPx(
+                compactRight.getChildAt(0), InkBounds.Edge.RIGHT)
             applyLook(act)
             // Queue circles beside the poni/pill: swipe or tap one to swap.
             setBubbles(queueNext, queuePrev)
@@ -335,6 +347,14 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                     dp(prefs.notchMinWidthDp), dp(prefs.notchMaxWidthDp),
                     MorphLogic.quantizePx(leftNeed + rightNeed + dp(16), dp(4)),
                     notchCap, act.kind == Kind.CALL && act.incoming)
+                // Notch ink margins equal too (fixed 14dp value;
+                // the End margin slider is island/sidepill only).
+                compactLeft.setPadding(
+                    com.mahdiwafy.capsule.core.PillGeometryLogic
+                        .inkCompensatedInsetPx(sidePad, leadInk), 0, 0, 0)
+                compactRight.setPadding(0, 0,
+                    com.mahdiwafy.capsule.core.PillGeometryLogic
+                        .inkCompensatedInsetPx(sidePad, trailInk), 0)
                 lockHost(compactRow, w, h)
                 animateTo(w, h, h / 2f)
             } else {
@@ -364,6 +384,24 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                         maxOf(leftNeed, rightNeed) - sidePad, sidePad)
                 val w = exactW ?: com.mahdiwafy.capsule.core.PillGeometryLogic
                     .pillLengthPx(minOf(minW, maxW), maxW, maxW, naturalW, dp(4))
+                // One effective end margin for BOTH ends (1.4.25):
+                // in a short slot (max/screen cap, exact preview
+                // minimum) it shrinks first — symmetrically, from
+                // the widest content — before the camera-margin
+                // minimum is touched; host padding is then
+                // ink-compensated per side so leading and trailing
+                // ink margins are identical, like the sidepill.
+                val effectiveEnd = com.mahdiwafy.capsule.core.PillGeometryLogic
+                    .endAlignedVisualInsetPx(sidePad,
+                        ((w - g.camD) / 2).coerceAtLeast(0),
+                        dp(prefs.cameraMarginDp),
+                        maxOf(leftNeed, rightNeed) - sidePad)
+                compactLeft.setPadding(
+                    com.mahdiwafy.capsule.core.PillGeometryLogic
+                        .inkCompensatedInsetPx(effectiveEnd, leadInk), 0, 0, 0)
+                compactRight.setPadding(0, 0,
+                    com.mahdiwafy.capsule.core.PillGeometryLogic
+                        .inkCompensatedInsetPx(effectiveEnd, trailInk), 0)
                 lockHost(compactRow, w, g.compactH)
                 animateTo(w, g.compactH, pillRadius(g.compactH))
             }

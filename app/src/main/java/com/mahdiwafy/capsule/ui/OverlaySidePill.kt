@@ -78,7 +78,7 @@ internal fun IslandOverlay.renderSide() {
         prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
     val sig = if (show) sigOf(a) + "|" + geo.camSideLeft + "|" + sideStack.count +
         "|" + privacySide + "|" + IslandRepository.cameraInUse.value +
-        "|" + prefs.cameraMarginDp else "hidden"
+        "|" + prefs.cameraMarginDp + "|" + prefs.endMarginDp else "hidden"
     // 1.4.7 jiggle fix: an unchanged signature returns here even
     // for chrono activities. Before, chronoBase != 0 bypassed
     // this check, so EVERY refresh (media/progress/reconcile
@@ -145,6 +145,11 @@ internal fun IslandOverlay.renderSide() {
     // was always on top (the trailing end camera-left).
     val leadingHost = if (geo.camSideLeft) sideBottom else sideTop
     val trailingHost = if (geo.camSideLeft) sideTop else sideBottom
+    // Chrono digit bearing re-compensation toward the trailing
+    // outer end (1.4.25): up when camera-left (trailing on top),
+    // down when camera-right.
+    binder.trailingChronoInkAdjust = { tv, delta ->
+        tv.translationY = (if (geo.camSideLeft) -delta else delta).toFloat() }
     bindingSide = true
     try {
         binder.bindCompact(a, leadingHost, trailingHost, (geo.compactH * 0.74f).roundToInt()) // same content scale as island (1.4.21)
@@ -200,7 +205,7 @@ internal fun IslandOverlay.renderSide() {
             dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp), lengthCap,
             com.mahdiwafy.capsule.core.PillGeometryLogic.naturalLengthPx(
                 geo.camD, dp(prefs.cameraMarginDp), contentEach,
-                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH)),
+                dp(prefs.endMarginDp)),
             dp(4))
     // End-aligned content (1.4.22, Wafy Word analogy: rata
     // ujung, not rata tengah): logo aligns to the leading end,
@@ -211,6 +216,14 @@ internal fun IslandOverlay.renderSide() {
     // Logo never rotates (upright like portrait); trailing
     // text/equaliser rotates along the pill.
     val hostH = ((h - geo.camD) / 2).coerceAtLeast(0)
+    // One effective end margin for BOTH ends (1.4.25): shrinks
+    // symmetrically (widest content) in a short host before the
+    // camera-margin minimum, exactly like the portrait island;
+    // per-host ink compensation below then makes the leading
+    // and trailing INK margins identical to it.
+    val effectiveEnd = com.mahdiwafy.capsule.core.PillGeometryLogic
+        .endAlignedVisualInsetPx(dp(prefs.endMarginDp), hostH,
+            dp(prefs.cameraMarginDp), contentEach)
     for (host in listOf(sideTop, sideBottom)) {
         val child = host.getChildAt(0) ?: continue
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
@@ -243,11 +256,18 @@ internal fun IslandOverlay.renderSide() {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         val layoutW = if (lp.width > 0) lp.width else child.measuredWidth
         val layoutH = if (lp.height > 0) lp.height else child.measuredHeight
+        // Ink inset facing the outer end: leading logo glyph
+        // inset on its outer (top/bottom) edge; rotated trailing
+        // content's right-edge inset (text bearing; equalizer/
+        // ring/Answer draw to their box edge = 0).
+        val inkInset = if (trailing)
+            InkBounds.inkInsetPx(child, InkBounds.Edge.RIGHT)
+        else InkBounds.inkInsetPx(child,
+            if (outerTop) InkBounds.Edge.TOP else InkBounds.Edge.BOTTOM)
         val inset = com.mahdiwafy.capsule.core.PillOrientationLogic
             .sideEndAlignedInsetPx(
                 if (trailing) layoutW else layoutH, layoutH,
-                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH),
-                hostH, dp(prefs.cameraMarginDp))
+                effectiveEnd, hostH, dp(prefs.cameraMarginDp), inkInset)
         lp.topMargin = if (outerTop) inset else 0
         lp.bottomMargin = if (outerTop) 0 else inset
         child.layoutParams = lp

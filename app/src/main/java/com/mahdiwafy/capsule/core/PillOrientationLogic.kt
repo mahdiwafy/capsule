@@ -94,7 +94,7 @@ object PillOrientationLogic {
         if (hostIsTop) End.TOP else End.BOTTOM
 
     /** Layout inset from the OUTER host end for end-aligned
-     *  sidepill content: the visual inset is the end pad, shrunk
+     *  sidepill content: the visual inset is the end margin, shrunk
      *  by PillGeometryLogic.endAlignedVisualInsetPx when the
      *  host is too short to keep the camera-margin minimum from
      *  the hole edge (host edge == hole edge, gap = hole
@@ -102,11 +102,16 @@ object PillOrientationLogic {
      *  width along the pill axis, hence the visual-extent
      *  correction via [sideEndInsetPx] with pad 0. */
     fun sideEndAlignedInsetPx(visualExtentPx: Int, layoutHeightPx: Int,
-                              endPadPx: Int, hostHeightPx: Int,
-                              marginPx: Int): Int {
+                              endMarginPx: Int, hostHeightPx: Int,
+                              marginPx: Int, inkInsetPx: Int = 0): Int {
         val visualInset = PillGeometryLogic.endAlignedVisualInsetPx(
-            endPadPx, hostHeightPx, marginPx, visualExtentPx)
-        return sideEndInsetPx(visualExtentPx, layoutHeightPx, visualInset)
+            endMarginPx, hostHeightPx, marginPx, visualExtentPx)
+        // 1.4.25: compensate the content's own ink inset (icon
+        // glyph padding on the leading end, text right bearing on
+        // the rotated trailing end) so the INK margin equals the
+        // one end-margin slider value on both ends, like portrait.
+        return sideEndInsetPx(visualExtentPx, layoutHeightPx,
+            PillGeometryLogic.inkCompensatedInsetPx(visualInset, inkInsetPx))
     }
 
     /** App logo never rotates (1.4.19, Wafy): upright like
@@ -130,9 +135,9 @@ object PillOrientationLogic {
      *  [sideEndInsetPx]. The trailing label/timer must be measured
      *  first — feeding a guessed layout height (the old dp(20)
      *  fallback for WRAP_CONTENT) made its visual end margin
-     *  endPad + (actualHeight - 20dp)/2, a few dp tighter than the
-     *  leading logo's endPad, in both landscape directions. With
-     *  measured extents this returns exactly the end pad, matching
+     *  end margin + (actualHeight - 20dp)/2, a few dp tighter than the
+     *  leading logo's end margin, in both landscape directions. With
+     *  measured extents this returns exactly the end margin, matching
      *  the leading end and the portrait island. */
     fun visualEndMarginPx(layoutInsetPx: Int, visualExtentPx: Int,
                           layoutHeightPx: Int): Int =
