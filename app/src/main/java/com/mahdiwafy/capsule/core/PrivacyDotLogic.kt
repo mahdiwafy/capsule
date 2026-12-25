@@ -75,16 +75,26 @@ object PrivacyDotLogic {
     const val PONI_TOP_CENTER_DP = 11
 
     /**
-     * Landscape dot centre (1.4.0): exactly above the side camera —
-     * centre X is the cutout centre X (no sideways nudge), centre Y is
-     * snug above the hole's top edge by [gapPx].
+     * Landscape dot centre (1.4.17): on the LEADING side of the
+     * camera, persistent with portrait (dot left of the hole =
+     * leading side). Camera-left rotates portrait-left DOWN (dot
+     * snug below the hole); camera-right rotates it UP (dot above).
+     * Before it was always above — leading in one direction,
+     * trailing in the other, jumping when flipping landscape.
+     * Centre X is the cutout centre X exactly.
      */
     fun landscapeCenterXPx(camCenterXPx: Int): Float = camCenterXPx.toFloat()
 
-    fun landscapeCenterYPx(camCenterYPx: Int, camDPx: Int, dotSizePx: Int, gapPx: Int): Float =
-        camCenterYPx - camDPx / 2f - gapPx - dotSizePx / 2f
+    fun landscapeCenterYPx(camCenterYPx: Int, camDPx: Int, dotSizePx: Int, gapPx: Int,
+                           camSideLeft: Boolean): Float =
+        camCenterYPx + PillOrientationLogic.dotAxisSign(
+            PillOrientationLogic.of(landscape = true, camSideLeft)) *
+            (camDPx / 2f + gapPx + dotSizePx / 2f)
 
-    /** Landscape side pill: dot centre offset above the camera centre. */
-    fun sideOffsetYPx(camDPx: Int, dotSizePx: Int, gapPx: Int): Float =
-        -(camDPx / 2f + gapPx + dotSizePx / 2f)
+    /** Landscape side pill: dot centre offset from the camera centre
+     *  toward the leading end (below camera-left, above camera-right). */
+    fun sideOffsetYPx(camDPx: Int, dotSizePx: Int, gapPx: Int, camSideLeft: Boolean): Float =
+        PillOrientationLogic.dotAxisSign(
+            PillOrientationLogic.of(landscape = true, camSideLeft)) *
+            (camDPx / 2f + gapPx + dotSizePx / 2f)
 }

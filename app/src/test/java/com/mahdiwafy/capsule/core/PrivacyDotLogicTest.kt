@@ -32,11 +32,13 @@ class PrivacyDotLogicTest {
         assertEquals(358f, PrivacyDotLogic.portraitCenterXPx(393, 48, 14, 4), 0.001f)
     }
 
-    @Test fun landscapeDotExactlyAboveCamera() {
-        // Side cutout centre (60, 540), d 72, dot 21, gap 6: centre X
-        // is the cutout centre X exactly; bottom edge = hole top - gap.
+    @Test fun landscapeDotOnLeadingSideBothDirections() {
+        // 1.4.17 persistent with portrait (dot = leading side):
+        // camera-right dot above the hole, camera-left dot BELOW it
+        // (portrait-left rotates down). Centre X = cutout centre X.
         assertEquals(60f, PrivacyDotLogic.landscapeCenterXPx(60), 0.001f)
-        assertEquals(487.5f, PrivacyDotLogic.landscapeCenterYPx(540, 72, 21, 6), 0.001f)
+        assertEquals(487.5f, PrivacyDotLogic.landscapeCenterYPx(540, 72, 21, 6, camSideLeft = false), 0.001f)
+        assertEquals(592.5f, PrivacyDotLogic.landscapeCenterYPx(540, 72, 21, 6, camSideLeft = true), 0.001f)
     }
 
     @Test fun userOffsetShiftsTheOneDotFromAutomaticCentre() {
@@ -51,7 +53,8 @@ class PrivacyDotLogicTest {
     @Test fun landscapeDotTowardCameraSide() {
         assertEquals(-44f, PrivacyDotLogic.poniOffsetXPx(camSideLeft = true, dp44Px = 44), 0.001f)
         assertEquals(44f, PrivacyDotLogic.poniOffsetXPx(camSideLeft = false, dp44Px = 44), 0.001f)
-        assertEquals(-19.5f, PrivacyDotLogic.sideOffsetYPx(camDPx = 24, dotSizePx = 7, gapPx = 4), 0.001f)
+        assertEquals(-19.5f, PrivacyDotLogic.sideOffsetYPx(24, 7, 4, camSideLeft = false), 0.001f)
+        assertEquals(19.5f, PrivacyDotLogic.sideOffsetYPx(24, 7, 4, camSideLeft = true), 0.001f)
         assertEquals(11, PrivacyDotLogic.PONI_TOP_CENTER_DP)
     }
 }

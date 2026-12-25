@@ -108,3 +108,12 @@ OTP extraction, tools duplikat QS, plugin eksternal, halo/blur,
 nama Poni (diganti notch), package lama, call mengunci island,
 call circle kaku, slider pill besar, QC gate lama, setting
 Width %, setting Circle size.
+
+- Standar orientasi pill (1.4.17, Wafy): satu model pill dirotasi,
+  bukan layout per orientasi. Portrait logo kiri label kanan;
+  landscape kamera-kiri logo bawah label atas; kamera-kanan logo
+  atas label bawah. Privacy dot persistent di sisi leading kamera
+  di ketiga orientasi (portrait kiri lubang, kamera-kiri bawah
+  lubang, kamera-kanan atas lubang), offset ikut berotasi. Side
+  pill menempel kamera simetris di kedua arah landscape. Notch:
+  logo di ujung sisi kamera.

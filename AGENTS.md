@@ -29,6 +29,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Shake volume (detektor) | `core/ShakeVolume.kt`, logika murni `core/VolumeLogic.kt` |
 | Volume slider di island | `ui/OverlayVolume.kt`, `ui/VolumePill.kt` |
 | Privacy dot | `core/PrivacyDotLogic.kt` (murni) + `updateAnchoredDot` di `ui/IslandOverlay.kt` |
+| Model orientasi pill (leading/trailing, dot, side pill 2 arah) | `core/PillOrientationLogic.kt` (murni, 1.4.17) |
 | Geometri kamera/notch/side pill, orientasi | `ui/OverlayGeometry.kt` |
 | Refresh/state machine, klasifikasi portrait vs landscape | `ui/OverlayRefresh.kt` |
 | Render pill/notch compact+expanded | `ui/OverlayRender.kt`, isi konten `ui/ContentBinder.kt` |
@@ -100,8 +101,10 @@ package + baris registrasinya.
   notch + circle kiri/kanan notch (melayang, diameter notch length − 2dp,
   6dp dari tepi atas); ongoing = island + circle atas/bawah island.
   Expand portrait: circle ketumpuk di belakang pill, tidak kegeser.
-- Privacy dot satu, di dalam island, mepet kiri kamera, sejajar sumbu
-  kamera, tidak blink; offset user-adjustable.
+- Privacy dot satu, di dalam island, sisi LEADING kamera di semua
+  orientasi (portrait kiri lubang; landscape kamera-kiri di BAWAH
+  lubang, kamera-kanan di atas), sejajar sumbu kamera, tidak blink;
+  offset user-adjustable dan ikut berotasi dengan HP (1.4.17).
 - Volume menyatu island, relative sliding (delta, bukan posisi jari),
   media + in-call hanya saat telepon. Varian System / Dynamic Island /
   Panel; label harus sesuai perilaku. Flick saat volume terbuka hanya
@@ -204,3 +207,13 @@ package + baris registrasinya.
 - Bahasa UI Inggris, nama di UI "notch" bukan "poni" (key lama di
   SharedPreferences boleh tetap nama lama demi backup).
 - Perubahan kecil per commit, pesan commit jelas, tanpa trailer atribusi.
+
+- **Model orientasi pill (1.4.17, jangan cabang ad-hoc):** satu pill
+  dirotasi. Portrait leading (logo) kiri, trailing (label) kanan;
+  landscape kamera-kiri (ROTATION_90, HP berputar CCW) leading bawah,
+  trailing atas; kamera-kanan (ROTATION_270, CW) leading atas,
+  trailing bawah. Dot selalu sisi leading kamera. Notch: leading di
+  ujung sisi kamera (mirror saat kamera-kanan). Side pill simetris
+  dua arah, rotasi adalah identitas geometri (bounds landscape
+  kiri/kanan identik — tanpa cek rotasi geometri basi). Fallback
+  ROTATION_270 = kamera-kiri itu TERBALIK, jangan ulangi.

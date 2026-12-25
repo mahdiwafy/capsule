@@ -58,7 +58,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
         queuePrev = activeCall
         queueNext = queue.firstOrNull { it.id != a!!.id && it.id != activeCall!!.id }
     }
-    val sig = listOf(target, geo.landscape, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
+    val sig = listOf(target, geo.landscape, geo.camSideLeft, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
         previewMode, previewFocus, previewSwapped,
         if (target == IslandOverlay.Mode.EXPANDED && expandedId == IslandOverlay.TOOLS_ID)
             panelInfoAt else 0).joinToString("|")
@@ -235,6 +235,14 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             val sidePad = if (g.landscape) dp(14) else (g.compactH * 0.18f).roundToInt()
             compactLeft.setPadding(sidePad, 0, 0, 0)
             compactRight.setPadding(0, 0, sidePad, 0)
+            // 1.4.17: notch leading (logo) on the camera-side end —
+            // left camera-left, right camera-right (RTL mirrors the
+            // row + START/END gravities, text itself unmirrored).
+            compactRow.layoutDirection = if (g.landscape &&
+                com.mahdiwafy.capsule.core.PillOrientationLogic.notchLeadingOnRight(
+                    com.mahdiwafy.capsule.core.PillOrientationLogic.of(true, g.camSideLeft)))
+                android.view.View.LAYOUT_DIRECTION_RTL
+            else android.view.View.LAYOUT_DIRECTION_LTR
             binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
             applyLook(act)
             // Queue circles beside the poni/pill: swipe or tap one to swap.

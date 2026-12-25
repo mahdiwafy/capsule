@@ -126,7 +126,7 @@ internal fun IslandOverlay.renderSide() {
     sidePrivacyDot.background = circle(com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
     sidePrivacyDot.translationY = com.mahdiwafy.capsule.core.PrivacyDotLogic.sideOffsetYPx(
         geo.camD, dp(prefs.privacyDotSizeDp),
-        dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP))
+        dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP), geo.camSideLeft)
     sidePrivacyDot.alpha = 1f
     sidePrivacyDot.isVisible = false // 1.3.8 anchored dot window
     // Second ongoing activity: small circle beyond one end of the pill.
@@ -137,9 +137,15 @@ internal fun IslandOverlay.renderSide() {
     bindSideBubble()
     (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD + dp(6)
     sideTickers.clear()
+    // 1.4.17 leading/trailing standard: logo (portrait-left) goes to
+    // the end portrait-left rotates to — BOTTOM camera-left, TOP
+    // camera-right; label/timer to the opposite end. Before the logo
+    // was always on top (the trailing end camera-left).
+    val leadingHost = if (geo.camSideLeft) sideBottom else sideTop
+    val trailingHost = if (geo.camSideLeft) sideTop else sideBottom
     bindingSide = true
     try {
-        binder.bindCompact(a, sideTop, sideBottom, (geo.compactH * 0.70f).roundToInt())
+        binder.bindCompact(a, leadingHost, trailingHost, (geo.compactH * 0.70f).roundToInt())
     } finally { bindingSide = false }
     // Both ends hug the camera gap (1.4.16): when the user's
     // minimum length stretches the pill past its natural
@@ -152,7 +158,9 @@ internal fun IslandOverlay.renderSide() {
         (child.layoutParams as? FrameLayout.LayoutParams)?.gravity =
             if (host === sideTop) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             else Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        if (host === sideBottom) child.rotation = if (geo.camSideLeft) -90f else 90f
+        // Trailing text reads along the pill in the rotated portrait
+        // direction; leading logo stays upright.
+        child.rotation = if (host === trailingHost) (if (geo.camSideLeft) -90f else 90f) else 0f
     }
     sideBg.setColor(Color.BLACK)
     sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
@@ -293,8 +301,8 @@ internal fun IslandOverlay.applySidePill(w: Int, h: Int) {
 internal fun IslandOverlay.setSideWindow(w: Int, h: Int) {
     if (!sideAttached) return
     sideBoxW = w; sideBoxH = h
-    val x = if (geo.camSideLeft) max(dp(6), geo.camCenterX - w / 2)
-        else minOf(geo.screenW - w - dp(6), geo.camCenterX - w / 2).coerceAtLeast(0)
+    val x = com.mahdiwafy.capsule.core.PillOrientationLogic
+        .sidePillXPx(geo.camCenterX, w, geo.screenW, dp(6))
     val y = (geo.camCenterY - h / 2).coerceIn(0, max(0, geo.screenH - h))
     val pad = sideShadow.pad
     sideParams.width = w + pad * 2; sideParams.height = h + pad * 2

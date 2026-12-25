@@ -92,9 +92,22 @@ internal fun IslandOverlay.computeGeo(forceLandscape: Boolean = false): IslandOv
             ?.filter { it.width() in 1 until sw / 4 && it.height() in 1 until sh / 2 }
             ?.minByOrNull { minOf(it.left, sw - it.right) }
     } catch (e: Exception) { null } else null
-    val camSideLeft = sideCut?.let { it.centerX() < sw / 2 }
-        ?: if (forceLandscape && !actualLandscape) true
-        else (display?.rotation == android.view.Surface.ROTATION_270)
+    // 1.4.17: camera side from display rotation first — deterministic
+    // for a top punch-hole (ROTATION_90 = device counter-clockwise =
+    // camera edge LEFT; ROTATION_270 = camera RIGHT). The old fallback
+    // read 270 as camera-left, backwards, so side pill/dot landed on
+    // the wrong side in right landscape when the cutout rect was
+    // missing; the cutout rect is only a cross-check now.
+    val rotation = display?.rotation ?: android.view.Surface.ROTATION_0
+    val camSideLeft = when {
+        actualLandscape && (rotation == android.view.Surface.ROTATION_90 ||
+            rotation == android.view.Surface.ROTATION_270) ->
+            com.mahdiwafy.capsule.core.PillOrientationLogic.camSideLeft(
+                com.mahdiwafy.capsule.core.PillOrientationLogic
+                    .fromSurfaceRotation(rotation, landscape = true))
+        forceLandscape && !actualLandscape -> true
+        else -> sideCut?.let { it.centerX() < sw / 2 } ?: true
+    }
     // 1.4.0: geo always carries the real cutout centre + diameter
     // (portrait: top punch-hole; landscape: side punch-hole), so
     // the privacy dot and camera gap derive from the cutout bounds
@@ -108,7 +121,7 @@ internal fun IslandOverlay.computeGeo(forceLandscape: Boolean = false): IslandOv
             .coerceAtMost(maxCam)
     else camD
     return IslandOverlay.Geo(sw, sh, cx, top, idle, idle, camD + dp(10), expandedW, compactH, compactW, landscape,
-        camSideLeft, camCenterY, sideCamD, camCenterX, expandedMargin)
+        camSideLeft, camCenterY, sideCamD, camCenterX, expandedMargin, rotation)
 }
 
 // ------------------------------------------------------------------ state machine
@@ -148,6 +161,23 @@ internal fun IslandOverlay.syncOrientation(): Boolean {
     // 1.4.5: Landscape preview forces landscape geometry on a
     // portrait screen; only a real size change recomputes it.
     val forceLandscape = previewMode == CustomizePreview.Mode.LANDSCAPE
+    // 1.4.17: flipping landscape-left <-> right keeps identical
+    // bounds, so bounds alone never recomputed and side pill/dot
+    // kept the previous direction. Rotation is geometry identity.
+    val rotationNow = ctx.getSystemService(DisplayManager::class.java)
+        ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        ?: android.view.Surface.ROTATION_0
+    if (!forceLandscape && geo.landscape && rotationNow != geo.rotation &&
+        (rotationNow == android.view.Surface.ROTATION_90 ||
+            rotationNow == android.view.Surface.ROTATION_270)) {
+        geo = computeGeo(false)
+        (compactGap.layoutParams as? LinearLayout.LayoutParams)?.width = geo.camGap
+        compactGap.requestLayout()
+        (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camGap
+        sideGap.requestLayout()
+        lastKey = ""; lastSig = ""; sideSig = ""
+        return true
+    }
     if (!com.mahdiwafy.capsule.core.OrientationResyncLogic.needsRecompute(
             geo.screenW, geo.screenH, geo.landscape,
             b.width(), b.height(), forceLandscape)) return false

@@ -76,6 +76,9 @@ class IslandOverlay(
         val camSideLeft: Boolean = false, val camCenterY: Int = 0, val camD: Int = 0, val camCenterX: Int = 0,
         /** Outer margin of the expanded card: left = right = top (poni28 formula). */
         val expandedMargin: Int = 0,
+        /** Surface rotation at compute time (1.4.17: landscape-left
+         *  vs right have identical bounds). */
+        val rotation: Int = 0,
     )
 
     companion object {
@@ -196,13 +199,17 @@ class IslandOverlay(
         val gap = dp(com.mahdiwafy.capsule.core.PrivacyDotLogic.GAP_DP)
         // 1.4.3: user offset (Settings -> Look -> Fit), default 0,0 keeps
         // the automatic 1.4.2 position. One anchored dot, no blink.
-        val offX = dp(prefs.privacyDotOffsetXDp); val offY = dp(prefs.privacyDotOffsetYDp)
+        // 1.4.17: user offset rotates with the phone (portrait axes).
+        val (offX, offY) = com.mahdiwafy.capsule.core.PillOrientationLogic.rotateOffset(
+            com.mahdiwafy.capsule.core.PillOrientationLogic.of(geo.landscape, geo.camSideLeft),
+            dp(prefs.privacyDotOffsetXDp), dp(prefs.privacyDotOffsetYDp))
         val cxPx: Int; val cyPx: Int
         if (geo.landscape) {
             cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.userOffsetCenterPx(
                 com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterXPx(geo.camCenterX), offX).toInt()
             cyPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.userOffsetCenterPx(
-                com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterYPx(geo.camCenterY, geo.camD, size, gap), offY).toInt()
+                com.mahdiwafy.capsule.core.PrivacyDotLogic.landscapeCenterYPx(
+                    geo.camCenterY, geo.camD, size, gap, geo.camSideLeft), offY).toInt()
         } else {
             cxPx = com.mahdiwafy.capsule.core.PrivacyDotLogic.userOffsetCenterPx(
                 com.mahdiwafy.capsule.core.PrivacyDotLogic.portraitCenterXPx(geo.camCenterX, geo.camD, size, gap), offX).toInt()
@@ -213,7 +220,8 @@ class IslandOverlay(
         val color = if (previewActive && !IslandRepository.cameraInUse.value && !IslandRepository.micInUse.value)
             com.mahdiwafy.capsule.core.PrivacyDotLogic.color(true)
         else com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value)
-        val key = intArrayOf(x, y, if (show) size else 1, color, if (geo.landscape) 1 else 0)
+        val key = intArrayOf(x, y, if (show) size else 1, color,
+            if (geo.landscape) (if (geo.camSideLeft) 1 else 2) else 0)
         if (key.contentEquals(anchoredDotApplied)) return
         key.copyInto(anchoredDotApplied)
         anchoredDot.background = circle(color)
