@@ -75,8 +75,12 @@ Jangan klaim QC lolos.
   Wafy: side pill jangan kelewat — minimum 70–240dp, maksimum
   90–420dp, default 80/200 mengapit panjang alami lama
   ~80–115dp jadi tampilan tidak lompat; konten menyesuaikan
-  di dalam rentang dan mepet celah kamera, kelebihan panjang
-  jadi padding ujung membulat, bukan kosong di tengah; cap
+  di dalam rentang; logo menempel ujung leading, label ujung
+  trailing, ruang kosong di tengah sekitar celah kamera
+  (1.4.19, Wafy — bukan cluster compact di tengah seperti
+  1.4.16); logo aplikasi TIDAK dirotasi, tegak seperti
+  portrait di kedua arah landscape, hanya label/timer yang
+  berotasi membaca searah pill; cap
   layar/circle antrean selalu menang), lalu Roundness,
   Animation speed, Privacy Dot (key bersama portrait, bukan
   duplikat). Semua dalam dp absolut, bukan persen. Rentang slider

@@ -82,6 +82,31 @@ object PillOrientationLogic {
         Orientation.LANDSCAPE_CAMERA_RIGHT -> -offYPx to offXPx
     }
 
+    /** Side-pill content pins to its own END of the pill (1.4.19,
+     *  Wafy): leading logo at the leading end, trailing label at
+     *  the trailing end, empty space in the middle around the
+     *  camera gap. The 1.4.16 layout gravitated both hosts toward
+     *  the gap, so with a long minimum length the logo+label
+     *  clustered compactly in the centre of a stretched pill. */
+    fun sideContentPinEnd(hostIsTop: Boolean): End =
+        if (hostIsTop) End.TOP else End.BOTTOM
+
+    /** App logo never rotates (1.4.19, Wafy): upright like
+     *  portrait in both landscape directions. Only the trailing
+     *  label/timer rotates to read along the pill. */
+    fun sideLogoRotationDeg(): Float = 0f
+
+    fun sideTrailingRotationDeg(camSideLeft: Boolean): Float =
+        if (camSideLeft) -90f else 90f
+
+    /** Margin that pins the VISUAL end of side content inside the
+     *  pill end: rotated trailing text occupies its layout width
+     *  along the pill axis, so its layout box needs half the
+     *  difference as extra inset or the visual end overflows the
+     *  rounded tip. Upright logo: visual extent = layout height. */
+    fun sideEndInsetPx(visualExtentPx: Int, layoutHeightPx: Int, padPx: Int): Int =
+        padPx + maxOf(0, (visualExtentPx - layoutHeightPx) / 2)
+
     /** Side pill window X: centred on the camera, clamped with the
      *  SAME margin on both landscape directions (the old branch
      *  clamped left and right differently). */

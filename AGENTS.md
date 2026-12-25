@@ -124,8 +124,9 @@ package + baris registrasinya.
   konten menyesuaikan di dalam rentang. Notch length 20–72 (36),
   side pill width 24–80 (42) + side pill min/max LENGTH 70–240 /
   90–420dp (default 80/200, 1.4.16 — side pill adalah pill portrait
-  diputar, jangan kelewat lagi; konten mepet celah kamera, cap
-  layar/circle menang), touch area 0–64 (28). Rentang slider jangan
+  diputar, jangan kelewat lagi; konten menempel ujung leading/trailing, kosong di tengah
+  sekitar celah kamera, logo tegak tidak dirotasi (1.4.19),
+  cap layar/circle menang), touch area 0–64 (28). Rentang slider jangan
   pelit (Wafy 2026-12-25).
   Tidak ada setting Width % / Circle size (dihapus, jangan hidupkan lagi).
 - Animasi Apple: cepat di awal, lambat di akhir, smooth bahkan di A51.

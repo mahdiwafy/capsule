@@ -1,5 +1,10 @@
 # Changelog
 
+## Capsule 1.4.19 (25 Dec 2026): side pill content pinned to the ends, logo upright
+- Wafy (flip + privacy dot verified done on-device): side pill logo/label clustered compactly in the centre even when the minimum length stretched the pill; logo must not rotate, upright like portrait.
+- Root cause: 1.4.16 gravitated both content hosts toward the camera gap (top host BOTTOM, bottom host TOP), so extra length padded the rounded ends and content stayed centred.
+- Fix: leading logo pins to the leading end, trailing label to the trailing end, empty space in the middle around the camera gap, both landscape directions (camera-left logo bottom/label top, camera-right logo top/label bottom). Pure PillOrientationLogic.sideContentPinEnd/sideLogoRotationDeg/sideTrailingRotationDeg/sideEndInsetPx, unit-tested; rotated trailing content insets by its visual extent so it does not overflow the rounded tip. Logo rotation explicitly 0.
+
 ## Capsule 1.4.18 (25 Dec 2026): instant landscape-left <-> right flip
 - Wafy: flipping between landscape-left and landscape-right felt not instant.
 - Root cause: ROTATION_90 and ROTATION_270 have identical bounds and Configuration.orientation, so onConfigurationChanged may never fire for a flip; geometry waited for the next refresh or the 120-2000ms orientation-resync timers (1.4.12 safety net). Rotation changes that did arrive ran the full settings path (cache clears + tools-panel prewarm), adding felt lag.

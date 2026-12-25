@@ -147,20 +147,35 @@ internal fun IslandOverlay.renderSide() {
     try {
         binder.bindCompact(a, leadingHost, trailingHost, (geo.compactH * 0.70f).roundToInt())
     } finally { bindingSide = false }
-    // Both ends hug the camera gap (1.4.16): when the user's
-    // minimum length stretches the pill past its natural
-    // content length, the extra pads the rounded ends instead
-    // of opening empty black around the hole (the tall, hollow
-    // side island in Wafy's 2026-12-24 screenshot). Rotate
-    // text/equaliser to read along the pill.
+    // Content pins to the pill ENDS (1.4.19, Wafy): leading logo
+    // at the leading end, trailing label at the trailing end,
+    // empty space in the middle around the camera gap. The
+    // 1.4.16 gap-hugging gravity clustered logo+label compactly
+    // in the centre when the minimum length stretched the pill.
+    // Logo never rotates (upright like portrait); trailing
+    // text/equaliser rotates to read along the pill.
     for (host in listOf(sideTop, sideBottom)) {
         val child = host.getChildAt(0) ?: continue
-        (child.layoutParams as? FrameLayout.LayoutParams)?.gravity =
-            if (host === sideTop) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            else Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        // Trailing text reads along the pill in the rotated portrait
-        // direction; leading logo stays upright.
-        child.rotation = if (host === trailingHost) (if (geo.camSideLeft) -90f else 90f) else 0f
+        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
+        val pinTop = com.mahdiwafy.capsule.core.PillOrientationLogic
+            .sideContentPinEnd(host === sideTop) ==
+            com.mahdiwafy.capsule.core.PillOrientationLogic.End.TOP
+        lp.gravity = (if (pinTop) Gravity.TOP else Gravity.BOTTOM) or
+            Gravity.CENTER_HORIZONTAL
+        val trailing = host === trailingHost
+        child.rotation = if (trailing)
+            com.mahdiwafy.capsule.core.PillOrientationLogic
+                .sideTrailingRotationDeg(geo.camSideLeft)
+        else com.mahdiwafy.capsule.core.PillOrientationLogic.sideLogoRotationDeg()
+        // Pin the visual end, not the layout box: rotated trailing
+        // content spans its layout width along the pill axis.
+        val layoutW = if (lp.width > 0) lp.width else dp(prefs.sidePillDp)
+        val layoutH = if (lp.height > 0) lp.height else dp(20)
+        val inset = com.mahdiwafy.capsule.core.PillOrientationLogic.sideEndInsetPx(
+            if (trailing) layoutW else layoutH, layoutH, dp(5))
+        lp.topMargin = if (pinTop) inset else 0
+        lp.bottomMargin = if (pinTop) 0 else inset
+        child.layoutParams = lp
     }
     sideBg.setColor(Color.BLACK)
     sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
