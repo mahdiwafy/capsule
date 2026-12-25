@@ -76,7 +76,8 @@ internal fun IslandOverlay.renderSide() {
     val privacySide = com.mahdiwafy.capsule.core.PrivacyDotLogic.visible(
         prefs.fPrivacyDots, IslandRepository.cameraInUse.value, IslandRepository.micInUse.value)
     val sig = if (show) sigOf(a) + "|" + geo.camSideLeft + "|" + sideStack.count +
-        "|" + privacySide + "|" + IslandRepository.cameraInUse.value else "hidden"
+        "|" + privacySide + "|" + IslandRepository.cameraInUse.value +
+        "|" + prefs.sidePillCameraMarginDp else "hidden"
     // 1.4.7 jiggle fix: an unchanged signature returns here even
     // for chrono activities. Before, chronoBase != 0 bypassed
     // this check, so EVERY refresh (media/progress/reconcile
@@ -135,7 +136,7 @@ internal fun IslandOverlay.renderSide() {
         it.id != a.id && it.id != expandedId &&
         com.mahdiwafy.capsule.core.CallPeekLogic.inIslandQueue(it.kind, it.incoming) }
     bindSideBubble()
-    (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD + dp(6)
+    (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD // exactly the hole: host edge == hole edge (1.4.20 margin)
     sideTickers.clear()
     // 1.4.17 leading/trailing standard: logo (portrait-left) goes to
     // the end portrait-left rotates to — BOTTOM camera-left, TOP
@@ -147,36 +148,6 @@ internal fun IslandOverlay.renderSide() {
     try {
         binder.bindCompact(a, leadingHost, trailingHost, (geo.compactH * 0.70f).roundToInt())
     } finally { bindingSide = false }
-    // Content pins to the pill ENDS (1.4.19, Wafy): leading logo
-    // at the leading end, trailing label at the trailing end,
-    // empty space in the middle around the camera gap. The
-    // 1.4.16 gap-hugging gravity clustered logo+label compactly
-    // in the centre when the minimum length stretched the pill.
-    // Logo never rotates (upright like portrait); trailing
-    // text/equaliser rotates to read along the pill.
-    for (host in listOf(sideTop, sideBottom)) {
-        val child = host.getChildAt(0) ?: continue
-        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
-        val pinTop = com.mahdiwafy.capsule.core.PillOrientationLogic
-            .sideContentPinEnd(host === sideTop) ==
-            com.mahdiwafy.capsule.core.PillOrientationLogic.End.TOP
-        lp.gravity = (if (pinTop) Gravity.TOP else Gravity.BOTTOM) or
-            Gravity.CENTER_HORIZONTAL
-        val trailing = host === trailingHost
-        child.rotation = if (trailing)
-            com.mahdiwafy.capsule.core.PillOrientationLogic
-                .sideTrailingRotationDeg(geo.camSideLeft)
-        else com.mahdiwafy.capsule.core.PillOrientationLogic.sideLogoRotationDeg()
-        // Pin the visual end, not the layout box: rotated trailing
-        // content spans its layout width along the pill axis.
-        val layoutW = if (lp.width > 0) lp.width else dp(prefs.sidePillDp)
-        val layoutH = if (lp.height > 0) lp.height else dp(20)
-        val inset = com.mahdiwafy.capsule.core.PillOrientationLogic.sideEndInsetPx(
-            if (trailing) layoutW else layoutH, layoutH, dp(5))
-        lp.topMargin = if (pinTop) inset else 0
-        lp.bottomMargin = if (pinTop) 0 else inset
-        child.layoutParams = lp
-    }
     sideBg.setColor(Color.BLACK)
     sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
         if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
@@ -212,7 +183,40 @@ internal fun IslandOverlay.renderSide() {
     val h = exactLength?.coerceIn(1, lengthCap)
         ?: MorphLogic.sidePillLengthPx(
             dp(prefs.sidePillMinLengthDp), dp(prefs.sidePillMaxLengthDp),
-            MorphLogic.sidePillHeightPx(geo.camD, dp(6), contentEach), lengthCap)
+            MorphLogic.sidePillHeightPx(geo.camD, dp(prefs.sidePillCameraMarginDp * 2 + 10), contentEach), lengthCap)
+    // Content starts near the camera (1.4.20, Wafy): logo on the
+    // leading side of the hole, label on the trailing side, each
+    // offset from the hole edge by the user's camera margin
+    // slider; leftover pill length pads the rounded ends. The
+    // 1.4.19 end-pinning put the content start far from the
+    // camera on a long pill. Logo never rotates (upright like
+    // portrait); trailing text/equaliser rotates along the pill.
+    // Inset clamps so content never overflows the rounded end
+    // when margin + content exceed the capped length.
+    val hostH = ((h - geo.camD) / 2).coerceAtLeast(0)
+    for (host in listOf(sideTop, sideBottom)) {
+        val child = host.getChildAt(0) ?: continue
+        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
+        val camTop = com.mahdiwafy.capsule.core.PillOrientationLogic
+            .sideContentCameraEnd(host === sideTop) ==
+            com.mahdiwafy.capsule.core.PillOrientationLogic.End.TOP
+        lp.gravity = (if (camTop) Gravity.TOP else Gravity.BOTTOM) or
+            Gravity.CENTER_HORIZONTAL
+        val trailing = host === trailingHost
+        child.rotation = if (trailing)
+            com.mahdiwafy.capsule.core.PillOrientationLogic
+                .sideTrailingRotationDeg(geo.camSideLeft)
+        else com.mahdiwafy.capsule.core.PillOrientationLogic.sideLogoRotationDeg()
+        val layoutW = if (lp.width > 0) lp.width else dp(prefs.sidePillDp)
+        val layoutH = if (lp.height > 0) lp.height else dp(20)
+        val inset = com.mahdiwafy.capsule.core.PillOrientationLogic
+            .sideCameraMarginInsetPx(
+                if (trailing) layoutW else layoutH, layoutH,
+                dp(prefs.sidePillCameraMarginDp), hostH, dp(5))
+        lp.topMargin = if (camTop) inset else 0
+        lp.bottomMargin = if (camTop) 0 else inset
+        child.layoutParams = lp
+    }
     lockSide(w, h)
     animateSide(w, h)
     if (tickers.isNotEmpty() || sideTickers.isNotEmpty()) startTicking() else stopTicking()

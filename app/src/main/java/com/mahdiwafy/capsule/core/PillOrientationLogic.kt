@@ -82,14 +82,35 @@ object PillOrientationLogic {
         Orientation.LANDSCAPE_CAMERA_RIGHT -> -offYPx to offXPx
     }
 
-    /** Side-pill content pins to its own END of the pill (1.4.19,
-     *  Wafy): leading logo at the leading end, trailing label at
-     *  the trailing end, empty space in the middle around the
-     *  camera gap. The 1.4.16 layout gravitated both hosts toward
-     *  the gap, so with a long minimum length the logo+label
-     *  clustered compactly in the centre of a stretched pill. */
-    fun sideContentPinEnd(hostIsTop: Boolean): End =
-        if (hostIsTop) End.TOP else End.BOTTOM
+    /** Side-pill content STARTS near the camera (1.4.20, Wafy:
+     *  "konten mulai dekat kamera, margin bisa diatur"): each
+     *  host's content sits on the camera-facing side of its host
+     *  (top host -> BOTTOM, bottom host -> TOP), offset from the
+     *  hole edge by the user's camera margin. 1.4.19 pinned
+     *  content to the pill ends, so on a long pill the content
+     *  start sat far from the camera; the leftover length now
+     *  pads the rounded ends instead. Leading/trailing host
+     *  assignment is unchanged (1.4.17). */
+    fun sideContentCameraEnd(hostIsTop: Boolean): End =
+        if (hostIsTop) End.BOTTOM else End.TOP
+
+    /** Layout inset from the camera-facing host edge so the
+     *  VISUAL camera-facing edge of side content sits exactly
+     *  [marginPx] from the hole edge (the gap view is exactly
+     *  the hole diameter, so host edge == hole edge), clamped
+     *  so the visual far edge never crosses [endPadPx] inside
+     *  the rounded pill end when the margin + content exceed
+     *  the host (max-length / screen / queue-circle cap wins
+     *  over the margin). Rotated trailing content spans its
+     *  layout width along the pill axis, hence the visual
+     *  extent correction via [sideEndInsetPx]. */
+    fun sideCameraMarginInsetPx(visualExtentPx: Int, layoutHeightPx: Int,
+                                marginPx: Int, hostHeightPx: Int,
+                                endPadPx: Int): Int {
+        val desired = sideEndInsetPx(visualExtentPx, layoutHeightPx, marginPx)
+        val maxInset = hostHeightPx - visualExtentPx - endPadPx
+        return desired.coerceIn(0, maxOf(0, maxInset))
+    }
 
     /** App logo never rotates (1.4.19, Wafy): upright like
      *  portrait in both landscape directions. Only the trailing

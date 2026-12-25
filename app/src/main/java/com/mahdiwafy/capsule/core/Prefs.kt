@@ -195,6 +195,16 @@ class Prefs(context: Context) {
     val sidePillMaxLengthDp get() = SidePillLengthLogic.resolve(
         sp.getInt(SIDE_PILL_MIN_LENGTH, Int.MIN_VALUE),
         sp.getInt(SIDE_PILL_MAX_LENGTH, Int.MIN_VALUE)).second
+    /** Side-pill content margin from the camera hole edge in dp
+     *  (1.4.20, Wafy: content starts near the camera, margin
+     *  adjustable — 1.4.19 end-pinning put the content start far
+     *  from the camera on a long pill). Slider 0-80 (generous),
+     *  default 8 = close to the hole but not touching it.
+     *  Integer dp on a 1dp slider grid; restored values clamp
+     *  on read (slider step-grid lesson). */
+    val sidePillCameraMarginDp get() =
+        sp.getInt(SIDE_PILL_CAMERA_MARGIN, SIDE_PILL_CAMERA_MARGIN_DEFAULT_DP)
+            .coerceIn(SIDE_PILL_CAMERA_MARGIN_MIN_DP, SIDE_PILL_CAMERA_MARGIN_MAX_DP)
     /** Privacy dot diameter dp (1.4.4); default 7 = PrivacyDotLogic.SIZE_DP. */
     val privacyDotSizeDp get() = sp.getInt(PRIVACY_DOT_SIZE, PrivacyDotLogic.SIZE_DP).coerceIn(4, 14)
     val heightScale get() = sp.getInt(HEIGHT_SCALE, 100) / 100f
@@ -225,7 +235,7 @@ class Prefs(context: Context) {
         .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y)
         .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove("circle_size_scale").remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE)
         .remove(NOTCH_WIDTH_DP).remove(NOTCH_MIN_WIDTH).remove(NOTCH_MAX_WIDTH).remove(NOTCH_LENGTH_DP).remove(NOTCH_TOUCH_AREA_DP).remove(SIDE_PILL_DP)
-        .remove(SIDE_PILL_MIN_LENGTH).remove(SIDE_PILL_MAX_LENGTH).apply()
+        .remove(SIDE_PILL_MIN_LENGTH).remove(SIDE_PILL_MAX_LENGTH).remove(SIDE_PILL_CAMERA_MARGIN).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -322,6 +332,7 @@ class Prefs(context: Context) {
         const val SIDE_PILL_DP = "side_pill_dp"
         const val SIDE_PILL_MIN_LENGTH = "side_pill_min_length"
         const val SIDE_PILL_MAX_LENGTH = "side_pill_max_length"
+        const val SIDE_PILL_CAMERA_MARGIN = "side_pill_camera_margin"
         const val NOTCH_WIDTH_MIN_DP = 150
         const val NOTCH_WIDTH_MAX_DP = 320
         const val NOTCH_WIDTH_DEFAULT_DP = 210
@@ -346,6 +357,9 @@ class Prefs(context: Context) {
         const val SIDE_PILL_MAX_LENGTH_MIN_DP = 90
         const val SIDE_PILL_MAX_LENGTH_MAX_DP = 420
         const val SIDE_PILL_MAX_LENGTH_DEFAULT_DP = 200
+        const val SIDE_PILL_CAMERA_MARGIN_MIN_DP = 0
+        const val SIDE_PILL_CAMERA_MARGIN_MAX_DP = 80
+        const val SIDE_PILL_CAMERA_MARGIN_DEFAULT_DP = 8
         const val PRIVACY_DOT_SIZE = "privacy_dot_size"
         const val PILL_MIN_WIDTH_MIN_DP = 80
         const val PILL_MIN_WIDTH_MAX_DP = 180

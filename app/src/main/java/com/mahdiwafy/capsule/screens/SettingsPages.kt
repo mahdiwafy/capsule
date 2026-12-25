@@ -200,6 +200,12 @@ class SettingsPages(
                 .putInt(Prefs.SIDE_PILL_MIN_LENGTH, minOf(prefs.sidePillMinLengthDp, max)).apply()
             onPreviewChange(Prefs.SIDE_PILL_MAX_LENGTH)
         })
+        // 1.4.20 (Wafy: content starts near the camera, margin
+        // adjustable): distance from the hole edge to the
+        // logo/label start, previewed live on the real side pill.
+        dpSlider(c, "Side pill camera margin", Prefs.SIDE_PILL_CAMERA_MARGIN,
+            Prefs.SIDE_PILL_CAMERA_MARGIN_MIN_DP, Prefs.SIDE_PILL_CAMERA_MARGIN_MAX_DP,
+            prefs.sidePillCameraMarginDp)
         // Shared with portrait (same keys): roundness + motion from
         // Size, privacy dot from Fit.
         slider(c, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")

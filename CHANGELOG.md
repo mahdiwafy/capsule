@@ -1,5 +1,10 @@
 # Changelog
 
+## Capsule 1.4.20 (25 Dec 2026): side pill content starts near the camera, adjustable margin
+- Wafy: with 1.4.19 end-pinning, the content start sat too far from the camera on a long side pill; chose "content starts near the camera, margin adjustable".
+- New Landscape slider "Side pill camera margin" 0-80dp, default 8dp (close to the hole, not touching), live preview on the real side pill, backup/restore + reset Look cover the new key, restored values clamp on read.
+- Layout: leading logo starts on the leading side of the hole, trailing label on the trailing side, each exactly the margin from the hole edge (gap view is exactly the hole diameter; rotated trailing content insets by visual extent); leftover pill length pads the rounded ends. Natural length grows with the margin; inset clamps so content never overflows the rounded end when the max-length/screen/queue-circle cap wins. Pure PillOrientationLogic.sideContentCameraEnd/sideCameraMarginInsetPx, unit-tested both directions + overflow clamp. Logo still upright.
+
 ## Capsule 1.4.19 (25 Dec 2026): side pill content pinned to the ends, logo upright
 - Wafy (flip + privacy dot verified done on-device): side pill logo/label clustered compactly in the centre even when the minimum length stretched the pill; logo must not rotate, upright like portrait.
 - Root cause: 1.4.16 gravitated both content hosts toward the camera gap (top host BOTTOM, bottom host TOP), so extra length padded the rounded ends and content stayed centred.

@@ -48,13 +48,14 @@ class PillOrientationLogicTest {
         assertEquals(-20 to 10, PillOrientationLogic.rotateOffset(lr, 10, 20))
     }
 
-    @Test fun sideContentPinsToPillEndsNotCentre() {
-        // 1.4.19: top host content at the TOP end, bottom host at
-        // the BOTTOM end — never gravitated toward the camera gap.
-        assertEquals(PillOrientationLogic.End.TOP,
-            PillOrientationLogic.sideContentPinEnd(hostIsTop = true))
+    @Test fun sideContentStartsNearCameraBothDirections() {
+        // 1.4.20: content starts near the camera — top host
+        // content on its BOTTOM (camera-facing) side, bottom
+        // host on its TOP side, offset by the camera margin.
         assertEquals(PillOrientationLogic.End.BOTTOM,
-            PillOrientationLogic.sideContentPinEnd(hostIsTop = false))
+            PillOrientationLogic.sideContentCameraEnd(hostIsTop = true))
+        assertEquals(PillOrientationLogic.End.TOP,
+            PillOrientationLogic.sideContentCameraEnd(hostIsTop = false))
         // Combined with leading/trailing ends: camera-left logo
         // bottom + label top; camera-right logo top + label bottom.
         assertEquals(PillOrientationLogic.End.BOTTOM, PillOrientationLogic.leadingEnd(ll))
@@ -67,6 +68,25 @@ class PillOrientationLogicTest {
         assertEquals(0f, PillOrientationLogic.sideLogoRotationDeg(), 0f)
         assertEquals(-90f, PillOrientationLogic.sideTrailingRotationDeg(true), 0f)
         assertEquals(90f, PillOrientationLogic.sideTrailingRotationDeg(false), 0f)
+    }
+
+    @Test fun sideCameraMarginInsetFromHoleEdge() {
+        // Upright logo 60 tall, margin 24, roomy host: inset is
+        // exactly the margin from the hole edge.
+        assertEquals(24, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 24, 300, 15))
+        // Rotated label layout 126x54: visual extent 126, inset
+        // grows by (126-54)/2 so the VISUAL edge is margin away.
+        assertEquals(24 + 36, PillOrientationLogic.sideCameraMarginInsetPx(126, 54, 24, 300, 15))
+        // Zero margin touches the hole edge.
+        assertEquals(0, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 0, 300, 15))
+    }
+
+    @Test fun sideCameraMarginClampsAtRoundedEnd() {
+        // Margin 240 but host only 150 tall, content 60, end pad
+        // 15: inset clamps to 150-60-15=75, far edge stays inside.
+        assertEquals(75, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 240, 150, 15))
+        // Host smaller than content + pad: never negative.
+        assertEquals(0, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 240, 50, 15))
     }
 
     @Test fun sideEndInsetPinsVisualEnd() {
