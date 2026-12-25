@@ -68,8 +68,14 @@ Jangan klaim QC lolos.
   ketebalan di kedua orientasi (circle notch tetap notch length
   − 2dp). Satu camera margin bersama ("Island/Sidepill camera
   margin", key lama side_pill_camera_margin, 0–80dp default 8):
-  konten island mulai dekat kamera seperti sidepill, sisa panjang
-  jadi padding ujung dengan aturan yang sama (0,18× ketebalan).
+  alignment konten rata ujung (1.4.22, analogi Word Wafy: rata
+  kiri/kanan, bukan rata tengah) — logo rata ujung leading,
+  label rata ujung trailing, di island dan sidepill identik;
+  camera margin adalah jarak MINIMUM konten dari tepi lubang,
+  bukan titik mulai: pill memanjang dalam min/max supaya margin
+  minimum tetap dihormati, dan di slot pendek padding ujung
+  (0,18× ketebalan) menyusut duluan sebelum margin dilanggar,
+  konten tidak overlap lubang dan tidak overflow ujung membulat.
   Tidak ada setting Width % / Circle size.
 - Circle antrean menyesuaikan ukuran pill/notch/sidepill
   otomatis. Tidak ada setting Circle size (dihapus 1.4.6).

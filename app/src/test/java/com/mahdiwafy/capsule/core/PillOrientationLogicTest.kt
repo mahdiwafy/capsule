@@ -48,14 +48,13 @@ class PillOrientationLogicTest {
         assertEquals(-20 to 10, PillOrientationLogic.rotateOffset(lr, 10, 20))
     }
 
-    @Test fun sideContentStartsNearCameraBothDirections() {
-        // 1.4.20: content starts near the camera — top host
-        // content on its BOTTOM (camera-facing) side, bottom
-        // host on its TOP side, offset by the camera margin.
-        assertEquals(PillOrientationLogic.End.BOTTOM,
-            PillOrientationLogic.sideContentCameraEnd(hostIsTop = true))
+    @Test fun sideContentEndAlignedBothDirections() {
+        // 1.4.22 rata ujung: top host content aligns TOP (outer
+        // end), bottom host BOTTOM — never clustered at centre.
         assertEquals(PillOrientationLogic.End.TOP,
-            PillOrientationLogic.sideContentCameraEnd(hostIsTop = false))
+            PillOrientationLogic.sideContentOuterEnd(hostIsTop = true))
+        assertEquals(PillOrientationLogic.End.BOTTOM,
+            PillOrientationLogic.sideContentOuterEnd(hostIsTop = false))
         // Combined with leading/trailing ends: camera-left logo
         // bottom + label top; camera-right logo top + label bottom.
         assertEquals(PillOrientationLogic.End.BOTTOM, PillOrientationLogic.leadingEnd(ll))
@@ -70,23 +69,20 @@ class PillOrientationLogicTest {
         assertEquals(90f, PillOrientationLogic.sideTrailingRotationDeg(false), 0f)
     }
 
-    @Test fun sideCameraMarginInsetFromHoleEdge() {
-        // Upright logo 60 tall, margin 24, roomy host: inset is
-        // exactly the margin from the hole edge.
-        assertEquals(24, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 24, 300, 15))
-        // Rotated label layout 126x54: visual extent 126, inset
-        // grows by (126-54)/2 so the VISUAL edge is margin away.
-        assertEquals(24 + 36, PillOrientationLogic.sideCameraMarginInsetPx(126, 54, 24, 300, 15))
-        // Zero margin touches the hole edge.
-        assertEquals(0, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 0, 300, 15))
-    }
-
-    @Test fun sideCameraMarginClampsAtRoundedEnd() {
-        // Margin 240 but host only 150 tall, content 60, end pad
-        // 15: inset clamps to 150-60-15=75, far edge stays inside.
-        assertEquals(75, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 240, 150, 15))
-        // Host smaller than content + pad: never negative.
-        assertEquals(0, PillOrientationLogic.sideCameraMarginInsetPx(60, 60, 240, 50, 15))
+    @Test fun sideEndAlignedInsetKeepsMarginMinimum() {
+        // Roomy host 300, content 60, end pad 15, margin 24:
+        // inset is exactly the end pad (rata ujung), hole
+        // distance 300-15-60=225, far above the margin minimum.
+        assertEquals(15, PillOrientationLogic.sideEndAlignedInsetPx(60, 60, 15, 300, 24))
+        // Short host 90: end pad would leave 90-15-60=15 < margin
+        // 24, so the pad shrinks to 6 and distance is exactly 24.
+        assertEquals(6, PillOrientationLogic.sideEndAlignedInsetPx(60, 60, 15, 90, 24))
+        // Host shorter than margin+content: inset 0, no end
+        // overflow, never negative.
+        assertEquals(0, PillOrientationLogic.sideEndAlignedInsetPx(60, 60, 15, 70, 24))
+        // Rotated label layout 126x54 in a roomy host: visual
+        // inset = end pad 15, layout inset grows by (126-54)/2.
+        assertEquals(15 + 36, PillOrientationLogic.sideEndAlignedInsetPx(126, 54, 15, 300, 24))
     }
 
     @Test fun sideEndInsetPinsVisualEnd() {

@@ -82,34 +82,31 @@ object PillOrientationLogic {
         Orientation.LANDSCAPE_CAMERA_RIGHT -> -offYPx to offXPx
     }
 
-    /** Side-pill content STARTS near the camera (1.4.20, Wafy:
-     *  "konten mulai dekat kamera, margin bisa diatur"): each
-     *  host's content sits on the camera-facing side of its host
-     *  (top host -> BOTTOM, bottom host -> TOP), offset from the
-     *  hole edge by the user's camera margin. 1.4.19 pinned
-     *  content to the pill ends, so on a long pill the content
-     *  start sat far from the camera; the leftover length now
-     *  pads the rounded ends instead. Leading/trailing host
-     *  assignment is unchanged (1.4.17). */
-    fun sideContentCameraEnd(hostIsTop: Boolean): End =
-        if (hostIsTop) End.BOTTOM else End.TOP
+    /** Sidepill content is END-aligned (1.4.22, Wafy Word
+     *  analogy: rata ujung, not rata tengah): each host's content
+     *  aligns to its OUTER end (top host -> TOP, bottom host ->
+     *  BOTTOM), like left/right-aligned text on one line. The
+     *  1.4.20 camera-facing gravity clustered logo+label around
+     *  the camera centre on a long pill. Leading/trailing host
+     *  assignment is unchanged (1.4.17), so camera-left logo
+     *  bottom/label top, camera-right logo top/label bottom. */
+    fun sideContentOuterEnd(hostIsTop: Boolean): End =
+        if (hostIsTop) End.TOP else End.BOTTOM
 
-    /** Layout inset from the camera-facing host edge so the
-     *  VISUAL camera-facing edge of side content sits exactly
-     *  [marginPx] from the hole edge (the gap view is exactly
-     *  the hole diameter, so host edge == hole edge), clamped
-     *  so the visual far edge never crosses [endPadPx] inside
-     *  the rounded pill end when the margin + content exceed
-     *  the host (max-length / screen / queue-circle cap wins
-     *  over the margin). Rotated trailing content spans its
-     *  layout width along the pill axis, hence the visual
-     *  extent correction via [sideEndInsetPx]. */
-    fun sideCameraMarginInsetPx(visualExtentPx: Int, layoutHeightPx: Int,
-                                marginPx: Int, hostHeightPx: Int,
-                                endPadPx: Int): Int {
-        val desired = sideEndInsetPx(visualExtentPx, layoutHeightPx, marginPx)
-        val maxInset = hostHeightPx - visualExtentPx - endPadPx
-        return desired.coerceIn(0, maxOf(0, maxInset))
+    /** Layout inset from the OUTER host end for end-aligned
+     *  sidepill content: the visual inset is the end pad, shrunk
+     *  by PillGeometryLogic.endAlignedVisualInsetPx when the
+     *  host is too short to keep the camera-margin minimum from
+     *  the hole edge (host edge == hole edge, gap = hole
+     *  diameter). Rotated trailing content spans its layout
+     *  width along the pill axis, hence the visual-extent
+     *  correction via [sideEndInsetPx] with pad 0. */
+    fun sideEndAlignedInsetPx(visualExtentPx: Int, layoutHeightPx: Int,
+                              endPadPx: Int, hostHeightPx: Int,
+                              marginPx: Int): Int {
+        val visualInset = PillGeometryLogic.endAlignedVisualInsetPx(
+            endPadPx, hostHeightPx, marginPx, visualExtentPx)
+        return sideEndInsetPx(visualExtentPx, layoutHeightPx, visualInset)
     }
 
     /** App logo never rotates (1.4.19, Wafy): upright like

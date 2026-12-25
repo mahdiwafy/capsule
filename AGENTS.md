@@ -130,8 +130,11 @@ package + baris registrasinya.
   lebar sidepill = tinggi compact island (cutout + Height, slider
   Height sama di Landscape, tidak ada slider lebar sidepill).
   Satu camera margin bersama (key lama side_pill_camera_margin,
-  0–80 default 8; konten island mulai dekat kamera seperti
-  sidepill), satu aturan padding ujung 0,18× ketebalan, diameter
+  0–80 default 8; alignment rata ujung 1.4.22 — logo rata ujung
+  leading, label rata ujung trailing, bukan rata tengah;
+  camera margin = jarak minimum dari tepi lubang, padding ujung
+  menyusut duluan di slot pendek), satu aturan padding ujung
+  0,18× ketebalan, diameter
   circle ongoing = ketebalan dua orientasi (notch length − 2dp
   tetap untuk notch). Logika murni `core/PillGeometryLogic.kt`.
   Notch min 120–280, max 140–480 (fresh 180/260, lebar tetap lama

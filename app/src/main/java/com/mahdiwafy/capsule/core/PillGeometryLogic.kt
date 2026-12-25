@@ -65,8 +65,10 @@ object PillGeometryLogic {
         return resolveBounds(min, max)
     }
 
-    /** Shared camera margin dp: content starts this far from the
-     *  hole edge on island and sidepill alike. Stored under the
+    /** Shared camera margin dp: content stays AT LEAST this far
+     *  from the hole edge on island and sidepill alike (1.4.22:
+     *  content is end-aligned, margin is the minimum, not the
+     *  start offset). Stored under the
      *  legacy side_pill_camera_margin key (1.4.20) so the value the
      *  user already chose carries over; unset = default 8. */
     fun cameraMarginDp(storedDp: Int): Int =
@@ -88,10 +90,36 @@ object PillGeometryLogic {
         if (landscape) thicknessPx to lengthPx else lengthPx to thicknessPx
 
     /** Natural length before min/max clamp: hole + both sides'
-     *  camera margin + content + end padding. Same formula drives
-     *  island width and sidepill length. */
+     *  camera margin + content + end padding, so an end-aligned
+     *  content slot still keeps the margin minimum from the hole.
+     *  Same formula drives island width and sidepill length; the
+     *  pill lengthens inside min/max to honour the margin. */
     fun naturalLengthPx(camDPx: Int, marginPx: Int, contentEachPx: Int, endPadPx: Int): Int =
         camDPx + 2 * (marginPx + contentEachPx + endPadPx)
+
+    /**
+     * End-aligned content inset (1.4.22, Wafy Word analogy: rata
+     * ujung, not rata tengah): leading content aligns to the
+     * leading end, trailing to the trailing end, like left- and
+     * right-aligned text on one line — the 1.4.20/1.4.21 layout
+     * clustered both around the camera centre. The visual inset
+     * from the rounded end is the end pad, UNLESS the slot (half
+     * the pill length beyond the hole) is so short that end
+     * alignment would break the camera-margin minimum: then the
+     * end pad shrinks first (content shifts outward, never over
+     * the hole), and only a slot shorter than margin + content
+     * itself (max-length/screen cap winning) lets the distance
+     * fall below the margin, inset 0, still no end overflow.
+     * One formula for island slot and sidepill host alike.
+     */
+    fun endAlignedVisualInsetPx(endPadPx: Int, slotPx: Int,
+                                marginPx: Int, contentExtentPx: Int): Int =
+        minOf(endPadPx, maxOf(0, slotPx - marginPx - contentExtentPx))
+
+    /** Visual distance from the hole edge to end-aligned content
+     *  in a slot; >= margin whenever the slot can hold it. */
+    fun holeDistancePx(slotPx: Int, visualInsetPx: Int, contentExtentPx: Int): Int =
+        slotPx - visualInsetPx - contentExtentPx
 
     /** Content slot need scales with the one thickness (the old
      *  sidepill scaled by its own width / 42dp default). */

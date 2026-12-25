@@ -234,16 +234,16 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             privacyDot.isVisible = false // 1.3.8 anchored dot window
             // Symmetric end padding: the Answer pill on the right sits as
             // close to its edge as the avatar does on the left.
-            // 1.4.21 island = sidepill: portrait content starts
-            // near the camera (shared camera margin in camGap,
-            // binder hugs the gap), leftover width pads the ends
-            // by the one endPad rule — sidePad is that end pad in
-            // the width need below, not a host padding. The notch
-            // (separate surface) keeps its end padding + gap.
+            // 1.4.22 end-aligned (rata ujung): leading/trailing
+            // align to the pill ends with the one endPad rule as
+            // host padding, island and notch alike; camGap (hole
+            // + 2x camera margin) keeps the margin minimum from
+            // the hole even when the width cap wins. sidePad is
+            // that end pad in the width need below too.
             val sidePad = if (g.landscape) dp(14)
                 else com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(g.compactH)
-            compactLeft.setPadding(if (g.landscape) sidePad else 0, 0, 0, 0)
-            compactRight.setPadding(0, 0, if (g.landscape) sidePad else 0, 0)
+            compactLeft.setPadding(sidePad, 0, 0, 0)
+            compactRight.setPadding(0, 0, sidePad, 0)
             (compactGap.layoutParams as? android.widget.LinearLayout.LayoutParams)?.width =
                 if (g.landscape) g.camD + dp(10) else g.camGap
             // 1.4.17: notch leading (logo) on the camera-side end —
@@ -254,7 +254,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                     com.mahdiwafy.capsule.core.PillOrientationLogic.of(true, g.camSideLeft)))
                 android.view.View.LAYOUT_DIRECTION_RTL
             else android.view.View.LAYOUT_DIRECTION_LTR
-            binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt(), nearCamera = !g.landscape)
+            binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
             applyLook(act)
             // Queue circles beside the poni/pill: swipe or tap one to swap.
             setBubbles(queueNext, queuePrev)

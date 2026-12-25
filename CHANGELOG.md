@@ -1,5 +1,10 @@
 # Changelog
 
+## Capsule 1.4.22 (25 Dec 2026): end-aligned content, camera margin is the minimum
+- Wafy (Word analogy: rata kiri/kanan, not rata tengah): island/sidepill content clustered around the camera centre since 1.4.20/1.4.21; margin was fine, the start point was wrong. Content is now end-aligned — logo aligns to the leading end, label to the trailing end, empty space around the camera in the middle — identical on island (portrait) and sidepill (both landscape directions, logo upright, label rotated).
+- Camera margin is now the MINIMUM distance from the hole edge, not the start offset: natural length still grows inside min/max to honour it, and in a short slot the end pad (0.18x thickness) shrinks first before the margin is violated; content never overlaps the hole or overflows the rounded end (island gap = hole + 2x margin is preserved even at the width cap).
+- Pure PillGeometryLogic.endAlignedVisualInsetPx/holeDistancePx + PillOrientationLogic.sideContentOuterEnd/sideEndAlignedInsetPx, unit-tested: end alignment, margin minimum winning when short, island vs sidepill identical rotated. ContentBinder nearCamera mode removed.
+
 ## Capsule 1.4.21 (25 Dec 2026): island = sidepill, one rotated pill
 - Wafy ("oke, eksekusi"): the island (portrait punch hole) and the sidepill (landscape side camera) are the same pill rotated — identical except orientation and camera position. The notch stays the separate landscape top-edge surface for app notifications only; the physical punch hole is unchanged.
 - One shared minimum/maximum: island width = sidepill length, same keys (pill_min_width/pill_max_width) edited from Size ("Island minimum/maximum width") and Landscape ("Sidepill minimum/maximum length"). Generous union ranges: minimum 70-240dp, maximum 90-420dp, defaults 120/180, snapped to the 5dp grid, minimum <= maximum. Migration: the island pair is the reference when written; a legacy sidepill pair (1.4.16-1.4.20) only carries over when the island keys were never written.

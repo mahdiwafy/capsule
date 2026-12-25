@@ -136,7 +136,7 @@ internal fun IslandOverlay.renderSide() {
         it.id != a.id && it.id != expandedId &&
         com.mahdiwafy.capsule.core.CallPeekLogic.inIslandQueue(it.kind, it.incoming) }
     bindSideBubble()
-    (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD // exactly the hole: host edge == hole edge (1.4.20 margin)
+    (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD // exactly the hole: host edge == hole edge (camera-margin minimum)
     sideTickers.clear()
     // 1.4.17 leading/trailing standard: logo (portrait-left) goes to
     // the end portrait-left rotates to — BOTTOM camera-left, TOP
@@ -187,23 +187,22 @@ internal fun IslandOverlay.renderSide() {
             com.mahdiwafy.capsule.core.PillGeometryLogic.naturalLengthPx(
                 geo.camD, dp(prefs.cameraMarginDp), contentEach,
                 com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH)), lengthCap)
-    // Content starts near the camera (1.4.20, Wafy): logo on the
-    // leading side of the hole, label on the trailing side, each
-    // offset from the hole edge by the user's camera margin
-    // slider; leftover pill length pads the rounded ends. The
-    // 1.4.19 end-pinning put the content start far from the
-    // camera on a long pill. Logo never rotates (upright like
-    // portrait); trailing text/equaliser rotates along the pill.
-    // Inset clamps so content never overflows the rounded end
-    // when margin + content exceed the capped length.
+    // End-aligned content (1.4.22, Wafy Word analogy: rata
+    // ujung, not rata tengah): logo aligns to the leading end,
+    // label to the trailing end, empty space around the camera
+    // in the middle; camera margin is the minimum distance
+    // from the hole edge, kept by the natural length and, in a
+    // short host, by shrinking the end pad before the margin.
+    // Logo never rotates (upright like portrait); trailing
+    // text/equaliser rotates along the pill.
     val hostH = ((h - geo.camD) / 2).coerceAtLeast(0)
     for (host in listOf(sideTop, sideBottom)) {
         val child = host.getChildAt(0) ?: continue
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
-        val camTop = com.mahdiwafy.capsule.core.PillOrientationLogic
-            .sideContentCameraEnd(host === sideTop) ==
+        val outerTop = com.mahdiwafy.capsule.core.PillOrientationLogic
+            .sideContentOuterEnd(host === sideTop) ==
             com.mahdiwafy.capsule.core.PillOrientationLogic.End.TOP
-        lp.gravity = (if (camTop) Gravity.TOP else Gravity.BOTTOM) or
+        lp.gravity = (if (outerTop) Gravity.TOP else Gravity.BOTTOM) or
             Gravity.CENTER_HORIZONTAL
         val trailing = host === trailingHost
         child.rotation = if (trailing)
@@ -213,12 +212,12 @@ internal fun IslandOverlay.renderSide() {
         val layoutW = if (lp.width > 0) lp.width else geo.compactH
         val layoutH = if (lp.height > 0) lp.height else dp(20)
         val inset = com.mahdiwafy.capsule.core.PillOrientationLogic
-            .sideCameraMarginInsetPx(
+            .sideEndAlignedInsetPx(
                 if (trailing) layoutW else layoutH, layoutH,
-                dp(prefs.cameraMarginDp), hostH,
-                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH))
-        lp.topMargin = if (camTop) inset else 0
-        lp.bottomMargin = if (camTop) 0 else inset
+                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH),
+                hostH, dp(prefs.cameraMarginDp))
+        lp.topMargin = if (outerTop) inset else 0
+        lp.bottomMargin = if (outerTop) 0 else inset
         child.layoutParams = lp
     }
     lockSide(w, h)

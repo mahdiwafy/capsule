@@ -71,30 +71,32 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
 
     // ------------------------------------------------------------------ compact
 
-    /** [nearCamera] (1.4.21 island): leading/trailing hug the camera
-     *  gap (shared camera margin), leftover length pads the ends —
-     *  the sidepill layout rotated. Notch keeps content at its ends. */
-    fun bindCompact(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int,
-                    nearCamera: Boolean = false) {
+    /** End-aligned compact content (1.4.22, Wafy Word analogy:
+     *  rata ujung, not rata tengah): leading aligns to the
+     *  leading end, trailing to the trailing end, on island,
+     *  sidepill (hosts rotated) and notch alike. The camera
+     *  margin is only the minimum distance from the hole,
+     *  enforced by the pill length/gap, never the start offset. */
+    fun bindCompact(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int) {
         left.removeAllViews(); right.removeAllViews()
         val hidden = host.hideContent(a)
-        if (a.kind == Kind.CALL && a.incoming) { bindCompactCall(a, left, right, size, hidden, nearCamera); return }
+        if (a.kind == Kind.CALL && a.incoming) { bindCompactCall(a, left, right, size, hidden); return }
         left.addView(leading(a, size), FrameLayout.LayoutParams(size, size,
-            (if (nearCamera) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL))
+            Gravity.START or Gravity.CENTER_VERTICAL))
 
         val trailing: View = when {
             a.kind == Kind.MEDIA -> EqualizerView(ctx).apply { color = a.accent; playing = a.isPlaying }
                 .also { right.addView(it, FrameLayout.LayoutParams((size * 0.85f).toInt(), (size * 0.7f).toInt(),
-                (if (nearCamera) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL)) }
+                Gravity.END or Gravity.CENTER_VERTICAL)) }
             a.kind == Kind.PROGRESS -> {
                 val ring = ProgressRing(ctx).apply { color = a.accent; progress = a.progress; indeterminate = a.indeterminate || a.progress < 0 }
                 right.addView(ring, FrameLayout.LayoutParams((size * 0.8f).toInt(), (size * 0.8f).toInt(),
-                    (if (nearCamera) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL))
+                    Gravity.END or Gravity.CENTER_VERTICAL))
                 ring
             }
             a.chronoBase > 0 -> {
                 val tv = label(chronoText(a), a.accent, 14f, bold = true).apply {
-                    tag = "morph-title"; gravity = (if (nearCamera) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+                    tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 }
                 host.addTicker { tv.text = chronoText(a) }
                 right.addView(tv, trailingParams()); tv
@@ -106,7 +108,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                     else -> a.accent
                 }
                 label(txt, color, 13f, bold = true).apply {
-                    tag = "morph-title"; gravity = (if (nearCamera) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+                    tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 }.also { right.addView(it, trailingParams()) }
             }
         }
@@ -122,7 +124,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
      * Tapping the body expands, where the
      * full answer + decline buttons live.
      */
-    private fun bindCompactCall(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int, hidden: Boolean, nearCamera: Boolean = false) {
+    private fun bindCompactCall(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int, hidden: Boolean) {
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(leading(a, size), LinearLayout.LayoutParams(size, size))
         val name = if (hidden) (a.appLabel ?: "Call") else a.title
@@ -165,7 +167,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         }
         right.addView(btns, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            (if (nearCamera) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL))
+            Gravity.END or Gravity.CENTER_VERTICAL))
     }
 
     /**
