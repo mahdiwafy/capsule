@@ -1,5 +1,11 @@
 # Changelog
 
+## Capsule 1.4.18 (25 Dec 2026): instant landscape-left <-> right flip
+- Wafy: flipping between landscape-left and landscape-right felt not instant.
+- Root cause: ROTATION_90 and ROTATION_270 have identical bounds and Configuration.orientation, so onConfigurationChanged may never fire for a flip; geometry waited for the next refresh or the 120-2000ms orientation-resync timers (1.4.12 safety net). Rotation changes that did arrive ran the full settings path (cache clears + tools-panel prewarm), adding felt lag.
+- Fix: DisplayManager.DisplayListener in the overlay recomputes geometry + re-renders in the same frame on any rotation change (pure decision OrientationResyncLogic.rotationFlipNeedsImmediateRecompute, unit-tested; forced-landscape preview exempt). onConfigurationChanged now takes a lightweight geometry/render path. Delayed resync remains only as the bounds-lag safety net (portrait exit after Landscape customization).
+- Performance measured read-only on Wafy's S22+ while in use (1.4.17, accessibility service listed enabled, landscape): PSS ~65MB, RSS ~105MB, swap PSS ~19MB, CPU ~1% in top (3.7% cpuinfo window), gfxinfo 557 frames 34.11% janky since stats start (includes install/rotation/startup; not comparable to the 1.3.1 10.46% baseline), batterystats proc CPU 4.03s user + 4.23s kernel since charge. Not yet verified flip feel on-device; install via ADB Play Store installer, no UI control.
+
 ## Capsule 1.4.17 (25 Dec 2026): one rotated pill model — dot, side pill, content ends persistent in all orientations
 - Wafy: privacy dot not persistent between portrait / landscape-left / landscape-right, side pill misplaced in right landscape, and pill content positioning unstandardised (logo always left portrait but on top landscape = the portrait-right end). Landscape focus first.
 - Root causes: the camera-side fallback read ROTATION_270 as camera-left (backwards — ROTATION_90 is device counter-clockwise, camera edge left), so side pill/dot landed wrong in right landscape when the cutout rect was missing; flipping landscape-left<->right kept identical bounds so geometry never recomputed; the dot was always above the camera (leading side in one direction, trailing in the other); side-pill content always bound logo-top/label-bottom.

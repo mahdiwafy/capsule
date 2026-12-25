@@ -117,3 +117,5 @@ Width %, setting Circle size.
   lubang, kamera-kanan atas lubang), offset ikut berotasi. Side
   pill menempel kamera simetris di kedua arah landscape. Notch:
   logo di ujung sisi kamera.
+
+- Transisi landscape kiri <-> kanan instan (1.4.18): DisplayListener memicu recompute geometri + render di frame yang sama; timer resync 120-2000ms hanya jaring pengaman bounds lag, bukan jalur utama flip.

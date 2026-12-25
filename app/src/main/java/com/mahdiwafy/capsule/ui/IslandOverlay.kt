@@ -12,6 +12,8 @@ import com.mahdiwafy.capsule.core.tools.ToolCatalog
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
@@ -674,6 +676,10 @@ class IslandOverlay(
     fun attach() {
         if (attached) return
         CustomizePreview.addListener(previewListener)
+        try {
+            ctx.getSystemService(DisplayManager::class.java)
+                ?.registerDisplayListener(displayListener, handler)
+        } catch (_: Exception) {}
         previewMode = CustomizePreview.mode; previewFocus = CustomizePreview.focusKey
         geo = computeGeo()
         compactRow.addView(compactLeft, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -816,6 +822,10 @@ class IslandOverlay(
 
     fun detach() {
         CustomizePreview.removeListener(previewListener)
+        try {
+            ctx.getSystemService(DisplayManager::class.java)
+                ?.unregisterDisplayListener(displayListener)
+        } catch (_: Exception) {}
         handler.removeCallbacksAndMessages(null)
         collapseDeadlineUptime = 0L
         userExpandedNotificationId?.let { IslandRepository.release(it) }
@@ -891,6 +901,47 @@ class IslandOverlay(
     // ------------------------------------------------------------------ geometry
 
     internal val orientationResyncs = mutableListOf<Runnable>()
+
+    /**
+     * 1.4.18: instant landscape-left <-> right flip. Bounds and
+     * Configuration.orientation are identical for ROTATION_90/270, so
+     * onConfigurationChanged may never fire for a flip and the overlay
+     * waited for the next refresh or the 120-2000ms resync timers
+     * (Wafy: flip "kurang instan"). DisplayManager reports the rotation
+     * change immediately; recompute + re-render in the same frame.
+     * The delayed resync stays only as the bounds-lag safety net.
+     */
+    internal val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (!attached || displayId != Display.DEFAULT_DISPLAY) return
+            val rotationNow = ctx.getSystemService(DisplayManager::class.java)
+                ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: return
+            if (com.mahdiwafy.capsule.core.OrientationResyncLogic
+                    .rotationFlipNeedsImmediateRecompute(
+                        geo.rotation, geo.landscape, rotationNow,
+                        previewMode == CustomizePreview.Mode.LANDSCAPE)) {
+                if (syncOrientation()) {
+                    updateAnchoredDot()
+                    refresh(force = true)
+                }
+            }
+        }
+    }
+
+    /** Lightweight config-change path: geometry + render only. The old
+     *  path ran onSettingsChanged (cache clears + tools-panel prewarm),
+     *  which added felt lag to every rotation. */
+    fun onConfigurationChanged() {
+        if (!attached) return
+        if (syncOrientation()) {
+            updateAnchoredDot()
+            refresh(force = true)
+        }
+        // Safety net for lagging bounds (1.4.12 portrait-exit case).
+        scheduleOrientationResync()
+    }
     fun scheduleOrientationResync() {
         if (!attached) return
         orientationResyncs.forEach { handler.removeCallbacks(it) }

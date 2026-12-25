@@ -172,7 +172,11 @@ class IslandAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        overlay?.onSettingsChanged()
+        // 1.4.18: rotation must be instant — geometry/render only, not
+        // the full settings path (cache clears + panel prewarm). The
+        // DisplayListener in the overlay covers 90<->270 flips, which
+        // may not produce a configuration change at all.
+        overlay?.onConfigurationChanged()
     }
 
     override fun onDestroy() {

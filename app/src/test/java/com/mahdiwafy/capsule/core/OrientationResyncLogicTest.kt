@@ -46,6 +46,28 @@ class OrientationResyncLogicTest {
         assertFalse(OrientationResyncLogic.needsRecompute(pw, ph, false, 0, 0, false))
     }
 
+    // 1.4.18: flip landscape-left <-> right is instant (DisplayListener),
+    // never waiting for the resync timers. Surface rotations: 0,1=90,2=180,3=270.
+    @Test fun landscapeFlipRecomputesImmediately() {
+        assertTrue(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(1, true, 3, false))
+        assertTrue(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(3, true, 1, false))
+    }
+
+    @Test fun portraitLandscapeAndReverseRecomputeImmediately() {
+        assertTrue(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(0, false, 1, false))
+        assertTrue(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(1, true, 0, false))
+        assertTrue(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(0, false, 2, false))
+    }
+
+    @Test fun sameRotationAndPreviewDoNotRecompute() {
+        assertFalse(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(1, true, 1, false))
+        assertFalse(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(0, false, 0, false))
+        // Forced-landscape customization preview owns geometry; a real
+        // rotation during preview must not fight it.
+        assertFalse(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(0, true, 1, true))
+        assertFalse(OrientationResyncLogic.rotationFlipNeedsImmediateRecompute(1, true, 9, false))
+    }
+
     @Test fun resyncScheduleCoversRotationLag() {
         val d = OrientationResyncLogic.RESYNC_DELAYS_MS
         assertTrue(d.isNotEmpty() && d.first() in 50..500 && d.last() in 1_000..5_000)

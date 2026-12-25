@@ -217,3 +217,5 @@ package + baris registrasinya.
   dua arah, rotasi adalah identitas geometri (bounds landscape
   kiri/kanan identik — tanpa cek rotasi geometri basi). Fallback
   ROTATION_270 = kamera-kiri itu TERBALIK, jangan ulangi.
+
+- **Flip landscape kiri<->kanan harus instan (1.4.18):** bounds + Configuration.orientation identik untuk ROTATION_90/270, onConfigurationChanged bisa tidak pernah fire; DisplayListener di IslandOverlay recompute+render frame yang sama (OrientationResyncLogic.rotationFlipNeedsImmediateRecompute). Jangan kembalikan flip ke timer resync; timer hanya jaring pengaman bounds lag. onConfigurationChanged jalur ringan, bukan onSettingsChanged.

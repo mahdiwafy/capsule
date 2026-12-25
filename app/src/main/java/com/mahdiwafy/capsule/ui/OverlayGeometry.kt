@@ -167,9 +167,11 @@ internal fun IslandOverlay.syncOrientation(): Boolean {
     val rotationNow = ctx.getSystemService(DisplayManager::class.java)
         ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
         ?: android.view.Surface.ROTATION_0
-    if (!forceLandscape && geo.landscape && rotationNow != geo.rotation &&
-        (rotationNow == android.view.Surface.ROTATION_90 ||
-            rotationNow == android.view.Surface.ROTATION_270)) {
+    // 1.4.18: ANY rotation change recomputes immediately (DisplayListener
+    // calls this in the same frame); bounds alone miss 90<->270 flips.
+    if (com.mahdiwafy.capsule.core.OrientationResyncLogic
+            .rotationFlipNeedsImmediateRecompute(
+                geo.rotation, geo.landscape, rotationNow, forceLandscape)) {
         geo = computeGeo(false)
         (compactGap.layoutParams as? LinearLayout.LayoutParams)?.width = geo.camGap
         compactGap.requestLayout()

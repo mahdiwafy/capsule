@@ -21,6 +21,27 @@ object OrientationResyncLogic {
      *  animation and bounds lag without polling forever. */
     val RESYNC_DELAYS_MS = longArrayOf(120L, 400L, 1_000L, 2_000L)
 
+    /**
+     * 1.4.18: landscape-left <-> landscape-right flip must be instant.
+     * Bounds and Configuration.orientation are identical for ROTATION_90
+     * and ROTATION_270, so onConfigurationChanged may never fire and the
+     * old path waited for the next refresh or the delayed resync timers
+     * above (Wafy 2026-12-25: flip "kurang instan"). A DisplayListener
+     * reports the rotation change immediately; this decides whether it
+     * needs an immediate geometry recompute + re-render. The delayed
+     * resync stays only as the bounds-lag safety net (portrait exit).
+     */
+    fun rotationFlipNeedsImmediateRecompute(
+        geoRotation: Int, geoLandscape: Boolean,
+        rotationNow: Int, forceLandscapePreview: Boolean,
+    ): Boolean {
+        if (forceLandscapePreview) return false
+        if (rotationNow == geoRotation) return false
+        // Any real rotation change recomputes now: 90<->270 flip,
+        // portrait<->landscape, and reverse-portrait alike.
+        return rotationNow in 0..3
+    }
+
     fun needsRecompute(
         geoScreenW: Int, geoScreenH: Int, geoLandscape: Boolean,
         boundsW: Int, boundsH: Int, forceLandscape: Boolean,
