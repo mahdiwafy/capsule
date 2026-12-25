@@ -121,6 +121,51 @@ object PillGeometryLogic {
     fun holeDistancePx(slotPx: Int, visualInsetPx: Int, contentExtentPx: Int): Int =
         slotPx - visualInsetPx - contentExtentPx
 
+    /** The one physical hole diameter for the current orientation
+     *  (1.4.24): landscape must size thickness/gap from the SIDE
+     *  cutout, not the portrait-filtered rect (which is absent in
+     *  landscape, so camD fell back to half the status bar and
+     *  compactH/endPad/content scale drifted from portrait). */
+    fun effectiveCamDPx(portraitCamDPx: Int, sideCamDPx: Int, landscape: Boolean): Int =
+        if (landscape) sideCamDPx else portraitCamDPx
+
+    /** The ONE pill length (1.4.24): natural length quantized
+     *  (4dp, anti-jiggle) then clamped between the shared user
+     *  min/max, screen/queue cap winning. Island width and
+     *  sidepill length both come from here with the SAME natural
+     *  length (actual widest content extent), so at the same
+     *  slider values both orientations get the same length and
+     *  therefore the same hole distances. Before, portrait sized
+     *  from measured content + camGap while the sidepill sized
+     *  from a per-kind estimate, so lengths — and with end
+     *  alignment, hole distances — differed. */
+    fun pillLengthPx(minPx: Int, maxPx: Int, capPx: Int,
+                     naturalPx: Int, quantizeStepPx: Int): Int {
+        val hi = minOf(maxPx, capPx).coerceAtLeast(1)
+        val lo = minOf(minPx, hi)
+        val quantized = if (quantizeStepPx <= 1) naturalPx
+            else ((naturalPx + quantizeStepPx / 2) / quantizeStepPx) * quantizeStepPx
+        return quantized.coerceIn(lo, hi)
+    }
+
+    /** Visual hole-edge distances (leading, trailing) of
+     *  end-aligned content in a pill of [lengthPx]: slot beyond
+     *  the hole is (length - camD)/2 in BOTH orientations (the
+     *  portrait camGap already contains the margin, so it must
+     *  not be subtracted again). Identical inputs give identical
+     *  distances island and sidepill, either landscape direction. */
+    fun holeDistancesPx(lengthPx: Int, camDPx: Int, endPadPx: Int,
+                        marginPx: Int, leadingExtentPx: Int,
+                        trailingExtentPx: Int): Pair<Int, Int> {
+        val slot = ((lengthPx - camDPx) / 2).coerceAtLeast(0)
+        val leadInset = endAlignedVisualInsetPx(
+            endPadPx, slot, marginPx, leadingExtentPx)
+        val trailInset = endAlignedVisualInsetPx(
+            endPadPx, slot, marginPx, trailingExtentPx)
+        return holeDistancePx(slot, leadInset, leadingExtentPx) to
+            holeDistancePx(slot, trailInset, trailingExtentPx)
+    }
+
     /** Content slot need scales with the one thickness (the old
      *  sidepill scaled by its own width / 42dp default). */
     fun contentEachPx(basePx: Int, thicknessPx: Int, referenceThicknessPx: Int): Int =

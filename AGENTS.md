@@ -135,7 +135,11 @@ package + baris registrasinya.
   camera margin = jarak minimum dari tepi lubang, padding ujung
   menyusut duluan di slot pendek; margin ujung trailing =
   leading secara visual 1.4.23 — konten berotasi diukur dulu,
-  jangan tebak ukuran layout WRAP_CONTENT), satu aturan padding ujung
+  jangan tebak ukuran layout WRAP_CONTENT; jarak lubang→konten
+  identik dua orientasi 1.4.24 — satu rumus panjang dari extent
+  asli terlebar, extent teks berotasi = lebar glyph, camD
+  landscape dari cutout samping, sideGap = lubang persis),
+  satu aturan padding ujung
   0,18× ketebalan, diameter
   circle ongoing = ketebalan dua orientasi (notch length − 2dp
   tetap untuk notch). Logika murni `core/PillGeometryLogic.kt`.

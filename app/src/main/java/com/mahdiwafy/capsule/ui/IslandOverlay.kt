@@ -782,7 +782,7 @@ class IslandOverlay(
         }
         // Landscape ongoing pill windows (kept 1x1/invisible in portrait).
         sideCol.addView(sideTop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        sideCol.addView(sideGap, LinearLayout.LayoutParams(1, geo.camGap))
+        sideCol.addView(sideGap, LinearLayout.LayoutParams(1, geo.camD)) // hole only (1.4.24)
         sideCol.addView(sideBottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         sidePill.addView(sideCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sidePill.addView(sideGhost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
@@ -857,7 +857,7 @@ class IslandOverlay(
         geo = computeGeo(previewMode == CustomizePreview.Mode.LANDSCAPE)
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap
         compactGap.requestLayout()
-        (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camGap
+        (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD // hole only (1.4.24)
         sideGap.requestLayout()
         lastKey = ""; lastSig = ""; sideSig = ""
         refresh()

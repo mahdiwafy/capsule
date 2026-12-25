@@ -79,7 +79,13 @@ Jangan klaim QC lolos.
   Margin ujung trailing = margin ujung leading secara visual
   (1.4.23): konten trailing berotasi diukur dulu (bukan tebakan
   ukuran layout), sel idle trailing rata ujung seperti konten
-  compact.
+  compact. Jarak visual tepi lubang ke konten identik island
+  dan sidepill pada nilai slider sama (1.4.24): satu rumus
+  panjang pill dari extent konten asli terlebar (bukan estimasi
+  per-kind sidepill), extent teks trailing berotasi = lebar
+  glyph-nya (bukan MATCH_PARENT = ketebalan), dan diameter
+  lubang/ketebalan landscape dari cutout samping (bukan
+  fallback status bar); sideGap selalu persis lubang.
   Tidak ada setting Width % / Circle size.
 - Circle antrean menyesuaikan ukuran pill/notch/sidepill
   otomatis. Tidak ada setting Circle size (dihapus 1.4.6).

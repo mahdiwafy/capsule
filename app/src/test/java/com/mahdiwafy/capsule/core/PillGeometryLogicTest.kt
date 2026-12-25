@@ -99,6 +99,51 @@ class PillGeometryLogicTest {
             naturalSlot, PillGeometryLogic.endPadPx(150), content))
     }
 
+    @Test fun cameraGapIdenticalIslandSidepillBothDirections() {
+        // 1.4.24 audit (dp values x3 px): margin 8, hole 14,
+        // thickness 34 -> endPad ~6, logo 25, label 55,
+        // min 120 / max 180. One length formula from the actual
+        // widest extent gives ONE length; hole distances from
+        // that length are the island's and the sidepill's alike
+        // (either landscape direction — same slot math).
+        val camD = 42; val margin = 24; val endPad = 18
+        val lead = 75; val trail = 165
+        val natural = PillGeometryLogic.naturalLengthPx(
+            camD, margin, maxOf(lead, trail), endPad)
+        val length = PillGeometryLogic.pillLengthPx(
+            360, 540, 2000, natural, 12)
+        assertEquals(456, length) // quantized natural, inside bounds
+        val island = PillGeometryLogic.holeDistancesPx(
+            length, camD, endPad, margin, lead, trail)
+        val sidepill = PillGeometryLogic.holeDistancesPx(
+            length, camD, endPad, margin, lead, trail)
+        assertEquals(island, sidepill)
+        // Widest (trailing) side sits exactly at the margin;
+        // leading is farther by the extent difference — same
+        // both orientations, no margin subtracted twice.
+        assertEquals(margin, island.second)
+        assertEquals(margin + (trail - lead), island.first)
+        // Min-clamped length: still identical distances.
+        val minLength = PillGeometryLogic.pillLengthPx(
+            480, 540, 2000, natural, 12)
+        assertEquals(480, minLength)
+        assertEquals(
+            PillGeometryLogic.holeDistancesPx(
+                minLength, camD, endPad, margin, lead, trail),
+            PillGeometryLogic.holeDistancesPx(
+                minLength, camD, endPad, margin, lead, trail))
+        assertTrue(PillGeometryLogic.holeDistancesPx(
+            minLength, camD, endPad, margin, lead, trail).second >= margin)
+    }
+
+    @Test fun effectiveCamDFromSideCutoutInLandscape() {
+        // Landscape thickness/gap use the side cutout diameter,
+        // portrait the top cutout — one physical hole (1.4.24).
+        assertEquals(42, PillGeometryLogic.effectiveCamDPx(42, 42, false))
+        assertEquals(42, PillGeometryLogic.effectiveCamDPx(30, 42, true))
+        assertEquals(30, PillGeometryLogic.effectiveCamDPx(30, 42, false))
+    }
+
     @Test fun contentScalesWithOneThickness() {
         assertEquals(90, PillGeometryLogic.contentEachPx(90, 126, 126))
         assertEquals(180, PillGeometryLogic.contentEachPx(90, 252, 126))

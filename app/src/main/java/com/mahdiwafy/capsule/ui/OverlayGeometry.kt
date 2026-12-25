@@ -55,36 +55,6 @@ internal fun IslandOverlay.computeGeo(forceLandscape: Boolean = false): IslandOv
     // Landscape poni: centred on the top edge, ignoring the side camera entirely.
     val cx = if (landscape) sw / 2 else cut?.centerX() ?: (sw / 2)
     val camCy = if (cut != null && cut.height() <= cut.width() * 1.3f) cut.centerY() else (cut?.let { it.top + camD / 2 } ?: (sbH / 2))
-
-    // Resting island = exactly the camera hole (black on black → invisible). Fine-tune with holeAdjust.
-    val idle = (camD + prefs.holeAdjust).coerceAtLeast(dp(4))
-    val baseH = (camD + dp(10)).coerceIn(dp(20), (sbH * 0.95f).roundToInt().coerceAtLeast(dp(20)))
-    // The compact pill always goes around the camera hole: at least 1 dp of black on each side (issue #3).
-    val compactH = (baseH * prefs.heightScale).roundToInt().coerceAtLeast(idle + dp(2))
-    val compactW = (compactH * 2.6f).roundToInt().coerceAtLeast(camD + dp(14)) // 1.4.6: no Width % setting
-    // The window's top is the compact pill's top; smaller shapes are centred on the camera inside it.
-    val top = if (landscape) 0 else max(0, camCy - compactH / 2)
-    IslandDebug.geometry = "statusBar=${sbH}px cutout=${cut?.toShortString() ?: "none"} cam=${camD}px idle=${idle}px compact=${compactW}x${compactH}px landscape=$landscape"
-    // Pop-up width (Settings → Look → Pop-ups): narrow, standard (today's) or wide.
-    // In landscape the poni card keeps a portrait-like width instead of spanning the long edge.
-    // Landscape poni: wider and shorter beats tall — the long edge has room sideways,
-    // while height is what covers the video/game underneath.
-    // Margin formula: margin = top-edge distance to the expanded card's
-    // top (compact top + user offset Y, clamped 8..28dp; pop-up width
-    // setting scales the margin), expanded width = screenW - 2*margin,
-    // so left = right = top margin. Landscape keeps its width cap (a
-    // full-width card would be absurd there) with a 16dp top margin.
-    val expandedMargin = if (landscape) dp(12)
-        else MorphLogic.expandedMarginPx(top, dp(prefs.offsetY), prefs.popupWidth, dp(8), dp(28))
-    val expandedW = if (landscape) when (prefs.popupWidth) { 0 -> dp(340); 2 -> dp(420); else -> dp(380) } // 1.3.6: was 470/560/640, mostly empty right side
-        .coerceAtMost(sw - 2 * expandedMargin)
-    else sw - 2 * expandedMargin
-    binder.expandedScale = when {
-        landscape && prefs.popupLargeText -> 1.02f
-        landscape -> 0.92f // 1.3.6: narrower card, text back near portrait size
-        prefs.popupLargeText -> 1.18f
-        else -> 1f
-    }
     // In landscape the punch-hole sits on a side edge: find its rect there so ongoing
     // activities can stay at the camera, exactly where portrait puts them.
     val sideCut = if (actualLandscape) try {
@@ -120,13 +90,51 @@ internal fun IslandOverlay.computeGeo(forceLandscape: Boolean = false): IslandOv
         (sideCut?.let { minOf(it.width(), it.height()) }?.takeIf { it >= dp(5) } ?: camD)
             .coerceAtMost(maxCam)
     else camD
+    // 1.4.24: one physical hole — landscape thickness/gap derive
+    // from the SIDE cutout diameter, portrait from the top cutout.
+    // Before, landscape compactH came from the portrait-filtered
+    // rect (absent sideways -> status-bar fallback), so thickness,
+    // end pad and content scale differed from portrait and the
+    // camera margin looked different at the same slider value.
+    val effCamD = com.mahdiwafy.capsule.core.PillGeometryLogic
+        .effectiveCamDPx(camD, sideCamD, landscape)
+    // Resting island = exactly the camera hole (black on black → invisible). Fine-tune with holeAdjust.
+    val idle = (effCamD + prefs.holeAdjust).coerceAtLeast(dp(4))
+    val baseH = (effCamD + dp(10)).coerceIn(dp(20), (sbH * 0.95f).roundToInt().coerceAtLeast(dp(20)))
+    // The compact pill always goes around the camera hole: at least 1 dp of black on each side (issue #3).
+    val compactH = (baseH * prefs.heightScale).roundToInt().coerceAtLeast(idle + dp(2))
+    val compactW = (compactH * 2.6f).roundToInt().coerceAtLeast(effCamD + dp(14)) // 1.4.6: no Width % setting
+    // The window's top is the compact pill's top; smaller shapes are centred on the camera inside it.
+    val top = if (landscape) 0 else max(0, camCy - compactH / 2)
+    IslandDebug.geometry = "statusBar=${sbH}px cutout=${cut?.toShortString() ?: "none"} cam=${effCamD}px idle=${idle}px compact=${compactW}x${compactH}px landscape=$landscape"
+
+    // Pop-up width (Settings → Look → Pop-ups): narrow, standard (today's) or wide.
+    // In landscape the poni card keeps a portrait-like width instead of spanning the long edge.
+    // Landscape poni: wider and shorter beats tall — the long edge has room sideways,
+    // while height is what covers the video/game underneath.
+    // Margin formula: margin = top-edge distance to the expanded card's
+    // top (compact top + user offset Y, clamped 8..28dp; pop-up width
+    // setting scales the margin), expanded width = screenW - 2*margin,
+    // so left = right = top margin. Landscape keeps its width cap (a
+    // full-width card would be absurd there) with a 16dp top margin.
+    val expandedMargin = if (landscape) dp(12)
+        else MorphLogic.expandedMarginPx(top, dp(prefs.offsetY), prefs.popupWidth, dp(8), dp(28))
+    val expandedW = if (landscape) when (prefs.popupWidth) { 0 -> dp(340); 2 -> dp(420); else -> dp(380) } // 1.3.6: was 470/560/640, mostly empty right side
+        .coerceAtMost(sw - 2 * expandedMargin)
+    else sw - 2 * expandedMargin
+    binder.expandedScale = when {
+        landscape && prefs.popupLargeText -> 1.02f
+        landscape -> 0.92f // 1.3.6: narrower card, text back near portrait size
+        prefs.popupLargeText -> 1.18f
+        else -> 1f
+    }
     // 1.4.21 island = sidepill: camGap is the hole plus the shared
     // camera margin on both sides, so island content starts near
     // the camera exactly like sidepill content (notch overrides
     // its gap in OverlayRender; notch is a separate surface).
     return IslandOverlay.Geo(sw, sh, cx, top, idle, idle,
-        camD + dp(prefs.cameraMarginDp) * 2, expandedW, compactH, compactW, landscape,
-        camSideLeft, camCenterY, sideCamD, camCenterX, expandedMargin, rotation)
+        effCamD + dp(prefs.cameraMarginDp) * 2, expandedW, compactH, compactW, landscape,
+        camSideLeft, camCenterY, effCamD, camCenterX, expandedMargin, rotation)
 }
 
 // ------------------------------------------------------------------ state machine
@@ -180,7 +188,7 @@ internal fun IslandOverlay.syncOrientation(): Boolean {
         geo = computeGeo(false)
         (compactGap.layoutParams as? LinearLayout.LayoutParams)?.width = geo.camGap
         compactGap.requestLayout()
-        (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camGap
+        (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camD // hole only, margin is host space (1.4.24)
         sideGap.requestLayout()
         lastKey = ""; lastSig = ""; sideSig = ""
         return true
@@ -191,7 +199,7 @@ internal fun IslandOverlay.syncOrientation(): Boolean {
     geo = computeGeo(forceLandscape)
     (compactGap.layoutParams as? LinearLayout.LayoutParams)?.width = geo.camGap
     compactGap.requestLayout()
-    (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camGap
+    (sideGap.layoutParams as? LinearLayout.LayoutParams)?.height = geo.camD // hole only, margin is host space (1.4.24)
     sideGap.requestLayout()
     lastKey = ""; lastSig = ""; sideSig = ""
     return true

@@ -353,10 +353,17 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 // on the real pill at the punch hole (1.4.5).
                 val exactW = if (isPreviewId(act.id)) CustomizePreviewLogic.exactWidthPx(
                     previewFocus, dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp)) else null
-                val w = exactW ?: MorphLogic.clampPillWidthPx(
-                    MorphLogic.quantizePx(MorphLogic.compactWidthPx(
-                        leftNeed, rightNeed, g.camGap, minOf(minW, maxW), maxW), dp(4)),
-                    minOf(minW, maxW), maxW)
+                // One length formula with the sidepill (1.4.24):
+                // natural length from the actual widest content
+                // extent (= old compactWidthPx when need-driven),
+                // same 4dp quantize, same shared min/max clamp —
+                // so island and sidepill get the same length and
+                // the same visual camera margin for one activity.
+                val naturalW = com.mahdiwafy.capsule.core.PillGeometryLogic
+                    .naturalLengthPx(g.camD, dp(prefs.cameraMarginDp),
+                        maxOf(leftNeed, rightNeed) - sidePad, sidePad)
+                val w = exactW ?: com.mahdiwafy.capsule.core.PillGeometryLogic
+                    .pillLengthPx(minOf(minW, maxW), maxW, maxW, naturalW, dp(4))
                 lockHost(compactRow, w, g.compactH)
                 animateTo(w, g.compactH, pillRadius(g.compactH))
             }

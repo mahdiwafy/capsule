@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.animation.doOnEnd
 import androidx.core.view.isVisible
 import com.mahdiwafy.capsule.core.IslandActivity
@@ -159,13 +160,24 @@ internal fun IslandOverlay.renderSide() {
     // sits in the middle (gap = camD + 6dp), icon in the slot above
     // it, timer/text in the slot below; the old fixed 140/180/160dp
     // (poni21) left long empty ends around a small icon and timer.
-    val contentEach = com.mahdiwafy.capsule.core.PillGeometryLogic.contentEachPx(
-        when (a.kind) {
-            Kind.MEDIA, Kind.PROGRESS -> dp(24) // icon + equaliser/ring
-            Kind.TIMER, Kind.CALL -> dp(38) // rotated chrono text
-            Kind.NAVIGATION, Kind.LIVE -> dp(42) // rotated short text
-            else -> dp(30)
-        }, geo.compactH, dp(Prefs.SIDE_PILL_DEFAULT_DP))
+    // 1.4.24: ACTUAL content extents, same as portrait needs —
+    // the old per-kind estimate (24-42dp scaled) sized the
+    // sidepill differently from the island for the same
+    // activity, and with end alignment a different length means
+    // a different visual camera margin at the same slider.
+    // Trailing text extent is its glyph width (capped like
+    // portrait), NOT its MATCH_PARENT layout width (= pill
+    // thickness), which truncated/measured it wrong sideways.
+    val contentSize = (geo.compactH * 0.74f).roundToInt()
+    val trailingChild = trailingHost.getChildAt(0)
+    val trailingExtent = when (trailingChild) {
+        is TextView -> minOf(
+            trailingChild.paint.measureText(trailingChild.text.toString())
+                .roundToInt() + 1, dp(120))
+        else -> trailingChild?.layoutParams?.width?.takeIf { it > 0 }
+            ?: contentSize
+    }
+    val contentEach = maxOf(contentSize, trailingExtent)
     // 1.4.16: length is content-sized between the user's
     // minimum/maximum length bounds, like the portrait pill
     // width and the notch width — the sidepill was the one
@@ -181,12 +193,15 @@ internal fun IslandOverlay.renderSide() {
         com.mahdiwafy.capsule.core.CustomizePreviewLogic.exactSideLengthPx(
             previewFocus, dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp))
     else null
+    // One length formula with portrait (1.4.24): same natural
+    // length, same 4dp quantize, same shared min/max clamp.
     val h = exactLength?.coerceIn(1, lengthCap)
-        ?: MorphLogic.sidePillLengthPx(
-            dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp),
+        ?: com.mahdiwafy.capsule.core.PillGeometryLogic.pillLengthPx(
+            dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp), lengthCap,
             com.mahdiwafy.capsule.core.PillGeometryLogic.naturalLengthPx(
                 geo.camD, dp(prefs.cameraMarginDp), contentEach,
-                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH)), lengthCap)
+                com.mahdiwafy.capsule.core.PillGeometryLogic.endPadPx(geo.compactH)),
+            dp(4))
     // End-aligned content (1.4.22, Wafy Word analogy: rata
     // ujung, not rata tengah): logo aligns to the leading end,
     // label to the trailing end, empty space around the camera
@@ -205,6 +220,10 @@ internal fun IslandOverlay.renderSide() {
         lp.gravity = (if (outerTop) Gravity.TOP else Gravity.BOTTOM) or
             Gravity.CENTER_HORIZONTAL
         val trailing = host === trailingHost
+        // Rotated text: layout width maps onto the pill axis, so
+        // it must be the glyph extent (like portrait), not
+        // MATCH_PARENT = thickness (1.4.24).
+        if (trailing && child is TextView) lp.width = trailingExtent
         child.rotation = if (trailing)
             com.mahdiwafy.capsule.core.PillOrientationLogic
                 .sideTrailingRotationDeg(geo.camSideLeft)
