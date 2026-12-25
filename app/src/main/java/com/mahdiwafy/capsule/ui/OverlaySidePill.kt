@@ -209,8 +209,21 @@ internal fun IslandOverlay.renderSide() {
             com.mahdiwafy.capsule.core.PillOrientationLogic
                 .sideTrailingRotationDeg(geo.camSideLeft)
         else com.mahdiwafy.capsule.core.PillOrientationLogic.sideLogoRotationDeg()
-        val layoutW = if (lp.width > 0) lp.width else geo.compactH
-        val layoutH = if (lp.height > 0) lp.height else dp(20)
+        // 1.4.23: measure the child, never guess its size. The
+        // trailing label/timer is MATCH_PARENT x WRAP_CONTENT, so
+        // the old fallbacks (compactH x dp(20)) fed a wrong layout
+        // height into the rotated-inset math and its visual end
+        // margin came out a few dp tighter than the leading
+        // logo's end pad. MATCH_PARENT measures at the host width
+        // (= pill thickness); WRAP_CONTENT measures naturally
+        // (the call Answer pill is far wider than the thickness).
+        val widthSpec = if (lp.width == FrameLayout.LayoutParams.MATCH_PARENT)
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
+        else View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        child.measure(widthSpec,
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val layoutW = if (lp.width > 0) lp.width else child.measuredWidth
+        val layoutH = if (lp.height > 0) lp.height else child.measuredHeight
         val inset = com.mahdiwafy.capsule.core.PillOrientationLogic
             .sideEndAlignedInsetPx(
                 if (trailing) layoutW else layoutH, layoutH,

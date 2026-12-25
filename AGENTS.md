@@ -133,7 +133,9 @@ package + baris registrasinya.
   0–80 default 8; alignment rata ujung 1.4.22 — logo rata ujung
   leading, label rata ujung trailing, bukan rata tengah;
   camera margin = jarak minimum dari tepi lubang, padding ujung
-  menyusut duluan di slot pendek), satu aturan padding ujung
+  menyusut duluan di slot pendek; margin ujung trailing =
+  leading secara visual 1.4.23 — konten berotasi diukur dulu,
+  jangan tebak ukuran layout WRAP_CONTENT), satu aturan padding ujung
   0,18× ketebalan, diameter
   circle ongoing = ketebalan dua orientasi (notch length − 2dp
   tetap untuk notch). Logika murni `core/PillGeometryLogic.kt`.

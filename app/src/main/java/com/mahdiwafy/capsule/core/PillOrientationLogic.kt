@@ -125,6 +125,19 @@ object PillOrientationLogic {
     fun sideEndInsetPx(visualExtentPx: Int, layoutHeightPx: Int, padPx: Int): Int =
         padPx + maxOf(0, (visualExtentPx - layoutHeightPx) / 2)
 
+    /** Visual margin from the pill end that a layout inset actually
+     *  produces for rotated content (1.4.23): the inverse of
+     *  [sideEndInsetPx]. The trailing label/timer must be measured
+     *  first — feeding a guessed layout height (the old dp(20)
+     *  fallback for WRAP_CONTENT) made its visual end margin
+     *  endPad + (actualHeight - 20dp)/2, a few dp tighter than the
+     *  leading logo's endPad, in both landscape directions. With
+     *  measured extents this returns exactly the end pad, matching
+     *  the leading end and the portrait island. */
+    fun visualEndMarginPx(layoutInsetPx: Int, visualExtentPx: Int,
+                          layoutHeightPx: Int): Int =
+        layoutInsetPx - maxOf(0, (visualExtentPx - layoutHeightPx) / 2)
+
     /** Side pill window X: centred on the camera, clamped with the
      *  SAME margin on both landscape directions (the old branch
      *  clamped left and right differently). */

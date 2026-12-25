@@ -1,5 +1,10 @@
 # Changelog
 
+## Capsule 1.4.23 (25 Dec 2026): trailing end margin equals leading
+- Wafy suspected the trailing end margin was wrong in landscape and portrait after 1.4.22 end alignment; he was right. Sidepill: the rotated trailing label/timer (MATCH_PARENT x WRAP_CONTENT) fed guessed layout fallbacks (thickness x dp(20)) into the inset math, so its visual end margin was endPad + (actualTextHeight - 20dp)/2 — a few dp tighter than the leading logo's end pad, both landscape directions; a WRAP_CONTENT call Answer pill would overflow worse. The child is now measured (MATCH_PARENT at host width, WRAP naturally) before the inset is computed.
+- Portrait idle info pill: the trailing cell row left-aligned inside its MATCH_PARENT host, so its end margin was the whole leftover slot instead of the end pad; the row now end-aligns like compact trailing content.
+- Pure PillOrientationLogic.visualEndMarginPx (inverse of sideEndInsetPx) + unit test: trailing visual end margin == leading end pad for short/long label, timer, equaliser and ring sizes, and both ends shrink identically in a short host. Camera-margin minimum unchanged.
+
 ## Capsule 1.4.22 (25 Dec 2026): end-aligned content, camera margin is the minimum
 - Wafy (Word analogy: rata kiri/kanan, not rata tengah): island/sidepill content clustered around the camera centre since 1.4.20/1.4.21; margin was fine, the start point was wrong. Content is now end-aligned — logo aligns to the leading end, label to the trailing end, empty space around the camera in the middle — identical on island (portrait) and sidepill (both landscape directions, logo upright, label rotated).
 - Camera margin is now the MINIMUM distance from the hole edge, not the start offset: natural length still grows inside min/max to honour it, and in a short slot the end pad (0.18x thickness) shrinks first before the margin is violated; content never overlaps the hole or overflows the rounded end (island gap = hole + 2x margin is preserved even at the width cap).

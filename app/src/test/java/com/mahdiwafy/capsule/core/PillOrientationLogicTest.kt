@@ -85,6 +85,44 @@ class PillOrientationLogicTest {
         assertEquals(15 + 36, PillOrientationLogic.sideEndAlignedInsetPx(126, 54, 15, 300, 24))
     }
 
+    @Test fun trailingVisualEndMarginEqualsLeading() {
+        // 1.4.23 (Wafy: trailing end margin wrong, landscape and
+        // portrait): with MEASURED extents the rotated trailing
+        // content's visual end margin is exactly the end pad —
+        // the same as the upright leading logo — for short and
+        // long labels/timers alike, roomy host.
+        val endPad = 15; val host = 300; val margin = 24
+        // Leading logo 60x60 upright.
+        val leadingInset = PillOrientationLogic.sideEndAlignedInsetPx(
+            60, 60, endPad, host, margin)
+        assertEquals(endPad, PillOrientationLogic.visualEndMarginPx(
+            leadingInset, 60, 60))
+        // Trailing label/timer measured sizes (width x height):
+        // short timer, long label, equaliser, progress ring.
+        for ((w, h) in listOf(90 to 45, 126 to 54, 200 to 48, 51 to 42, 48 to 48)) {
+            val inset = PillOrientationLogic.sideEndAlignedInsetPx(
+                w, h, endPad, host, margin)
+            assertEquals("trailing ${w}x$h", endPad,
+                PillOrientationLogic.visualEndMarginPx(inset, w, h))
+        }
+        // The old guessed layout height (dp(20) fallback, here 60px
+        // for a 45px-tall label) broke the symmetry by
+        // (actual - guessed)/2 — the bug being fixed.
+        val guessedInset = PillOrientationLogic.sideEndAlignedInsetPx(
+            90, 60, endPad, host, margin)
+        assertEquals(endPad - 7, PillOrientationLogic.visualEndMarginPx(
+            guessedInset, 90, 45))
+        // Short host: pad shrinks for camera margin, both ends
+        // shrink by the same rule (leading extent = trailing).
+        val shortLeading = PillOrientationLogic.sideEndAlignedInsetPx(
+            60, 60, endPad, 90, margin)
+        val shortTrailing = PillOrientationLogic.sideEndAlignedInsetPx(
+            60, 45, endPad, 90, margin)
+        assertEquals(
+            PillOrientationLogic.visualEndMarginPx(shortLeading, 60, 60),
+            PillOrientationLogic.visualEndMarginPx(shortTrailing, 60, 45))
+    }
+
     @Test fun sideEndInsetPinsVisualEnd() {
         // Upright logo: visual extent = layout height, just the pad.
         assertEquals(15, PillOrientationLogic.sideEndInsetPx(60, 60, 15))

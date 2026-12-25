@@ -76,6 +76,10 @@ Jangan klaim QC lolos.
   minimum tetap dihormati, dan di slot pendek padding ujung
   (0,18× ketebalan) menyusut duluan sebelum margin dilanggar,
   konten tidak overlap lubang dan tidak overflow ujung membulat.
+  Margin ujung trailing = margin ujung leading secara visual
+  (1.4.23): konten trailing berotasi diukur dulu (bukan tebakan
+  ukuran layout), sel idle trailing rata ujung seperti konten
+  compact.
   Tidak ada setting Width % / Circle size.
 - Circle antrean menyesuaikan ukuran pill/notch/sidepill
   otomatis. Tidak ada setting Circle size (dihapus 1.4.6).

@@ -637,12 +637,17 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun bindIdle(l: com.mahdiwafy.capsule.core.IdleInfo.Cell?, r: com.mahdiwafy.capsule.core.IdleInfo.Cell?, left: FrameLayout, right: FrameLayout, size: Int) {
         left.removeAllViews(); right.removeAllViews()
         l?.let { left.addView(idleCell(it, size), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)) }
-        r?.let { right.addView(idleCell(it, size), trailingParams()) }
+        r?.let { right.addView(idleCell(it, size, alignEnd = true), trailingParams()) }
     }
 
-    private fun idleCell(c: com.mahdiwafy.capsule.core.IdleInfo.Cell, size: Int): View {
+    private fun idleCell(c: com.mahdiwafy.capsule.core.IdleInfo.Cell, size: Int, alignEnd: Boolean = false): View {
         val color = when { c.warn -> Colors.RED; c.good -> Colors.GREEN; else -> pal.fg }
-        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        // 1.4.23: the trailing idle cell sits in a MATCH_PARENT
+        // host (trailingParams), so the row itself must end-align
+        // its children — before, they left-aligned inside the
+        // full-width row and the trailing end margin was the
+        // whole leftover slot, not the end pad like leading.
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = (if (alignEnd) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         c.icon?.let { ic ->
             val res = when (ic) {
                 com.mahdiwafy.capsule.core.IdleInfo.Icon.BATTERY -> R.drawable.ic_battery
