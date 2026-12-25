@@ -239,6 +239,40 @@ class PillGeometryLogicTest {
             end, 105, margin, 75))
     }
 
+    @Test fun ellipsizedFirstWordStaysAtCameraMargin() {
+        // 1.4.28 (px, x3): Wafy — trailing stays rata ujung, but
+        // a really long Telegram notification first word shifted
+        // and the camera margin felt wider; WhatsApp long and
+        // hotspot short were right. Pill max-clamped 180dp=540,
+        // hole 42, slot 249, camera margin 18 (slider 6dp), end
+        // margin 18. Text area = 249-18-18 = 213.
+        val slot = 249; val margin = 18; val end = 18
+        val area = PillGeometryLogic.trailingTextAreaPx(slot, margin, end)
+        assertEquals(213, area)
+        // Ellipsize slack (word-boundary break / capped extent):
+        // WhatsApp-like line 207 wide (slack 6), Telegram-like
+        // line 186 wide (slack 27). End-aligned, all slack sits
+        // on the camera side: first letter margin+slack.
+        assertEquals(24, PillGeometryLogic
+            .ellipsizedFirstLetterDistancePx(margin, area - 207, false))
+        assertEquals(45, PillGeometryLogic
+            .ellipsizedFirstLetterDistancePx(margin, area - 186, false))
+        // Anchored start + character-wise fill: first letter
+        // exactly at the camera margin however long the text,
+        // ellipsis at the end margin (area fills the slot).
+        for (slack in listOf(0, 6, 27, 120)) assertEquals(margin,
+            PillGeometryLogic.ellipsizedFirstLetterDistancePx(
+                margin, slack, true))
+        // Short hotspot-like text (135 < area) never truncates:
+        // end alignment untouched, first letter rata ujung.
+        assertEquals(margin + (area - 135), PillGeometryLogic
+            .ellipsizedFirstLetterDistancePx(margin, area - 135, false))
+        // Sidepill: same slot/margin/end numbers either
+        // direction give the same area and first-letter distance.
+        assertEquals(area, PillGeometryLogic
+            .trailingTextAreaPx(slot, margin, end))
+    }
+
     @Test fun queueCircleAxisEqualsPillAxisBothWays() {
         // 1.4.26 audit (px, density x3): thickness/diameter 126
         // (42dp), sidepill edge margin 18 (6dp), screen 2340 wide,

@@ -194,6 +194,36 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
      * old WRAP_CONTENT label measured past its slot on long titles
      * ("GDGOC UNES..." disappearing behind the camera).
      */
+    /**
+     * Ellipsize trailing text character-wise to fill [slotWidthPx]
+     * and anchor it at the slot START (camera side), 1.4.28:
+     * Android's own ellipsize can leave slack (word-boundary
+     * break, or the capped 120dp extent narrower than the slot)
+     * and end-aligned text puts all slack on the camera side —
+     * Wafy's long Telegram notification first word shifted away
+     * from the hole while WhatsApp/hotspot sat right. Truncated
+     * text now starts exactly at the camera margin and its
+     * ellipsis ends at the end margin. Returns false (text and
+     * end alignment untouched) when the text already fits.
+     */
+    fun ellipsizeTrailingToSlot(tv: TextView, slotWidthPx: Int): Boolean {
+        val text = tv.text?.toString().orEmpty()
+        if (text.isEmpty() || slotWidthPx <= 0) return false
+        if (tv.paint.measureText(text) <= slotWidthPx) return false
+        val ellipsis = "\u2026"
+        var lo = 0; var hi = text.length
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (tv.paint.measureText(text.substring(0, mid) + ellipsis) <= slotWidthPx) lo = mid
+            else hi = mid - 1
+        }
+        var cut = lo
+        while (cut > 0 && Character.isHighSurrogate(text[cut - 1])) cut--
+        tv.text = text.substring(0, cut).trimEnd() + ellipsis
+        tv.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        return true
+    }
+
     private fun trailingParams() = FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL
     )

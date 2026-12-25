@@ -241,11 +241,21 @@ internal fun IslandOverlay.renderSide() {
         // Rotated text: layout width maps onto the pill axis, so
         // it must be the glyph extent (like portrait), not
         // MATCH_PARENT = thickness (1.4.24).
-        if (trailing && child is TextView) lp.width =
-            if (a.chronoBase > 0) trailingExtent
-            else minOf(trailingExtent,
-                (hostH - effectiveEnd - dp(prefs.cameraMarginDp))
-                    .coerceAtLeast(dp(24)))
+        if (trailing && child is TextView) {
+            if (a.chronoBase > 0) lp.width = trailingExtent
+            else {
+                // 1.4.28: same as island — truncated text fills
+                // the whole slot area (not the capped 120dp
+                // extent) anchored at the camera side, so its
+                // first letter sits at the camera margin and the
+                // ellipsis at the end margin in both directions.
+                val textArea = com.mahdiwafy.capsule.core.PillGeometryLogic
+                    .trailingTextAreaPx(hostH, dp(prefs.cameraMarginDp), effectiveEnd)
+                    .coerceAtLeast(dp(24))
+                lp.width = if (binder.ellipsizeTrailingToSlot(child, textArea))
+                    textArea else minOf(trailingExtent, textArea)
+            }
+        }
         child.rotation = if (trailing)
             com.mahdiwafy.capsule.core.PillOrientationLogic
                 .sideTrailingRotationDeg(geo.camSideLeft)

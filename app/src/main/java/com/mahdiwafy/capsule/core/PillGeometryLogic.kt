@@ -187,6 +187,34 @@ object PillGeometryLogic {
                              marginPx: Int, fixedExtentPx: Int): Int =
         endAlignedVisualInsetPx(endMarginPx, slotPx, marginPx, fixedExtentPx)
 
+    /** Text area inside a trailing slot: slot beyond the hole,
+     *  minus the camera margin at its inner edge and the
+     *  effective end margin at its outer edge. Ellipsized text
+     *  must fill exactly this area (1.4.28). */
+    fun trailingTextAreaPx(slotPx: Int, marginPx: Int,
+                           effectiveEndMarginPx: Int): Int =
+        maxOf(0, slotPx - marginPx - effectiveEndMarginPx)
+
+    /**
+     * First-letter distance from the hole edge for ellipsized
+     * trailing text (1.4.28, Wafy: Telegram long notification
+     * first word shifted, camera margin felt wider, while
+     * WhatsApp long and hotspot short were right). Android's
+     * ellipsize can leave slack between the ellipsized line and
+     * the slot width (word-boundary break / capped 120dp extent
+     * narrower than the slot); end-aligned (rata ujung) text
+     * puts ALL that slack on the camera side, so the first
+     * letter sits margin + slack from the hole, varying per
+     * notification. Anchoring truncated text at the slot start
+     * (camera side) and ellipsizing it character-wise to fill
+     * the slot puts the first letter exactly at the camera
+     * margin and the ellipsis at the end margin, however long
+     * the original text was. Short text keeps end alignment.
+     */
+    fun ellipsizedFirstLetterDistancePx(marginPx: Int, slackPx: Int,
+                                        anchoredStart: Boolean): Int =
+        marginPx + if (anchoredStart) 0 else maxOf(0, slackPx)
+
     /** Visual distance from the hole edge to end-aligned content
      *  in a slot; >= margin whenever the slot can hold it. */
     fun holeDistancePx(slotPx: Int, visualInsetPx: Int, contentExtentPx: Int): Int =

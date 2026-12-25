@@ -403,12 +403,27 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                     .effectiveEndMarginPx(sidePad,
                         ((w - g.camD) / 2).coerceAtLeast(0),
                         dp(prefs.cameraMarginDp), fixedEach)
+                // 1.4.28: truncated trailing text anchors at the
+                // camera margin and fills its slot character-wise,
+                // so the first letter does not shift with ellipsize
+                // slack (long Telegram vs WhatsApp/hotspot). Short
+                // text keeps rata-ujung end alignment untouched.
+                var trailInkNow = trailInk
+                val trailChild = compactRight.getChildAt(0)
+                if (trailChild is android.widget.TextView && act.chronoBase <= 0) {
+                    val slot = ((w - g.camD) / 2).coerceAtLeast(0)
+                    val textArea = com.mahdiwafy.capsule.core.PillGeometryLogic
+                        .trailingTextAreaPx(slot, dp(prefs.cameraMarginDp), effectiveEnd)
+                    if (binder.ellipsizeTrailingToSlot(trailChild, textArea + trailInk))
+                        trailInkNow = InkBounds.inkInsetPx(
+                            trailChild, InkBounds.Edge.RIGHT)
+                }
                 compactLeft.setPadding(
                     com.mahdiwafy.capsule.core.PillGeometryLogic
                         .inkCompensatedInsetPx(effectiveEnd, leadInk), 0, 0, 0)
                 compactRight.setPadding(0, 0,
                     com.mahdiwafy.capsule.core.PillGeometryLogic
-                        .inkCompensatedInsetPx(effectiveEnd, trailInk), 0)
+                        .inkCompensatedInsetPx(effectiveEnd, trailInkNow), 0)
                 lockHost(compactRow, w, g.compactH)
                 animateTo(w, g.compactH, pillRadius(g.compactH))
             }
