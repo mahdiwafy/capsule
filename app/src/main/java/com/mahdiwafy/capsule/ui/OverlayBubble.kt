@@ -35,19 +35,20 @@ internal fun IslandOverlay.applyBubble(host: FrameLayout, v: FloatArray) {
  */
 internal fun IslandOverlay.applyBubblePositions() {
     if (!geoInitialized || bubbleW <= 0) return
-    val size = (bubbleW - dp(6)).coerceAtLeast(1)
+    val gap = dp(com.mahdiwafy.capsule.core.PillGeometryLogic.QUEUE_CIRCLE_GAP_DP)
+    val size = (bubbleW - gap).coerceAtLeast(1)
     val centre = geo.cx + if (geo.landscape) 0 else dp(prefs.offsetX)
     val maxOffset = minOf(centre, geo.screenW - centre) - dp(4) - size / 2
     // 1.4.2: expanded -> circles stack BEHIND the pill (fully
     // inside its width, invisible), never shifted out to the corner.
     val offset = if (mode == IslandOverlay.Mode.EXPANDED)
         MorphLogic.expandedCircleOffsetPx(curW.coerceAtLeast(1), size)
-    else MorphLogic.circleCenterOffsetPx(curW.coerceAtLeast(1), size, dp(6), maxOffset)
+    else MorphLogic.circleCenterOffsetPx(curW.coerceAtLeast(1), size, gap, maxOffset)
     // Host is bubbleW wide (circle + 6dp gap on the pill side);
     // host centre sits bubbleW/2 - size/2 = 3dp beyond the circle
     // centre toward the pill... circle is flush with the host's
     // inner edge, so host centre = circle centre ∓ 3dp.
-    val hostOffset = offset + dp(3)
+    val hostOffset = offset + gap / 2
     leftBubble.translationX = -hostOffset.toFloat()
     bubble.translationX = hostOffset.toFloat()
     // Call-circle touch target follows the left circle exactly.

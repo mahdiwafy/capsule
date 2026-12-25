@@ -112,6 +112,34 @@ object PillGeometryLogic {
      *  (Notch circles stay notch length - 2dp; notch is separate.) */
     fun circleDiameterPx(thicknessPx: Int): Int = thicknessPx
 
+    /** ONE gap between pill end and ongoing queue circle, island
+     *  and sidepill alike (portrait was 6dp, sidepill 8dp). */
+    const val QUEUE_CIRCLE_GAP_DP = 6
+
+    /** Cross-axis start of the queue circle: centred on the PILL's
+     *  axis, never on the camera axis (1.4.26, Wafy: "bukan side
+     *  pill-nya tapi circle-nya"). The sidepill window X is clamped
+     *  6dp off the screen edge, so near the side camera its axis
+     *  sits inward of the hole centre; the old circle derived its X
+     *  from the hole centre with only a 0 clamp, leaving its axis
+     *  up to the full 6dp edge margin off the sidepill axis (both
+     *  landscape directions). Portrait island/circle share this
+     *  formula on the vertical axis. Diameter = thickness, so the
+     *  circle start equals the pill cross-axis start exactly. */
+    fun queueCircleCrossAxisPx(pillCrossStartPx: Int, thicknessPx: Int,
+                               circleDiameterPx: Int): Int =
+        pillCrossStartPx + (thicknessPx - circleDiameterPx) / 2
+
+    /** Sidepill queue-circle window X, derived from the SAME
+     *  clamped pill X setSideWindow uses — the pill never moves,
+     *  the circle aligns to it. */
+    fun sideQueueCircleXPx(camCenterXPx: Int, thicknessPx: Int,
+                           screenWPx: Int, edgeMarginPx: Int): Int =
+        queueCircleCrossAxisPx(
+            PillOrientationLogic.sidePillXPx(
+                camCenterXPx, thicknessPx, screenWPx, edgeMarginPx),
+            thicknessPx, circleDiameterPx(thicknessPx))
+
     /** Rotated geometry: island (length x thickness), sidepill is
      *  the same pair swapped. Returns (widthPx, heightPx). */
     fun rotatedSizePx(lengthPx: Int, thicknessPx: Int, landscape: Boolean): Pair<Int, Int> =

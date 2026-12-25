@@ -99,6 +99,14 @@ Jangan klaim QC lolos.
   Tidak ada setting Width % / Circle size.
 - Circle antrean menyesuaikan ukuran pill/notch/sidepill
   otomatis. Tidak ada setting Circle size (dihapus 1.4.6).
+  Circle ongoing sejajar sumbu pill-nya (1.4.26, Wafy: yang
+  salah circle-nya, bukan sidepill-nya): diameter = ketebalan,
+  gap dari ujung pill 6dp di island dan sidepill, dan sumbu
+  circle diturunkan dari sumbu pill (sidepill ter-clamp 6dp dari
+  tepi layar sehingga sumbunya bergeser ke dalam dari pusat
+  lubang; circle lama mengikuti pusat lubang dengan clamp 0,
+  meleset sampai 6dp dari sumbu sidepill di dua arah landscape).
+  Sidepill tidak digeser; circle yang diselaraskan ke sidepill.
 - Expand portrait: circle ketumpuk di belakang pill sampai tidak
   kelihatan, bukan kegeser ke samping.
 - Kustomisasi landscape: notch pakai minimum/maximum width

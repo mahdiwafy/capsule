@@ -148,7 +148,13 @@ package + baris registrasinya.
   menyusut simetris di slot pendek sebelum camera margin),
   diameter
   circle ongoing = ketebalan dua orientasi (notch length − 2dp
-  tetap untuk notch). Logika murni `core/PillGeometryLogic.kt`.
+  tetap untuk notch), gap ujung pill→circle 6dp dua orientasi
+  (QUEUE_CIRCLE_GAP_DP), sumbu circle = sumbu pill — bukan sumbu
+  kamera: sidepill ter-clamp 6dp dari tepi, circle lama dari
+  pusat lubang clamp 0 meleset sampai 6dp (1.4.26,
+  sideQueueCircleXPx dari X pill yang sama; jangan geser
+  sidepill untuk menyelaraskan circle). Logika murni
+  `core/PillGeometryLogic.kt`.
   Notch min 120–280, max 140–480 (fresh 180/260, lebar tetap lama
   migrasi min=max), notch length 20–72 (36), touch area 0–64
   (28). Rentang slider jangan pelit (Wafy 2026-12-25).

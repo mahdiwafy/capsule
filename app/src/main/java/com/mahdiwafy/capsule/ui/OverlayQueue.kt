@@ -48,7 +48,7 @@ internal fun IslandOverlay.setBubbles(next: IslandActivity?, prev: IslandActivit
     callLeftSize = size
     // Keep the reserved width while a circle is shrinking out, so the pill
     // recentres on the spring instead of jumping when the queue empties.
-    if (next != null || prev != null) bubbleW = size + dp(6)
+    if (next != null || prev != null) bubbleW = size + dp(com.mahdiwafy.capsule.core.PillGeometryLogic.QUEUE_CIRCLE_GAP_DP) // one gap, island = sidepill (1.4.26)
     else if (!bubble.isVisible && !leftBubble.isVisible) bubbleW = 0
     // Host widths set once per render; position is translation
     // (applyBubblePositions) and never shifts the pill (1.4.0).

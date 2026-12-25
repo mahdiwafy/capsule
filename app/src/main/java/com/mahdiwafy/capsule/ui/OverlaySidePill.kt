@@ -452,10 +452,16 @@ internal fun IslandOverlay.positionSideBubble() {
     if (!sideBubbleAttached || sideQueueNext == null) return
     val size = com.mahdiwafy.capsule.core.PillGeometryLogic.circleDiameterPx(geo.compactH) // ongoing circle = thickness (1.4.21)
     sideBubbleBelow = geo.camCenterY < geo.screenH / 2
-    val bx = (geo.camCenterX - size / 2).coerceIn(0, max(0, geo.screenW - size))
+    // 1.4.26: circle axis = sidepill axis (same clamped pill X as
+    // setSideWindow, dp(6) edge margin), NOT the camera axis —
+    // the pill is correct, the circle was off by up to that 6dp
+    // clamp. Gap = portrait's 6dp (was 8dp here).
+    val bx = com.mahdiwafy.capsule.core.PillGeometryLogic.sideQueueCircleXPx(
+        geo.camCenterX, geo.compactH, geo.screenW, dp(6))
+    val gap = dp(com.mahdiwafy.capsule.core.PillGeometryLogic.QUEUE_CIRCLE_GAP_DP)
     val morphBottom = geo.camCenterY + sideCurH / 2
     val morphTop = geo.camCenterY - sideCurH / 2
-    val by = if (sideBubbleBelow) morphBottom + dp(8) else morphTop - size - dp(8)
+    val by = if (sideBubbleBelow) morphBottom + gap else morphTop - size - gap
     val cy = by.coerceIn(0, max(0, geo.screenH - size))
     if (sideBubbleApplied[0] == bx && sideBubbleApplied[1] == cy && sideBubbleApplied[2] == size) return
     sideBubbleApplied[0] = bx; sideBubbleApplied[1] = cy; sideBubbleApplied[2] = size

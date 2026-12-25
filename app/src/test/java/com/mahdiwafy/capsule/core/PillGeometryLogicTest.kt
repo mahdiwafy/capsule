@@ -210,6 +210,40 @@ class PillGeometryLogicTest {
             120, 100, margin, widest))
     }
 
+    @Test fun queueCircleAxisEqualsPillAxisBothWays() {
+        // 1.4.26 audit (px, density x3): thickness/diameter 126
+        // (42dp), sidepill edge margin 18 (6dp), screen 2340 wide,
+        // hole centre 60 from its edge. Sidepill X clamps to 18,
+        // axis 81 — 21px inward of the hole. Old circle X derived
+        // from the hole with a 0 clamp: max(0, 60-63)=0, axis 63,
+        // i.e. 18px (6dp) off the sidepill axis, both directions.
+        val thickness = 126; val margin = 18; val screenW = 2340
+        assertEquals(6, PillGeometryLogic.QUEUE_CIRCLE_GAP_DP)
+        assertEquals(thickness, PillGeometryLogic.circleDiameterPx(thickness))
+        for (camX in listOf(60, screenW - 60)) {
+            val pillX = PillOrientationLogic.sidePillXPx(
+                camX, thickness, screenW, margin)
+            val circleX = PillGeometryLogic.sideQueueCircleXPx(
+                camX, thickness, screenW, margin)
+            // Diameter = thickness, so starts and axes coincide.
+            assertEquals(pillX, circleX)
+            assertEquals(pillX + thickness / 2, circleX + thickness / 2)
+            // The old hole-derived X was the full edge margin off.
+            val oldX = (camX - thickness / 2).coerceIn(0, screenW - thickness)
+            assertEquals(margin, kotlin.math.abs(circleX - oldX))
+        }
+        // Portrait: island top = camCy - thickness/2, circle cross
+        // start from the same formula = island top, axis = camCy.
+        val camCy = 150; val islandTop = camCy - thickness / 2
+        val circleTop = PillGeometryLogic.queueCircleCrossAxisPx(
+            islandTop, thickness, PillGeometryLogic.circleDiameterPx(thickness))
+        assertEquals(islandTop, circleTop)
+        assertEquals(camCy, circleTop + thickness / 2)
+        // Unclamped camera (axis already on the hole): unchanged.
+        assertEquals(500 - thickness / 2, PillGeometryLogic.sideQueueCircleXPx(
+            500, thickness, screenW, margin))
+    }
+
     @Test fun contentScalesWithOneThickness() {
         assertEquals(90, PillGeometryLogic.contentEachPx(90, 126, 126))
         assertEquals(180, PillGeometryLogic.contentEachPx(90, 252, 126))
