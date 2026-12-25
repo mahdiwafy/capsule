@@ -139,6 +139,13 @@ package + baris registrasinya.
   `adb install -r -i com.android.vending ...` supaya SeaBank tidak
   memblokir sideload+accessibility. Debug-signed, signer sama, install-over
   mempertahankan data. Jangan terima update upstream.
+- **Update checker menghapus spoof itu:** install update dari dalam app
+  lewat system installer (ACTION_VIEW) mengganti recorded installer,
+  spoof `com.android.vending` hilang, SeaBank memblokir Capsule
+  (kejadian 25 Dec 2026, Wafy mematikan accessibility sementara).
+  UpdateUi sekarang memperingatkan sebelum install (1.4.14); jangan
+  hapus peringatan itu. Perbaikan sesudah terblokir: install ulang via
+  ADB `-i com.android.vending`, data utuh, nyalakan lagi accessibility.
 - **QC gate sudah dihapus** (tidak reliable). Jangan klaim "QC lolos".
   Bukti = unit test hijau + verifikasi HP asli (screenshot/logcat).
 - **Green chip panggilan** tidak bisa dimatikan di S22+ stock One UI 8;

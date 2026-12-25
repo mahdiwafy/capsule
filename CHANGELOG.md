@@ -1,5 +1,10 @@
 # Changelog
 
+## Capsule 1.4.14 (25 Dec 2026): warn that in-app updates lose the Play Store installer spoof (SeaBank)
+- SeaBank blocked Capsule on Wafy's S22+ after updating via the in-app checker: installing through the system installer (ACTION_VIEW) replaced the recorded installer, losing the `com.android.vending` spoof from the ADB install, so sideload + accessibility was flagged dangerous. Wafy disabled Capsule accessibility temporarily.
+- Update UI now warns clearly, both when an update is offered and again before installing, that updating from inside Capsule changes the recorded installer and banking apps (e.g. SeaBank) may block Capsule; SeaBank users are advised to update via ADB with the Play Store installer (`adb install -r -i com.android.vending`). The update is not blocked, only warned + confirmed.
+- Trap recorded in AGENTS.md and docs/RELEASING.md.
+
 ## Capsule 1.4.13 (24 Dec 2026): performance audit — CPU/GPU/RAM/battery
 - Wafy: "Penggunaan CPU GPU ram nya gimana, kyk nya impact nya ke hp lumayan gede". Audited from code (phone not on ADB); fixes below change no looks or approved behaviour.
 - CPU/battery: shake accelerometer (50 Hz, default on, screen-on+unlocked only) delivered every sample to the MAIN looper — 50 wakeups/s competing with morph frames. Samples now go to a dedicated background thread with 50 ms sensor-FIFO batching (~16 wakeups/s, same samples, detector logic unchanged, panel at most 50 ms later).

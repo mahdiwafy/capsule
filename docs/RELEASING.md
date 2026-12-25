@@ -1,5 +1,14 @@
 # Releasing
 
+> **Capsule fork note (installer spoof):** on Wafy's phone Capsule is
+> installed with the Play Store installer recorded
+> (`adb install -r -i com.android.vending ...`) so SeaBank does not block
+> sideload + accessibility. Updating from the in-app update checker goes
+> through the system installer and replaces the recorded installer, the
+> spoof is lost, and SeaBank blocks Capsule (25 Dec 2026). The update UI
+> warns about this before installing (1.4.14); SeaBank users should
+> update via ADB with `-i com.android.vending` instead.
+
 Every push to `main` runs CI (build, tests, lint, docs check) and republishes the website. A **tag** publishes a release.
 
 ## One-time setup

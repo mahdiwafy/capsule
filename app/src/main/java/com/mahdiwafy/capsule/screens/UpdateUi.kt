@@ -25,7 +25,7 @@ object UpdateUi {
 
     fun showAvailable(a: Activity, release: UpdateChecker.Release) {
         Sheet.show(a, "Capsule ${release.version} Available",
-            "You're on ${UpdateChecker.currentVersion(a)}.",
+            "You're on ${UpdateChecker.currentVersion(a)}.\n\n" + INSTALLER_WARNING,
             actions = listOf(
                 Sheet.Action("Release Notes") {
                     Setup.tryStart(a, Intent(Intent.ACTION_VIEW,
@@ -111,7 +111,8 @@ object UpdateUi {
                 }))
             return
         }
-        Sheet.show(a, "Install Capsule ${release.version}?", "Verified. Android will confirm.",
+        Sheet.show(a, "Install Capsule ${release.version}?",
+            "Verified. Android will confirm.\n\n" + INSTALLER_WARNING,
             actions = listOf(Sheet.Action("Install", Sheet.Kind.PRIMARY) { launchInstaller(a, apk) }),
             cancelLabel = "Later")
     }
@@ -124,6 +125,19 @@ object UpdateUi {
         }
         Setup.tryStart(a, intent)
     }
+
+    // 1.4.14 (SeaBank block, 25 Dec 2026): installing from inside the
+    // app goes through the system installer, which replaces the
+    // recorded installer package. If Capsule was installed with the
+    // Play Store installer (adb -i com.android.vending), that spoof is
+    // lost and banking apps like SeaBank may block Capsule for
+    // sideload + accessibility. Warn, never block the update.
+    private const val INSTALLER_WARNING =
+        "Heads up: updating from inside Capsule changes the recorded " +
+        "installer, so banking apps (e.g. SeaBank) may block Capsule " +
+        "for its accessibility access. If you use SeaBank, update via " +
+        "ADB with the Play Store installer instead: " +
+        "adb install -r -i com.android.vending Capsule.apk"
 
     private fun toast(a: Activity, t: String) = Toast.makeText(a, t, Toast.LENGTH_LONG).show()
 }
