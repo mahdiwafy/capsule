@@ -114,9 +114,13 @@ package + baris registrasinya.
 - Halaman Landscape auto-rotate ke landscape; back kembali portrait.
 - Hide in landscape default nonaktif. Rain alert cek 30 menit.
   Backup/restore semua setting. Update checker GitHub Releases.
-- Ukuran dalam dp absolut, bukan persen. Pill min 100–160dp (default 120),
-  max 130–200dp (default 180), min ≤ max selalu. Notch width 150–320
-  (210), length 24–56 (36), side pill 28–64 (42), touch area 0–48 (28).
+- Ukuran dalam dp absolut, bukan persen. Kustomisasi landscape sama
+  dengan portrait (1.4.15): pill min 80–180dp (default 120), max
+  110–260dp (default 180); notch min 120–280dp, max 140–480dp (fresh
+  180/260, lebar tetap lama migrasi jadi min=max), min ≤ max selalu,
+  konten menyesuaikan di dalam rentang. Notch length 20–72 (36),
+  side pill 24–80 (42), touch area 0–64 (28). Rentang slider jangan
+  pelit (Wafy 2026-12-25).
   Tidak ada setting Width % / Circle size (dihapus, jangan hidupkan lagi).
 - Animasi Apple: cepat di awal, lambat di akhir, smooth bahkan di A51.
   Panel satu halaman tanpa scroll, info kiri slider kanan.

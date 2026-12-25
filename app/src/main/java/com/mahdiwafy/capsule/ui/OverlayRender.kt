@@ -283,26 +283,30 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 // 1.3.6: content-sized poni — no camera gap to span
                 // in landscape, so the old 280-420dp width was mostly
                 // empty black between icon and text.
-                val cap = if (act.kind == Kind.CALL && act.incoming) dp(340) else dp(300)
-                // Notch stays centred; circles clamp beside it, and
-                // the width cap leaves room for them when present.
+                // 1.4.15: no fixed 300/340dp cap anymore — the user
+                // maximum (up to 480dp) is real; only the screen /
+                // queue-circle room caps the notch. Notch stays
+                // centred; circles clamp beside it.
                 // 1.4.6: the notch has its own width/length settings
                 // and design floor/cap — pill min/max (now at most
                 // 200dp) no longer squeeze it, so a ringing call's
                 // Answer pill and notification text keep their room.
                 // Only the Size-page preview in landscape shows the
                 // exact pill minimum/maximum on the notch sample.
-                val notchCap = minOf(cap,
-                    g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
+                val notchCap = (g.screenW - dp(24) - bubbleW * 2).coerceAtLeast(dp(160))
                 val exactNotchW = if (isPreviewId(act.id))
                     CustomizePreviewLogic.exactWidthPx(previewFocus,
-                        dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp))
+                        dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp),
+                        dp(prefs.notchMinWidthDp), dp(prefs.notchMaxWidthDp))
                 else null
-                // 1.4.7: absolute dp width — fixed while showing,
-                // so periodic content updates cannot resize (and
-                // jiggle) the notch; text ellipsizes inside it.
+                // 1.4.15: content-sized between the user's notch
+                // min/max, like the portrait pill — snug instead of
+                // avatar/label stranded at the edges of a fixed
+                // width. Content need is quantized (4dp, as portrait)
+                // so periodic updates cannot resize/jiggle the notch.
                 val w = exactNotchW ?: MorphLogic.notchWidthPx(
-                    dp(prefs.notchWidthDp), leftNeed + rightNeed + dp(16),
+                    dp(prefs.notchMinWidthDp), dp(prefs.notchMaxWidthDp),
+                    MorphLogic.quantizePx(leftNeed + rightNeed + dp(16), dp(4)),
                     notchCap, act.kind == Kind.CALL && act.incoming)
                 lockHost(compactRow, w, h)
                 animateTo(w, h, h / 2f)

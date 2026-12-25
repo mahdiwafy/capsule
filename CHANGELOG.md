@@ -1,5 +1,13 @@
 # Changelog
 
+## Capsule 1.4.15 (25 Dec 2026): landscape customization the same as portrait, generous slider ranges
+- Wafy: landscape customization must equal portrait, and slider ranges must not be stingy with the minimum.
+- The notch now uses Minimum/Maximum width like the portrait pill (minimum slider 120-280dp, maximum 140-480dp; fresh defaults 180/260). Content sizes the notch inside those bounds, so avatar/label sit snug instead of stranded at the edges of a fixed width with empty black between (screenshot 2026-12-24). Screen/queue-circle cap still wins; a ringing call may exceed the maximum up to the cap. The fixed 300/340dp notch caps are gone so a wide user maximum is real.
+- Migration: a legacy fixed notch width (notch_width_dp, or the older percent) becomes min = max = that width, snapped to the 5dp slider grid (208 -> 210, the crash lesson), so the notch does not jump on upgrade; widen the range from there. New keys notch_min_width/notch_max_width are covered by backup/restore (all SharedPreferences enumerated); old keys stay readable.
+- Landscape page now mirrors Size/Fit structure: Minimum width, Maximum width (coupled sliders, exact-width real-overlay preview like portrait), Notch length, Notch touch area, Side pill, then shared Roundness / Animation speed / Privacy Dot controls (same keys as portrait, not duplicates). Hide in landscape unchanged.
+- Generous ranges everywhere, defaults unchanged: pill minimum 80-180 (was 100-160), pill maximum 110-260 (was 130-200), notch length 20-72 (was 24-56), touch area 0-64 (was 0-48), side pill 24-80 (was 28-64).
+- Not yet verified on-device (phone not on ADB); install via ADB with Play Store installer together with the SeaBank/accessibility recovery.
+
 ## Capsule 1.4.14 (25 Dec 2026): warn that in-app updates lose the Play Store installer spoof (SeaBank)
 - SeaBank blocked Capsule on Wafy's S22+ after updating via the in-app checker: installing through the system installer (ACTION_VIEW) replaced the recorded installer, losing the `com.android.vending` spoof from the ADB install, so sideload + accessibility was flagged dangerous. Wafy disabled Capsule accessibility temporarily.
 - Update UI now warns clearly, both when an update is offered and again before installing, that updating from inside Capsule changes the recorded installer and banking apps (e.g. SeaBank) may block Capsule; SeaBank users are advised to update via ADB with the Play Store installer (`adb install -r -i com.android.vending`). The update is not blocked, only warned + confirmed.

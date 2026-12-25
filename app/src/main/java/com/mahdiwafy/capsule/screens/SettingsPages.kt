@@ -105,8 +105,8 @@ class SettingsPages(
 
     private fun lookSize() {
         val size = hig.section(column, "Pill")
-        // Pill min/max width (1.4.6 ranges: minimum 100-160dp,
-        // maximum 130-200dp; defaults 120/180). No Width % slider —
+        // Pill min/max width (1.4.15 generous ranges: minimum
+        // 80-180dp, maximum 110-260dp; defaults 120/180). No Width % slider —
         // it was redundant with min/max (Wafy). The two sliders are
         // coupled so minimum never exceeds maximum: dragging one
         // past the other carries the other with it. The overlay
@@ -141,12 +141,33 @@ class SettingsPages(
         // notifications only; ongoing rests on the side island and
         // expands into the notch on tap. Circles follow the notch /
         // side-pill size automatically — no circle-size slider.
-        // 1.4.7: absolute dp, not percent (Wafy: percent is not
-        // reliable for this). Initial values come from Prefs so a
-        // legacy percent value shows migrated, not the default.
+        // 1.4.15 (Wafy: landscape customization the same as
+        // portrait): same structure as Size/Fit — Minimum/Maximum
+        // width first (coupled sliders, exact-width preview), then
+        // the landscape-only length/touch area/side pill, then the
+        // shared Motion and Privacy Dot controls (same keys as
+        // portrait, not copies). Absolute dp, not percent (1.4.7).
+        // Initial values come from Prefs so migrated values show
+        // resolved/snapped, never off the slider step grid.
         val s = hig.section(column, "Notch")
-        dpSlider(s, "Notch width", Prefs.NOTCH_WIDTH_DP,
-            Prefs.NOTCH_WIDTH_MIN_DP, Prefs.NOTCH_WIDTH_MAX_DP, prefs.notchWidthDp, step = 5f)
+        s.add(hig.slider("Minimum width",
+            Prefs.NOTCH_MIN_WIDTH_MIN_DP.toFloat(), Prefs.NOTCH_MIN_WIDTH_MAX_DP.toFloat(),
+            prefs.notchMinWidthDp.toFloat(), step = 5f,
+            format = { "${it.toInt()} dp" }) { v ->
+            val min = v.toInt()
+            prefs.sp.edit().putInt(Prefs.NOTCH_MIN_WIDTH, min)
+                .putInt(Prefs.NOTCH_MAX_WIDTH, maxOf(prefs.notchMaxWidthDp, min)).apply()
+            onPreviewChange(Prefs.NOTCH_MIN_WIDTH)
+        })
+        s.add(hig.slider("Maximum width",
+            Prefs.NOTCH_MAX_WIDTH_MIN_DP.toFloat(), Prefs.NOTCH_MAX_WIDTH_MAX_DP.toFloat(),
+            prefs.notchMaxWidthDp.toFloat(), step = 5f,
+            format = { "${it.toInt()} dp" }) { v ->
+            val max = v.toInt()
+            prefs.sp.edit().putInt(Prefs.NOTCH_MAX_WIDTH, max)
+                .putInt(Prefs.NOTCH_MIN_WIDTH, minOf(prefs.notchMinWidthDp, max)).apply()
+            onPreviewChange(Prefs.NOTCH_MAX_WIDTH)
+        })
         dpSlider(s, "Notch length", Prefs.NOTCH_LENGTH_DP,
             Prefs.NOTCH_LENGTH_MIN_DP, Prefs.NOTCH_LENGTH_MAX_DP, prefs.notchLengthDp)
         dpSlider(s, "Notch touch area", Prefs.NOTCH_TOUCH_AREA_DP,
@@ -154,6 +175,15 @@ class SettingsPages(
         val c = hig.section(column, "Side Pill")
         dpSlider(c, "Side pill", Prefs.SIDE_PILL_DP,
             Prefs.SIDE_PILL_MIN_DP, Prefs.SIDE_PILL_MAX_DP, prefs.sidePillDp)
+        // Shared with portrait (same keys): roundness + motion from
+        // Size, privacy dot from Fit.
+        slider(c, "Roundness", Prefs.ROUNDNESS, 0f, 100f, 100f, "%")
+        val m = hig.section(column, "Motion")
+        slider(m, "Animation speed", Prefs.ANIM_SPEED, 50f, 200f, 100f, "%")
+        val dot = hig.section(column, "Privacy Dot")
+        slider(dot, "Sideways", Prefs.PRIVACY_DOT_OFFSET_X, -40f, 40f, 0f, " dp")
+        slider(dot, "Down", Prefs.PRIVACY_DOT_OFFSET_Y, -40f, 40f, 0f, " dp")
+        slider(dot, "Size", Prefs.PRIVACY_DOT_SIZE, 4f, 14f, 7f, " dp")
     }
 
     private fun lookPopups() {

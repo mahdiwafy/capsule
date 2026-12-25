@@ -11,7 +11,7 @@ class CustomizePreviewTest {
         assertEquals(CustomizePreviewLogic.Form.COMPACT,
             CustomizePreviewLogic.form(CustomizePreview.Mode.PORTRAIT, null, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.COMPACT,
-            CustomizePreviewLogic.form(CustomizePreview.Mode.LANDSCAPE, Prefs.NOTCH_WIDTH_DP, VolumeLogic.Style.PANEL))
+            CustomizePreviewLogic.form(CustomizePreview.Mode.LANDSCAPE, Prefs.NOTCH_MIN_WIDTH, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.EXPANDED,
             CustomizePreviewLogic.form(CustomizePreview.Mode.POPUP, Prefs.POPUP_WIDTH, VolumeLogic.Style.PANEL))
         assertEquals(CustomizePreviewLogic.Form.IDLE,
@@ -58,6 +58,13 @@ class CustomizePreviewTest {
             Prefs.HEIGHT_SCALE, userMinPx = 360, userMaxPx = 540))
         assertNull(CustomizePreviewLogic.exactWidthPx(
             null, userMinPx = 360, userMaxPx = 540))
+        // 1.4.15: notch min/max sliders preview exactly, like portrait.
+        assertEquals(600, CustomizePreviewLogic.exactWidthPx(
+            Prefs.NOTCH_MIN_WIDTH, userMinPx = 360, userMaxPx = 540,
+            notchMinPx = 600, notchMaxPx = 900))
+        assertEquals(900, CustomizePreviewLogic.exactWidthPx(
+            Prefs.NOTCH_MAX_WIDTH, userMinPx = 360, userMaxPx = 540,
+            notchMinPx = 600, notchMaxPx = 900))
     }
 
     @Test fun landscapePageRotationDoesNotResetOrientation() {

@@ -72,8 +72,8 @@ object MorphLogic {
     }
 
     /**
-     * User pill width bounds (1.4.6: minimum 100-160dp, maximum
-     * 130-200dp, resolved by PillWidthLogic so min <= max), resolved
+     * User pill width bounds (1.4.15: minimum 80-180dp, maximum
+     * 110-260dp, resolved by PillWidthLogic so min <= max), resolved
      * against the screen: the screen cap (screen minus queue circles)
      * still wins over the user maximum. Returns (minPx, maxPx) with
      * minPx <= maxPx.
@@ -83,16 +83,20 @@ object MorphLogic {
         return min(userMinPx, maxPx) to maxPx
     }
 
-    /** Landscape notch width (1.4.7): the user's absolute dp width,
-     *  capped by the screen/circle room the caller resolved. Content
-     *  ellipsizes inside it instead of resizing the notch on every
-     *  periodic update (a content-measured width was one jiggle
-     *  source). A ringing call may exceed it up to [capPx] so the
-     *  Answer pill always fits. */
-    fun notchWidthPx(userWidthPx: Int, contentNeedPx: Int, capPx: Int, ringing: Boolean): Int {
+    /** Landscape notch width (1.4.15, same as the portrait pill):
+     *  content-sized between the user's minimum and maximum bounds,
+     *  capped by the screen/circle room the caller resolved. The old
+     *  fixed user width left avatar and label stranded at the two
+     *  edges with empty black between (Wafy screenshot 2026-12-24);
+     *  content-sizing inside the bounds keeps it snug like portrait.
+     *  The caller quantizes [contentNeedPx] so periodic updates
+     *  cannot jiggle the width. A ringing call may exceed the
+     *  maximum up to [capPx] so the Answer pill always fits. */
+    fun notchWidthPx(minPx: Int, maxPx: Int, contentNeedPx: Int, capPx: Int, ringing: Boolean): Int {
         val cap = capPx.coerceAtLeast(1)
-        val w = if (ringing) max(userWidthPx, min(contentNeedPx, cap)) else userWidthPx
-        return w.coerceIn(1, cap)
+        val hi = if (ringing) cap else min(maxPx, cap)
+        val lo = min(minPx, hi)
+        return contentNeedPx.coerceIn(lo, hi).coerceIn(1, cap)
     }
 
     /** Quantize a measured width to [stepPx] so 1px text-measure

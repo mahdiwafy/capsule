@@ -112,16 +112,17 @@ class MorphLogicTest {
         assertEquals(one, two)
     }
 
-    @Test fun notchAbsoluteDpAndShape() {
-        // 1.4.7: notch width is the user's absolute dp (px here),
-        // fixed while showing — content need does not resize it.
-        assertEquals(630, MorphLogic.notchWidthPx(630, 400, 900, ringing = false))
-        assertEquals(630, MorphLogic.notchWidthPx(630, 800, 900, ringing = false))
-        // Screen/circle cap still wins.
-        assertEquals(900, MorphLogic.notchWidthPx(1200, 400, 900, ringing = false))
-        // Ringing may exceed the user width so Answer fits, to cap.
-        assertEquals(800, MorphLogic.notchWidthPx(630, 800, 900, ringing = true))
-        assertEquals(900, MorphLogic.notchWidthPx(630, 1200, 900, ringing = true))
+    @Test fun notchMinMaxAndShape() {
+        // 1.4.15: content-sized between user min/max like portrait.
+        assertEquals(540, MorphLogic.notchWidthPx(540, 780, 400, 900, ringing = false))
+        assertEquals(630, MorphLogic.notchWidthPx(540, 780, 630, 900, ringing = false))
+        assertEquals(780, MorphLogic.notchWidthPx(540, 780, 1000, 900, ringing = false))
+        // Screen/circle cap still wins over the user maximum.
+        assertEquals(700, MorphLogic.notchWidthPx(540, 780, 1000, 700, ringing = false))
+        assertEquals(700, MorphLogic.notchWidthPx(900, 1000, 400, 700, ringing = false))
+        // Ringing may exceed the user maximum so Answer fits, to cap.
+        assertEquals(850, MorphLogic.notchWidthPx(540, 780, 850, 900, ringing = true))
+        assertEquals(900, MorphLogic.notchWidthPx(540, 780, 1200, 900, ringing = true))
         // Notch radii: square top corners (merge into screen edge),
         // rounded bottom corners — never a floating pill.
         val radii = MorphLogic.notchRadiiPx(57f)

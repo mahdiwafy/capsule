@@ -104,7 +104,7 @@ class Prefs(context: Context) {
     val offsetY get() = sp.getInt(OFFSET_Y, 0)
     /** Compact pill width bounds in dp (1.4.6 ranges, Wafy: the old
      *  0-260 / 180-420 ranges started and ended far too large):
-     *  minimum 100-160 (default 120), maximum 130-200 (default 180).
+     *  minimum 80-180 (default 120), maximum 110-260 (default 180); widened 1.4.15 at Wafy direction (generous ranges), defaults unchanged.
      *  Stored values from older versions clamp into the new ranges on
      *  read (Auto 0 -> 100, old default maximum 340 -> 200), and the
      *  pair always resolves with minimum <= maximum. */
@@ -120,17 +120,32 @@ class Prefs(context: Context) {
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
     val privacyDotOffsetYDp get() = sp.getInt(PRIVACY_DOT_OFFSET_Y, 0)
         .coerceIn(PrivacyDotLogic.OFFSET_MIN_DP, PrivacyDotLogic.OFFSET_MAX_DP)
-    /** Landscape notch width in dp (1.4.7: absolute dp, not percent —
-     *  Wafy: percent is not reliable for this). 150-320, default 210.
-     *  Migrates the old poni_width_scale % (100% ~= 210dp of typical
-     *  content width) when the dp key has never been written, so an
-     *  existing user's notch does not jump. */
-    val notchWidthDp get() = if (sp.contains(NOTCH_WIDTH_DP))
-        sp.getInt(NOTCH_WIDTH_DP, NOTCH_WIDTH_DEFAULT_DP)
-            .coerceIn(NOTCH_WIDTH_MIN_DP, NOTCH_WIDTH_MAX_DP)
-    else LandscapeSizeLogic.migratePercent(
-        sp.getInt(PONI_WIDTH_SCALE, 100), NOTCH_WIDTH_DEFAULT_DP,
-        NOTCH_WIDTH_MIN_DP, NOTCH_WIDTH_MAX_DP)
+    /** Legacy fixed notch width (1.4.7-1.4.14), read only to migrate
+     *  into the 1.4.15 min/max pair. Null when the user never set a
+     *  notch width in any form (fresh install -> pair defaults). */
+    private val legacyNotchWidthDp: Int? get() = when {
+        sp.contains(NOTCH_WIDTH_DP) -> sp.getInt(NOTCH_WIDTH_DP, NOTCH_WIDTH_DEFAULT_DP)
+        sp.contains(PONI_WIDTH_SCALE) -> LandscapeSizeLogic.migratePercent(
+            sp.getInt(PONI_WIDTH_SCALE, 100), NOTCH_WIDTH_DEFAULT_DP,
+            NOTCH_WIDTH_MIN_DP, NOTCH_WIDTH_MAX_DP)
+        else -> null
+    }
+    /** Landscape notch width bounds in dp (1.4.15, Wafy: landscape
+     *  customization the same as portrait) — the notch counterpart of
+     *  pill min/max: minimum slider 120-280, maximum slider 140-480 (generous ranges, Wafy 2026-12-25: do not be stingy with the minimum; screen/circle cap still wins),
+     *  content-sized between them. A legacy fixed width migrates to
+     *  min == max == that width (snapped to the 5dp slider grid, the
+     *  208dp crash lesson) so the notch does not jump on upgrade; the
+     *  user then widens the range as wanted. Fresh installs default
+     *  180/260. Resolved pair always has minimum <= maximum. */
+    val notchMinWidthDp get() = NotchWidthLogic.resolve(
+        sp.getInt(NOTCH_MIN_WIDTH, Int.MIN_VALUE),
+        sp.getInt(NOTCH_MAX_WIDTH, Int.MIN_VALUE),
+        legacyNotchWidthDp).first
+    val notchMaxWidthDp get() = NotchWidthLogic.resolve(
+        sp.getInt(NOTCH_MIN_WIDTH, Int.MIN_VALUE),
+        sp.getInt(NOTCH_MAX_WIDTH, Int.MIN_VALUE),
+        legacyNotchWidthDp).second
     /** Landscape notch length (hanging height) in dp (1.4.7);
      *  24-56, default 36 (~0.82 x compactH on Wafy's phone, the old
      *  100%). Queue circles follow it automatically. Migrates the
@@ -189,7 +204,7 @@ class Prefs(context: Context) {
         .remove(ISLAND_COLOR).remove(THEME).remove(HOLE_ADJUST).remove(ANIM_SPEED).remove(OPACITY).remove(OUTLINE).remove(HAIRLINE_OUTLINE).remove(OFFSET_X).remove(OFFSET_Y)
         .remove(PILL_MIN_WIDTH).remove(PILL_MAX_WIDTH).remove(PRIVACY_DOT_OFFSET_X).remove(PRIVACY_DOT_OFFSET_Y)
         .remove(PONI_WIDTH_SCALE).remove(PONI_LENGTH_SCALE).remove("circle_size_scale").remove(SIDE_PILL_SCALE).remove(PRIVACY_DOT_SIZE)
-        .remove(NOTCH_WIDTH_DP).remove(NOTCH_LENGTH_DP).remove(NOTCH_TOUCH_AREA_DP).remove(SIDE_PILL_DP).apply()
+        .remove(NOTCH_WIDTH_DP).remove(NOTCH_MIN_WIDTH).remove(NOTCH_MAX_WIDTH).remove(NOTCH_LENGTH_DP).remove(NOTCH_TOUCH_AREA_DP).remove(SIDE_PILL_DP).apply()
     /** Expanded preview duration: auto-expand -> auto-shrink. */
     val peekSeconds get() = sp.getInt(PEEK_SECONDS, 5).coerceIn(2, 10)
     /** Compact pill duration after shrink, before the notification leaves (1.3.9). */
@@ -278,28 +293,36 @@ class Prefs(context: Context) {
         const val PONI_WIDTH_SCALE = "poni_width_scale" // legacy % (pre-1.4.7), migrated on read
         const val PONI_LENGTH_SCALE = "poni_length_scale" // legacy %
         const val SIDE_PILL_SCALE = "side_pill_scale" // legacy %
-        const val NOTCH_WIDTH_DP = "notch_width_dp"
+        const val NOTCH_WIDTH_DP = "notch_width_dp" // legacy fixed width (<=1.4.14), migrated to min/max on read
+        const val NOTCH_MIN_WIDTH = "notch_min_width"
+        const val NOTCH_MAX_WIDTH = "notch_max_width"
         const val NOTCH_LENGTH_DP = "notch_length_dp"
         const val NOTCH_TOUCH_AREA_DP = "notch_touch_area_dp"
         const val SIDE_PILL_DP = "side_pill_dp"
         const val NOTCH_WIDTH_MIN_DP = 150
         const val NOTCH_WIDTH_MAX_DP = 320
         const val NOTCH_WIDTH_DEFAULT_DP = 210
-        const val NOTCH_LENGTH_MIN_DP = 24
-        const val NOTCH_LENGTH_MAX_DP = 56
+        const val NOTCH_MIN_WIDTH_MIN_DP = 120
+        const val NOTCH_MIN_WIDTH_MAX_DP = 280
+        const val NOTCH_MIN_WIDTH_DEFAULT_DP = 180
+        const val NOTCH_MAX_WIDTH_MIN_DP = 140
+        const val NOTCH_MAX_WIDTH_MAX_DP = 480
+        const val NOTCH_MAX_WIDTH_DEFAULT_DP = 260
+        const val NOTCH_LENGTH_MIN_DP = 20
+        const val NOTCH_LENGTH_MAX_DP = 72
         const val NOTCH_LENGTH_DEFAULT_DP = 36
         const val NOTCH_TOUCH_AREA_MIN_DP = 0
-        const val NOTCH_TOUCH_AREA_MAX_DP = 48
+        const val NOTCH_TOUCH_AREA_MAX_DP = 64
         const val NOTCH_TOUCH_AREA_DEFAULT_DP = 28
-        const val SIDE_PILL_MIN_DP = 28
-        const val SIDE_PILL_MAX_DP = 64
+        const val SIDE_PILL_MIN_DP = 24
+        const val SIDE_PILL_MAX_DP = 80
         const val SIDE_PILL_DEFAULT_DP = 42
         const val PRIVACY_DOT_SIZE = "privacy_dot_size"
-        const val PILL_MIN_WIDTH_MIN_DP = 100
-        const val PILL_MIN_WIDTH_MAX_DP = 160
+        const val PILL_MIN_WIDTH_MIN_DP = 80
+        const val PILL_MIN_WIDTH_MAX_DP = 180
         const val PILL_MIN_WIDTH_DEFAULT_DP = 120
-        const val PILL_MAX_WIDTH_MIN_DP = 130
-        const val PILL_MAX_WIDTH_MAX_DP = 200
+        const val PILL_MAX_WIDTH_MIN_DP = 110
+        const val PILL_MAX_WIDTH_MAX_DP = 260
         const val PILL_MAX_WIDTH_DEFAULT_DP = 180
         const val HEIGHT_SCALE = "height_scale"
         const val ROUNDNESS = "roundness"
@@ -331,7 +354,7 @@ class Prefs(context: Context) {
 object PillWidthLogic {
     /**
      * Clamp stored minimum/maximum dp into the 1.4.6 ranges
-     * (minimum 100-160, maximum 130-200) and resolve a conflicting
+     * (minimum 80-180, maximum 110-260) and resolve a conflicting
      * pair (minimum above maximum, e.g. min 160 / max 130 from a
      * restore) by raising the effective maximum to the minimum, so
      * minimum <= maximum always and neither slider's preview lies
@@ -340,6 +363,40 @@ object PillWidthLogic {
     fun resolve(minDp: Int, maxDp: Int): Pair<Int, Int> {
         val min = minDp.coerceIn(Prefs.PILL_MIN_WIDTH_MIN_DP, Prefs.PILL_MIN_WIDTH_MAX_DP)
         val max = maxDp.coerceIn(Prefs.PILL_MAX_WIDTH_MIN_DP, Prefs.PILL_MAX_WIDTH_MAX_DP)
+        return min to maxOf(max, min)
+    }
+}
+
+/** Pure notch width-bound resolution (1.4.15), unit-tested. */
+object NotchWidthLogic {
+    /** Snap to the 5dp slider step grid (the 208dp crash lesson:
+     *  an off-grid value fed to a Material Slider throws on layout). */
+    fun snap5(dp: Int): Int = ((dp + 2) / 5) * 5
+
+    /**
+     * Resolve stored notch minimum/maximum dp. [Int.MIN_VALUE] means
+     * the key was never written: both absent + a [legacyDp] fixed
+     * width (<=1.4.14) migrates to min == max == legacy (snapped,
+     * clamped per slider range) so the notch keeps its exact width;
+     * both absent + no legacy = fresh defaults 180/260. One absent
+     * (partial restore) falls back to that bound's default. Values
+     * are snapped to the 5dp grid and clamped into their slider
+     * ranges; a conflicting pair raises the maximum to the minimum,
+     * so minimum <= maximum always (same rule as PillWidthLogic).
+     */
+    fun resolve(minDp: Int, maxDp: Int, legacyDp: Int?): Pair<Int, Int> {
+        if (minDp == Int.MIN_VALUE && maxDp == Int.MIN_VALUE) {
+            if (legacyDp == null)
+                return Prefs.NOTCH_MIN_WIDTH_DEFAULT_DP to Prefs.NOTCH_MAX_WIDTH_DEFAULT_DP
+            val w = snap5(legacyDp)
+            val min = w.coerceIn(Prefs.NOTCH_MIN_WIDTH_MIN_DP, Prefs.NOTCH_MIN_WIDTH_MAX_DP)
+            val max = w.coerceIn(Prefs.NOTCH_MAX_WIDTH_MIN_DP, Prefs.NOTCH_MAX_WIDTH_MAX_DP)
+            return min to maxOf(max, min)
+        }
+        val min = snap5(if (minDp == Int.MIN_VALUE) Prefs.NOTCH_MIN_WIDTH_DEFAULT_DP else minDp)
+            .coerceIn(Prefs.NOTCH_MIN_WIDTH_MIN_DP, Prefs.NOTCH_MIN_WIDTH_MAX_DP)
+        val max = snap5(if (maxDp == Int.MIN_VALUE) Prefs.NOTCH_MAX_WIDTH_DEFAULT_DP else maxDp)
+            .coerceIn(Prefs.NOTCH_MAX_WIDTH_MIN_DP, Prefs.NOTCH_MAX_WIDTH_MAX_DP)
         return min to maxOf(max, min)
     }
 }

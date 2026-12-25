@@ -49,8 +49,9 @@ Jangan klaim QC lolos.
 - Animasi Apple cepat di awal lambat di akhir, smooth di A51.
 - Rain alert cek otomatis tiap 30 menit, seinformatif mungkin.
 - Backup/restore semua, outline opsi, logo biru, update checker.
-- Lebar pill: minimum 100–160dp (default 120), maksimum
-  130–200dp (default 180), slider user di Settings. Nilai lama
+- Lebar pill: minimum 80–180dp (default 120), maksimum
+  110–260dp (default 180), slider user di Settings (rentang
+  dilebarkan 1.4.15, Wafy: jangan pelit kasih angka minimum). Nilai lama
   di-clamp masuk range; minimum tidak pernah melebihi maksimum
   (slider berpasangan). Konten menyesuaikan lebar itu (ellipsize),
   bukan pill melebar tanpa batas. Tidak ada setting Width % —
@@ -59,13 +60,20 @@ Jangan klaim QC lolos.
   otomatis. Tidak ada setting Circle size (dihapus 1.4.6).
 - Expand portrait: circle ketumpuk di belakang pill sampai tidak
   kelihatan, bukan kegeser ke samping.
-- Kustomisasi landscape dalam dp absolut, bukan persen (1.4.7):
-  notch width 150–320dp (default 210), notch length 24–56dp
-  (default 36), side pill 28–64dp (default 42), notch touch area
-  0–48dp (default 28 = grab room lama). Nilai persen lama
-  dimigrasi saat dibaca (100% = default baru). Selain itu: ukuran
-  privacy dot, pill min/max, posisi dot, tinggi pill, offset,
-  hole, roundness, opacity, pop-up.
+- Kustomisasi landscape sama dengan portrait (1.4.15, Wafy):
+  notch pakai minimum/maximum width seperti pill (minimum
+  120–280dp, maksimum 140–480dp; fresh default 180/260), konten
+  notch menyesuaikan lebar di dalam rentang itu (rapat, tidak
+  menyebar ke dua tepi), cap layar/circle tetap menang, ringing
+  boleh melewati maksimum sampai cap. Lebar tetap lama
+  (notch_width_dp / persen) dimigrasi jadi min = max = lebar itu
+  (di-snap ke grid 5dp) supaya tampilan tidak lompat. Halaman
+  Landscape strukturnya setara Size/Fit: Minimum/Maximum width,
+  notch length 20–72dp (default 36), notch touch area 0–64dp
+  (default 28), side pill 24–80dp (default 42), lalu Roundness,
+  Animation speed, Privacy Dot (key bersama portrait, bukan
+  duplikat). Semua dalam dp absolut, bukan persen. Rentang slider
+  jangan pelit (Wafy 2026-12-25).
 - Posisi island/notch harus diam stabil: update berkala (progress
   musik, chrono timer) tidak boleh memicu morph/geser ulang kalau
   ukuran/posisi target tidak berubah (jiggle fix 1.4.7).

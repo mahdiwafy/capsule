@@ -84,9 +84,13 @@ object CustomizePreviewLogic {
      * (1.4.6: no Width % slider anymore; minimum is at least 100dp,
      * so no tiny-sliver floor is needed either.)
      */
-    fun exactWidthPx(focusKey: String?, userMinPx: Int, userMaxPx: Int): Int? = when (focusKey) {
+    fun exactWidthPx(focusKey: String?, userMinPx: Int, userMaxPx: Int,
+                     notchMinPx: Int = userMinPx, notchMaxPx: Int = userMaxPx): Int? = when (focusKey) {
         Prefs.PILL_MIN_WIDTH -> userMinPx
         Prefs.PILL_MAX_WIDTH -> userMaxPx
+        // 1.4.15: landscape notch min/max preview exactly, like portrait.
+        Prefs.NOTCH_MIN_WIDTH -> notchMinPx
+        Prefs.NOTCH_MAX_WIDTH -> notchMaxPx
         else -> null
     }
 
