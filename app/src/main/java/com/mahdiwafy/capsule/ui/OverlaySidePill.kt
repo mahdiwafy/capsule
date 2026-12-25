@@ -221,9 +221,14 @@ internal fun IslandOverlay.renderSide() {
     // camera-margin minimum, exactly like the portrait island;
     // per-host ink compensation below then makes the leading
     // and trailing INK margins identical to it.
+    // 1.4.27: ellipsizable message text must not shrink the end
+    // margin (WhatsApp vanished, Discord chrono fine); only the
+    // fixed avatar / chrono / media / progress extent counts.
+    val trailingFixed = if (trailingChild is TextView && a.chronoBase <= 0)
+        contentSize else contentEach
     val effectiveEnd = com.mahdiwafy.capsule.core.PillGeometryLogic
-        .endAlignedVisualInsetPx(dp(prefs.endMarginDp), hostH,
-            dp(prefs.cameraMarginDp), contentEach)
+        .effectiveEndMarginPx(dp(prefs.endMarginDp), hostH,
+            dp(prefs.cameraMarginDp), trailingFixed)
     for (host in listOf(sideTop, sideBottom)) {
         val child = host.getChildAt(0) ?: continue
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
@@ -236,7 +241,11 @@ internal fun IslandOverlay.renderSide() {
         // Rotated text: layout width maps onto the pill axis, so
         // it must be the glyph extent (like portrait), not
         // MATCH_PARENT = thickness (1.4.24).
-        if (trailing && child is TextView) lp.width = trailingExtent
+        if (trailing && child is TextView) lp.width =
+            if (a.chronoBase > 0) trailingExtent
+            else minOf(trailingExtent,
+                (hostH - effectiveEnd - dp(prefs.cameraMarginDp))
+                    .coerceAtLeast(dp(24)))
         child.rotation = if (trailing)
             com.mahdiwafy.capsule.core.PillOrientationLogic
                 .sideTrailingRotationDeg(geo.camSideLeft)
@@ -267,7 +276,8 @@ internal fun IslandOverlay.renderSide() {
         val inset = com.mahdiwafy.capsule.core.PillOrientationLogic
             .sideEndAlignedInsetPx(
                 if (trailing) layoutW else layoutH, layoutH,
-                effectiveEnd, hostH, dp(prefs.cameraMarginDp), inkInset)
+                effectiveEnd, hostH, dp(prefs.cameraMarginDp), inkInset,
+                fixedExtentPx = if (trailing) trailingFixed else layoutH)
         lp.topMargin = if (outerTop) inset else 0
         lp.bottomMargin = if (outerTop) 0 else inset
         child.layoutParams = lp

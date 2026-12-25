@@ -172,6 +172,21 @@ object PillGeometryLogic {
                                 marginPx: Int, contentExtentPx: Int): Int =
         minOf(endMarginPx, maxOf(0, slotPx - marginPx - contentExtentPx))
 
+    /**
+     * Effective end margin (1.4.27, Wafy: WhatsApp message end
+     * margin vanished at slider 6dp, Discord ongoing call fine).
+     * Only FIXED content may shrink it. A message/generic label
+     * is ellipsizable: its capped 120dp extent exceeds the slot
+     * of a max-clamped pill, so feeding it to the shrink formula
+     * drove the margin to 0 while the short Discord chrono kept
+     * 6dp. Ellipsizable text instead truncates inside the slot;
+     * the fixed avatar/icon (and fixed trailing chrono/media/
+     * progress) is what the slot must truly hold.
+     */
+    fun effectiveEndMarginPx(endMarginPx: Int, slotPx: Int,
+                             marginPx: Int, fixedExtentPx: Int): Int =
+        endAlignedVisualInsetPx(endMarginPx, slotPx, marginPx, fixedExtentPx)
+
     /** Visual distance from the hole edge to end-aligned content
      *  in a slot; >= margin whenever the slot can hold it. */
     fun holeDistancePx(slotPx: Int, visualInsetPx: Int, contentExtentPx: Int): Int =

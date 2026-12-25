@@ -210,6 +210,35 @@ class PillGeometryLogicTest {
             120, 100, margin, widest))
     }
 
+    @Test fun messageTextNeverShrinksEndMargin() {
+        // 1.4.27 (px, x3): Wafy — WhatsApp message end margin
+        // vanished at slider 6dp, Discord ongoing call normal.
+        // Pill max-clamped 180dp=540, hole 42, slot 249, camera
+        // margin 24, end margin 18. WhatsApp label extent capped
+        // 120dp=360 fed to the old shrink formula: effective 0.
+        // Discord chrono ~40dp=120: effective stays 18.
+        val slot = 249; val margin = 24; val end = 18
+        assertEquals(0, PillGeometryLogic.endAlignedVisualInsetPx(
+            end, slot, margin, 360)) // old: message margin gone
+        assertEquals(end, PillGeometryLogic.endAlignedVisualInsetPx(
+            end, slot, margin, 120)) // Discord chrono: normal
+        // Fix: only fixed content (avatar 25dp=75) shrinks it;
+        // ellipsizable message text truncates in the slot.
+        assertEquals(end, PillGeometryLogic.effectiveEndMarginPx(
+            end, slot, margin, 75))
+        // Sidepill same numbers, either direction: trailing
+        // rotated text inset keeps ink margin == slider.
+        val trailInk = 2
+        val inset = PillOrientationLogic.sideEndAlignedInsetPx(
+            360, 54, end, slot, margin, trailInk, fixedExtentPx = 75)
+        assertEquals(end, PillGeometryLogic.visualInkMarginPx(
+            PillOrientationLogic.visualEndMarginPx(inset, 360, 54),
+            trailInk))
+        // Genuinely short slot + fixed content still shrinks.
+        assertEquals(6, PillGeometryLogic.effectiveEndMarginPx(
+            end, 105, margin, 75))
+    }
+
     @Test fun queueCircleAxisEqualsPillAxisBothWays() {
         // 1.4.26 audit (px, density x3): thickness/diameter 126
         // (42dp), sidepill edge margin 18 (6dp), screen 2340 wide,

@@ -103,9 +103,12 @@ object PillOrientationLogic {
      *  correction via [sideEndInsetPx] with pad 0. */
     fun sideEndAlignedInsetPx(visualExtentPx: Int, layoutHeightPx: Int,
                               endMarginPx: Int, hostHeightPx: Int,
-                              marginPx: Int, inkInsetPx: Int = 0): Int {
-        val visualInset = PillGeometryLogic.endAlignedVisualInsetPx(
-            endMarginPx, hostHeightPx, marginPx, visualExtentPx)
+                              marginPx: Int, inkInsetPx: Int = 0,
+                              fixedExtentPx: Int = visualExtentPx): Int {
+        // 1.4.27: only fixed content shrinks the end margin;
+        // ellipsizable message text truncates in the host.
+        val visualInset = PillGeometryLogic.effectiveEndMarginPx(
+            endMarginPx, hostHeightPx, marginPx, fixedExtentPx)
         // 1.4.25: compensate the content's own ink inset (icon
         // glyph padding on the leading end, text right bearing on
         // the rotated trailing end) so the INK margin equals the

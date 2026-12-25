@@ -160,3 +160,5 @@ Width %, setting Circle size.
   logo di ujung sisi kamera.
 
 - Transisi landscape kiri <-> kanan instan (1.4.18): DisplayListener memicu recompute geometri + render di frame yang sama; timer resync 120-2000ms hanya jaring pengaman bounds lag, bukan jalur utama flip.
+
+- End margin (1.4.27): only fixed content may shrink the effective end margin in a short slot; ellipsizable message/generic text truncates in its slot and never drives the margin to 0 (WhatsApp vanished at slider 6dp while Discord chrono was fine).

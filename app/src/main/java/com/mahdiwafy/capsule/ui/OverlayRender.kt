@@ -277,6 +277,11 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             val avatarPx = (g.compactH * 0.74f).roundToInt()
             val hidden = hideContent(act)
             val leftNeed: Int; val rightNeed: Int
+            // 1.4.27: extent that cannot ellipsize (avatar, answer
+            // pill, chrono, media/progress glyph). Message text
+            // truncates in its slot and must not shrink the end
+            // margin to 0 (WhatsApp at slider 6dp).
+            var fixedEach = avatarPx
             if (act.kind == Kind.CALL && act.incoming) {
                 val name = if (hidden) (act.appLabel ?: "Call") else act.title
                 leftNeed = sidePad + avatarPx + dp(8) +
@@ -289,6 +294,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                         answer.title?.toString()?.takeIf { it.isNotBlank() } ?: "Answer", 13f) + dp(40))
                 else measureCompactText("Call", 13f)
                 rightNeed = sidePad + answerW
+                fixedEach = maxOf(avatarPx, answerW)
             } else {
                 leftNeed = sidePad + avatarPx
                 val trailingW = when {
@@ -301,6 +307,8 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                         else (act.compactText ?: act.title), 13f), dp(120))
                 }
                 rightNeed = sidePad + trailingW
+                if (act.kind == Kind.MEDIA || act.kind == Kind.PROGRESS ||
+                    act.chronoBase > 0) fixedEach = maxOf(avatarPx, trailingW)
             }
             if (g.landscape) {
                 // Small notch hanging from the top edge. Poni20: poni19
@@ -392,10 +400,9 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 // ink-compensated per side so leading and trailing
                 // ink margins are identical, like the sidepill.
                 val effectiveEnd = com.mahdiwafy.capsule.core.PillGeometryLogic
-                    .endAlignedVisualInsetPx(sidePad,
+                    .effectiveEndMarginPx(sidePad,
                         ((w - g.camD) / 2).coerceAtLeast(0),
-                        dp(prefs.cameraMarginDp),
-                        maxOf(leftNeed, rightNeed) - sidePad)
+                        dp(prefs.cameraMarginDp), fixedEach)
                 compactLeft.setPadding(
                     com.mahdiwafy.capsule.core.PillGeometryLogic
                         .inkCompensatedInsetPx(effectiveEnd, leadInk), 0, 0, 0)
