@@ -162,4 +162,5 @@ Width %, setting Circle size.
 - Transisi landscape kiri <-> kanan instan (1.4.18): DisplayListener memicu recompute geometri + render di frame yang sama; timer resync 120-2000ms hanya jaring pengaman bounds lag, bukan jalur utama flip.
 
 - End margin (1.4.27): only fixed content may shrink the effective end margin in a short slot; ellipsizable message/generic text truncates in its slot and never drives the margin to 0 (WhatsApp vanished at slider 6dp while Discord chrono was fine).
+- Sidepill tap-expand (1.4.29): ongoing expanded in the notch -> sidepill fades out in place, never promotes the next ongoing, never stretches/ghosts; collapse returns it compact. Notification in notch: sidepill coexists.
 - Ellipsized trailing text (1.4.28): truncated text fills its slot character-wise anchored at the camera side — first letter exactly at the camera margin, ellipsis at the end margin, island and sidepill; ellipsize slack must never shift the first word (long Telegram). Short text keeps rata-ujung end alignment.

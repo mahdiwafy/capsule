@@ -134,4 +134,18 @@ object CallPeekLogic {
     fun inIslandQueue(candidateKind: Kind, incoming: Boolean): Boolean =
         landscapeQueueGroup(candidateKind, incoming) ==
             LandscapeQueueGroup.ISLAND
+
+    /** 1.4.29: while an ongoing item is expanded in the notch,
+     *  the sidepill must not promote the next ongoing item into
+     *  its place. That promotion rebound the sidepill to a
+     *  different activity (video: music expanded in the notch
+     *  while the sidepill stretched into a long hotspot pill
+     *  with vertical text), then swapped back with a ghost on
+     *  collapse — it looked like the sidepill itself was trying
+     *  to morph-expand. The sidepill simply fades out for the
+     *  duration and returns compact on collapse. Notifications
+     *  expanded in the notch do NOT suppress it: ongoing and
+     *  notification surfaces coexist (1.4.6). */
+    fun sidepillSuppressedWhileExpanded(expandedKind: Kind?, incoming: Boolean): Boolean =
+        expandedKind != null && inIslandQueue(expandedKind, incoming)
 }

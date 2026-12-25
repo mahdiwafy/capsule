@@ -126,4 +126,21 @@ class CallPeekLogicTest {
         assertFalse(CallPeekLogic.inNotchQueue(Kind.CALL, incoming = true))
         assertFalse(CallPeekLogic.inIslandQueue(Kind.CALL, incoming = true))
     }
+
+    @Test fun sidepillSuppressedWhileOngoingExpanded() {
+        // Music/timer/active call/live expanded in the notch:
+        // sidepill fades out, never promotes the next ongoing.
+        for (k in listOf(Kind.MEDIA, Kind.TIMER, Kind.TOOL, Kind.LIVE,
+                Kind.PROGRESS, Kind.NAVIGATION, Kind.PERSISTENT, Kind.NOTE)) {
+            assertTrue(CallPeekLogic.sidepillSuppressedWhileExpanded(k, incoming = false))
+        }
+        assertTrue(CallPeekLogic.sidepillSuppressedWhileExpanded(Kind.CALL, incoming = false))
+        // Notification expanded in the notch: ongoing sidepill coexists.
+        for (k in listOf(Kind.MESSAGE, Kind.GENERIC, Kind.SYSTEM)) {
+            assertFalse(CallPeekLogic.sidepillSuppressedWhileExpanded(k, incoming = false))
+        }
+        // Ringing / nothing expanded: not suppressed by this rule.
+        assertFalse(CallPeekLogic.sidepillSuppressedWhileExpanded(Kind.CALL, incoming = true))
+        assertFalse(CallPeekLogic.sidepillSuppressedWhileExpanded(null, incoming = false))
+    }
 }

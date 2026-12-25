@@ -32,6 +32,7 @@ internal fun IslandOverlay.renderSide() {
         val sig = "volume|$call|${geo.camSideLeft}"
         if (sig == sideSig) return
         sideSig = sig
+        sideWrap.animate().cancel(); sideWrap.alpha = 1f
         sideWrap.visibility = View.VISIBLE
         sideCol.isVisible = false; sideGhost.isVisible = false; sideBadge.isVisible = false
         sideQueueNext = null; bindSideBubble()
@@ -60,10 +61,19 @@ internal fun IslandOverlay.renderSide() {
     }
     sideVolumeBox?.isVisible = false
     sideCol.isVisible = true
-    // 1.4.8 island group: while the island primary is expanded
-    // in the notch, the next ongoing item takes the island spot
-    // (its own group keeps working); it returns on collapse.
-    val a = sidePrimary?.takeIf { expandedId != it.id }
+    // 1.4.29: while an ongoing item is expanded in the notch,
+    // do NOT promote the next ongoing item into the sidepill.
+    // That promotion (1.4.8) rebound the sidepill to another
+    // activity — video: music expanded in the notch while the
+    // sidepill stretched into a long hotspot pill with vertical
+    // text, then swapped back with a ghost on collapse, looking
+    // like the sidepill itself morph-expanding. Instead the
+    // sidepill fades out untouched and returns compact.
+    val expandedActivity = expandedId?.let { IslandRepository.get(it) }
+    val suppressed = geo.landscape &&
+        com.mahdiwafy.capsule.core.CallPeekLogic.sidepillSuppressedWhileExpanded(
+            expandedActivity?.kind, expandedActivity?.incoming == true)
+    val a = if (suppressed) null else sidePrimary?.takeIf { expandedId != it.id }
         ?: sideStack.all.firstOrNull {
             it.id != expandedId &&
             com.mahdiwafy.capsule.core.CallPeekLogic.inIslandQueue(it.kind, it.incoming) }
@@ -92,6 +102,30 @@ internal fun IslandOverlay.renderSide() {
         sideTickers.clear()
         sidePrivacyDot.isVisible = false
         sideQueueNext = null; bindSideBubble()
+        if (suppressed) {
+            // Fade out in place: no resize, no rebind, no ghost.
+            // Keep sideCurW/H and lastSideShownId so collapse
+            // restores the same compact pill without a swap.
+            sideAnimator?.cancel(); sideSpring.cancel(zeroVelocity = true)
+            sideContentSpring.cancel(); sideMorphOverride = null
+            sideRetracting = false; finishSideFade()
+            if (sideWrap.visibility == View.VISIBLE && sideWrap.alpha > 0f) {
+                sideWrap.animate().cancel()
+                sideWrap.animate().alpha(0f)
+                    .setDuration((140 / prefs.animSpeed).roundToInt().toLong())
+                    .withEndAction {
+                        if (sideSig == "hidden") {
+                            sideWrap.visibility = View.INVISIBLE
+                            setSideWindow(1, 1)
+                        }
+                    }.start()
+            } else {
+                sideWrap.visibility = View.INVISIBLE
+                setSideWindow(1, 1)
+            }
+            return
+        }
+        sideWrap.animate().cancel(); sideWrap.alpha = 1f
         lastSideShownId = null
         if (!reducedMotion() && sideWrap.visibility == View.VISIBLE && sideCurH > geo.camD + dp(16)) {
             // Shrink back into the camera hole with the content fading on
@@ -119,8 +153,15 @@ internal fun IslandOverlay.renderSide() {
     // Same-size swap (queue switch): snapshot before rebinding in place.
     if (lastSideShownId != null && lastSideShownId != a.id &&
         sideWrap.visibility == View.VISIBLE && sideCol.width > 0) captureSideGhost()
+    val returningFromSuppressed = sideWrap.alpha < 1f
     lastSideShownId = a.id
     sideWrap.visibility = View.VISIBLE
+    sideWrap.animate().cancel()
+    if (returningFromSuppressed) {
+        sideWrap.alpha = 0f
+        sideWrap.animate().alpha(1f)
+            .setDuration((160 / prefs.animSpeed).roundToInt().toLong()).start()
+    } else sideWrap.alpha = 1f
     sidePill.contentDescription = "${a.title}. ${a.text ?: ""}" +
         if (sideQueueNext != null) ". Swipe toward the small circle to switch" else ""
     sideBadge.isVisible = false // queue circle replaces the +N badge

@@ -111,6 +111,7 @@ package + baris registrasinya.
   memperpanjang timer.
 - Posisi island/notch diam stabil: update berkala (progress/chrono) tidak
   boleh memicu morph/geser kalau target tidak berubah (jiggle).
+- Sidepill saat ongoing expanded di notch (1.4.29): fade out di tempat, jangan promosikan ongoing berikutnya (video musik->hotspot memanjang + ghost); notifikasi di notch tidak men-suppress sidepill.
 - Preview kustomisasi selalu di punch hole asli lewat overlay asli,
   mengikuti slider live; keluar halaman preview hilang dan island balik;
   ringing tetap menang.
