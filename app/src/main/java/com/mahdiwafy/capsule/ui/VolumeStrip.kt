@@ -74,14 +74,20 @@ class VolumeStripView(ctx: Context) : View(ctx) {
             "tap to change. Do Not Disturb ${if (dndOn) "on" else "off"}, tap to toggle"
     }
 
-    /** Button rects: equal halves around the centre hole gap,
-     *  identical geometry portrait and landscape. */
+    /** Button rects: capped width (proportional to icon+label,
+     *  1.4.41 — never stretched to the pill end), centred in
+     *  each half around the centre hole gap so there is clear
+     *  margin at the pill end AND before the punch hole.
+     *  Identical geometry portrait and landscape. */
     private fun buttonRect(left: Boolean, out: RectF) {
-        val margin = context.dp(VolumeLogic.STRIP_MARGIN_DP).toFloat()
         val gapHalf = context.dp(VolumeLogic.STRIP_GAP_DP) / 2f
         val insetY = context.dp(4).toFloat()
-        if (left) out.set(margin, insetY, width / 2f - gapHalf, height - insetY)
-        else out.set(width / 2f + gapHalf, insetY, width - margin, height - insetY)
+        val cardDp = (width / resources.displayMetrics.density).roundToInt()
+        val btnW = context.dp(VolumeLogic.stripButtonWidthDp(cardDp)).toFloat()
+        val slotL = if (left) 0f else width / 2f + gapHalf
+        val slotR = if (left) width / 2f - gapHalf else width.toFloat()
+        val x = slotL + ((slotR - slotL) - btnW) / 2f
+        out.set(x, insetY, x + btnW, height - insetY)
     }
 
     override fun onDraw(canvas: Canvas) {

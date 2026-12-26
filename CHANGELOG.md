@@ -1,5 +1,12 @@
 # Changelog
 
+## Capsule 1.4.41 (26 Dec 2026): camera strip buttons get margin, new mute/vibrate icons
+
+- Wafy on manually installed 1.4.40 (2026-12-26 10:27): the camera-strip buttons were too long, stretching to the very end of the pill with no margin; the rest was good. He also disliked the mute and vibrate logos.
+- Strip buttons (sound mode left, DND right) are now capped at 84dp wide (was 104dp on the 264dp card) and centred in their half, so there is 13dp clear margin at the pill end and 13dp before the punch-hole gap (was 6dp at the end, button filling the rest). Minimum margin floor 12dp on narrower cards. Icon+label, highlight colours (Sound green / Vibrate yellow-orange / Mute red, DND red active / grey inactive) and tap behaviour unchanged; strip still 100% identical portrait and landscape, never rotated.
+- New icons, Material style, consistent with Sound/DND: mute = speaker body (same as ic_volume) + bold X (volume_mute style, replaces the fiddly speaker-slash glyph; also used at stream minimum in the volume pill); vibrate = phone outline with vibration bars either side (replaces the solid bar + thin lines that read like a barcode).
+- Unit tests: strip geometry updated (84dp cap, 13dp margins, 12dp floor on a 220dp card, landscape = portrait). 239 unit tests, 0 failures; assembleRelease green. No GitHub Release for this build (instruction); APK in ~/transit + academic inbox.
+
 ## Capsule 1.4.40 (26 Dec 2026): volume mute/restore, all-streams expand, camera strip sound + DND
 
 - Tap a stream icon: volume drops to 0/lowest, tap again restores the exact previous level, per stream; speaker-slash icon at minimum. Dragging up from 0 by hand cancels the restore memory. Sound mode moved off the speaker icon to the camera strip.

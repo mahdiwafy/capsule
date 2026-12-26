@@ -432,9 +432,16 @@ class VolumeLogicTest {
         // same numbers size the portrait card strip and the
         // landscape notch strip.
         assertEquals(44, VolumeLogic.STRIP_GAP_DP)
-        assertEquals(6, VolumeLogic.STRIP_MARGIN_DP)
-        // 264dp card: (264-44)/2 - 6 = 104dp per button.
-        assertEquals(104, VolumeLogic.stripButtonWidthDp(264))
+        assertEquals(12, VolumeLogic.STRIP_MARGIN_DP)
+        // 1.4.41 (Wafy: buttons too long, stretched to the end):
+        // capped at 84dp, centred in the 110dp half, so 13dp
+        // margin at the pill end and 13dp before the hole gap.
+        assertEquals(84, VolumeLogic.STRIP_BUTTON_MAX_DP)
+        assertEquals(84, VolumeLogic.stripButtonWidthDp(264))
+        assertEquals(13, VolumeLogic.stripButtonMarginDp(264))
+        // Narrower card: margin floor wins over the cap.
+        assertEquals(64, VolumeLogic.stripButtonWidthDp(220))
+        assertEquals(12, VolumeLogic.stripButtonMarginDp(220))
         assertEquals(VolumeLogic.stripButtonWidthDp(VolumeLogic.LENGTH_DP),
             VolumeLogic.stripButtonWidthDp(264))
     }

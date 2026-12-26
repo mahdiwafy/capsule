@@ -232,9 +232,24 @@ object VolumeLogic {
      *  in the notch in landscape while the bar stays at the side
      *  camera, expanded streams join it in the notch. */
     const val STRIP_GAP_DP = 44
-    const val STRIP_MARGIN_DP = 6
+    /** Minimum clear space between a strip button and both the
+     *  pill end and the punch-hole gap (1.4.41, Wafy: buttons
+     *  stretched to the very end, too long). Buttons are capped
+     *  at [STRIP_BUTTON_MAX_DP] — proportional to icon+label —
+     *  and centred in their half, so on the 264dp card the real
+     *  margin is 13dp at the end and 13dp before the hole gap
+     *  (was 6dp, button 104dp -> 84dp). */
+    const val STRIP_MARGIN_DP = 12
+    const val STRIP_BUTTON_MAX_DP = 84
     fun stripButtonWidthDp(cardWidthDp: Int): Int =
-        ((cardWidthDp - STRIP_GAP_DP) / 2 - STRIP_MARGIN_DP).coerceAtLeast(0)
+        minOf(STRIP_BUTTON_MAX_DP,
+            (cardWidthDp - STRIP_GAP_DP) / 2 - 2 * STRIP_MARGIN_DP)
+            .coerceAtLeast(0)
+    /** Actual end/hole-side margin once the capped button is
+     *  centred in its half of the card. */
+    fun stripButtonMarginDp(cardWidthDp: Int): Int =
+        ((cardWidthDp - STRIP_GAP_DP) / 2 -
+            stripButtonWidthDp(cardWidthDp)) / 2
 
     /** Sound-mode strip label (current mode, Wafy wording). */
     fun soundModeLabel(mode: SoundMode): String = when (mode) {
