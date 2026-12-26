@@ -208,7 +208,7 @@ internal fun IslandOverlay.renderSide() {
                 geo.camD + dp(8)) {
                 if (sidePrimary == null || !geo.landscape || expandedId == sidePrimary?.id) {
                     sideWrap.visibility = View.INVISIBLE
-                    sideCurH = 0; sideCurW = 0; setSideWindow(1, 1)
+                    sideCurH = 0; sideCurW = 0; sideCurHF = 0f; sideCurWF = 0f; setSideWindow(1, 1)
                 }
                 sideRetracting = false; finishSideFade()
             }
@@ -217,7 +217,7 @@ internal fun IslandOverlay.renderSide() {
             sideAnimator?.cancel(); sideSpring.cancel(zeroVelocity = true)
             sideRetracting = false; finishSideFade()
             sideWrap.visibility = View.INVISIBLE
-            sideCurH = 0; sideCurW = 0
+            sideCurH = 0; sideCurW = 0; sideCurHF = 0f; sideCurWF = 0f
             setSideWindow(1, 1)
         }
         return
@@ -446,9 +446,9 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
     // setSideWindow applies.
     fun axisOf(widthPx: Int) = com.mahdiwafy.capsule.core
         .PillOrientationLogic.sidePillXPx(
-            geo.camCenterX, widthPx, geo.screenW, dp(6)) + widthPx / 2
+            geo.camCenterX, widthPx, geo.screenW, dp(6)) + widthPx / 2f
     sideAxisFromPx = if (sideCurW > 0 && sideFromW > 0)
-        MorphLogic.sideMorphAxisPx(sideCurW, sideFromW, sideTargetW,
+        MorphLogic.sideMorphAxisPx(sideCurWF, sideFromW, sideTargetW,
             sideAxisFromPx, sideAxisToPx)
         else axisOf(if (sideCurW > 0) sideCurW else geo.compactH)
     sideFromW = if (sideCurW > 0) sideCurW else geo.compactH
@@ -466,19 +466,25 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
         sideSpring.cancel(zeroVelocity = true)
         sideAnimator?.cancel()
         val from = if (sideCurH > 0) sideCurH else geo.camD + dp(8)
-        if (from == h) { sideCurH = h; sideCurW = w; setSideWindow(w, h); if (!sideRetracting) finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null; return }
-        setSideWindow(w + dp(24), max(from, h) + dp(24))
+        val fromW = if (sideCurW > 0) sideCurW else geo.compactH
+        if (from == h && fromW == w) { sideCurH = h; sideCurW = w; sideCurHF = h.toFloat(); sideCurWF = w.toFloat(); setSideWindow(w, h); if (!sideRetracting) finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null; return }
+        setSideWindow(max(fromW, w) + dp(24), max(from, h) + dp(24))
         sideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = (300 / prefs.animSpeed).roundToInt().toLong()
             interpolator = android.view.animation.DecelerateInterpolator()
             addUpdateListener {
                 val t = it.animatedValue as Float
-                sideCurH = (from + (h - from) * t).roundToInt().coerceAtLeast(1)
-                sideCurW = w
-                applySidePill(w, sideCurH)
+                // 1.4.33: both axes interpolate, like portrait
+                // reduced motion — thickness used to snap to the
+                // target on frame one, only length animated.
+                sideCurHF = (from + (h - from) * t).coerceAtLeast(1f)
+                sideCurWF = (fromW + (w - fromW) * t).coerceAtLeast(1f)
+                sideCurH = sideCurHF.roundToInt().coerceAtLeast(1)
+                sideCurW = sideCurWF.roundToInt().coerceAtLeast(1)
+                applySidePill(sideCurWF, sideCurHF)
                 applySideProgress()
             }
-            doOnEnd { sideCurH = h; setSideWindow(w, h); sideOnEnd?.invoke(); sideOnEnd = null }
+            doOnEnd { sideCurH = h; sideCurW = w; sideCurHF = h.toFloat(); sideCurWF = w.toFloat(); setSideWindow(w, h); sideOnEnd?.invoke(); sideOnEnd = null }
             start()
         }
         return
@@ -490,7 +496,8 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
         // volume with no pill showing grows from the idle pill
         // position, width morphing too, not full-width at once).
         sideCurW = geo.compactH; sideCurH = geo.camD + dp(8)
-        sideSpring.snap(sideCurW.toFloat(), sideCurH.toFloat())
+        sideCurWF = sideCurW.toFloat(); sideCurHF = sideCurH.toFloat()
+        sideSpring.snap(sideCurWF, sideCurHF)
     }
     if (!sideSpring.running && sideCurW == w && sideCurH == h) {
         setSideWindow(w, h)
@@ -511,16 +518,21 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
         }
         return
     }
-    val expanding = h >= sideCurH
+    // 1.4.33: expanding by area + portrait's exact spring
+    // (MorphLogic.morphSpring) — length-only judgement with a
+    // slower/bouncier spring made landscape volume settle in
+    // visible steps where portrait is smooth.
+    val expanding = w.toLong() * h >= sideCurW.toLong() * sideCurH
     sideContentSpring.cancel(); sideMorphOverride = null
     setSideWindow(max(sideCurW, w) + dp(24), max(sideCurH, h) + dp(36))
     // Alpha/scale on the curve synchronously, before the first
     // spring frame draws (1.4.32 first-frame flash).
     applySideProgress()
+    val (resp, zeta) = MorphLogic.morphSpring(expanding)
     sideSpring.animateTo(
         w.toFloat(), h.toFloat(),
-        response = if (expanding) 0.40f else 0.36f,
-        dampingRatio = if (expanding) 0.82f else 0.88f,
+        response = resp,
+        dampingRatio = zeta,
         speed = prefs.animSpeed,
     ) {
         setSideWindow(w, h)
@@ -529,8 +541,13 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
 }
 
 /** Per-frame sidepill morph step: clip + background rect only. */
-internal fun IslandOverlay.applySidePill(w: Int, h: Int) {
-    if (sideBoxW <= 0) { sideBoxW = w; sideBoxH = h }
+internal fun IslandOverlay.applySidePill(w: Float, h: Float) {
+    if (sideBoxW <= 0) { sideBoxW = w.roundToInt(); sideBoxH = h.roundToInt() }
+    // 1.4.33: same float size = nothing to redraw, like
+    // portrait applyPill's early return (setSideWindow resets
+    // the guard when the box/window moves under the same size).
+    if (w == sideAppliedWF && h == sideAppliedHF) return
+    sideAppliedWF = w; sideAppliedHF = h
     // 1.4.31: clip left from the interpolated visual axis, not
     // centred in the slack box — centring jumped the compact
     // pill slack/2 inward on the first morph frame because the
@@ -540,20 +557,24 @@ internal fun IslandOverlay.applySidePill(w: Int, h: Int) {
     val left = if (sideFromW > 0) MorphLogic.sideMorphLeftPx(
         sideWindowXPx, w, sideFromW, sideTargetW,
         sideAxisFromPx, sideAxisToPx)
-        else (sideBoxW - w) / 2
-    val top = (sideBoxH - h) / 2
-    val contentDx = (left + w / 2 - sideBoxW / 2).toFloat()
+        else (sideBoxW - w) / 2f
+    val top = (sideBoxH - h) / 2f
+    val contentDx = left + w / 2f - sideBoxW / 2f
     sideContentDxPx = contentDx
     // 1.4.32: the outgoing host stays centred on ITS axis
     // (compact axis entering volume, volume axis leaving it),
     // not dragged to the morphing clip centre; the incoming
     // host rides the clip centre. applySideProgress adds the
     // volume-transition translate offset on top for incoming.
-    val outgoingDx = (sideAxisFromPx - sideWindowXPx - sideBoxW / 2).toFloat()
+    val outgoingDx = sideAxisFromPx - sideWindowXPx - sideBoxW / 2f
     sideCol.translationX = if (sideOutgoing === sideCol) outgoingDx else contentDx
     sideVolumeBox?.translationX =
         if (sideOutgoing === sideVolumeBox) outgoingDx else contentDx
-    sideMorphRect.set(left, top, left + w, top + h)
+    // Clip rect rounds the float edges (anchored edge rounds
+    // to the same pixel every frame); the drawn background
+    // below keeps the exact float edges.
+    sideMorphRect.set(left.roundToInt(), top.roundToInt(),
+        (left + w).roundToInt(), (top + h).roundToInt())
     sidePill.clipBounds = sideMorphRect
     // 1.4.32: radius interpolates compact pillRadius -> volume
     // 30dp (portrait card radius); pillRadius(w) alone gave
@@ -561,8 +582,8 @@ internal fun IslandOverlay.applySidePill(w: Int, h: Int) {
     val rt = MorphLogic.sideMorphT(w, h, sideFromW, sideFromH, sideTargetW, sideTargetH)
     sideCurRadiusPx = if (sideToRadiusPx > 0f)
         MorphLogic.sideRadiusPx(rt, sideFromRadiusPx, sideToRadiusPx)
-        else pillRadius(w)
-    sideBg.setMorph(sideMorphRect, sideCurRadiusPx, squareTop = false)
+        else pillRadius(w.roundToInt())
+    sideBg.setMorphF(left, top, left + w, top + h, sideCurRadiusPx, squareTop = false)
     sidePill.invalidateOutline()
     sidePill.invalidate()
 }
@@ -587,7 +608,8 @@ internal fun IslandOverlay.setSideWindow(w: Int, h: Int) {
         sideApplied[0] = x; sideApplied[1] = y; sideApplied[2] = w; sideApplied[3] = h
         try { wm.updateViewLayout(sideWrap, sideParams) } catch (_: Exception) {}
     }
-    applySidePill(sideCurW.coerceAtLeast(1), sideCurH.coerceAtLeast(1))
+    sideAppliedWF = -1f; sideAppliedHF = -1f // box/window moved: re-apply
+    applySidePill(sideCurWF.coerceAtLeast(1f), sideCurHF.coerceAtLeast(1f))
     positionSideBubble()
     if (sideTouchAttached) {
         sideTouchParams.width = w; sideTouchParams.height = h

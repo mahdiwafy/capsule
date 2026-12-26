@@ -220,8 +220,8 @@ object MorphLogic {
      *  down from the hole), so frame one is exactly the compact
      *  pill and settle is exactly the target. Returns the clip
      *  left inside the morph box. */
-    fun sideMorphAxisPx(curWPx: Int, fromWPx: Int, toWPx: Int,
-                        axisFromPx: Int, axisToPx: Int): Int {
+    fun sideMorphAxisPx(curWPx: Float, fromWPx: Int, toWPx: Int,
+                        axisFromPx: Float, axisToPx: Float): Float {
         if (toWPx == fromWPx) return axisToPx
         // 1.4.32: do NOT clamp t to 0..1. The spring overshoots
         // past the target thickness; with t clamped the axis
@@ -232,8 +232,17 @@ object MorphLogic {
         // Extrapolating keeps the anchored edge anchored through
         // overshoot, exactly like portrait volume overshooting
         // only downward from its fixed top edge.
-        val t = (curWPx - fromWPx).toFloat() / (toWPx - fromWPx)
-        return (axisFromPx + (axisToPx - axisFromPx) * t).toInt()
+        // 1.4.33: float end to end, never Int. The Int version
+        // truncated the axis and floored w/2 separately, so the
+        // anchored camera edge oscillated +-1px back and forth
+        // 10-12 times per volume morph (frame audit at 120Hz,
+        // single + call, open + close) while portrait's anchored
+        // top edge is exact and never reverses — the landscape
+        // open/close "loncat-loncat" Wafy reported on 1.4.32.
+        // Float axis - float w/2 keeps the anchored edge exactly
+        // still and every other edge monotonic with the spring.
+        val t = (curWPx - fromWPx) / (toWPx - fromWPx)
+        return axisFromPx + (axisToPx - axisFromPx) * t
     }
 
     /** Sidepill corner radius during a morph (1.4.32): volume
@@ -258,17 +267,31 @@ object MorphLogic {
      *  applyContentProgress. Length-only progress jumped when
      *  the compact pill was already near volume length (long
      *  hotspot pill) even though thickness had barely moved. */
-    fun sideMorphT(curW: Int, curH: Int, fromW: Int, fromH: Int,
+    fun sideMorphT(curW: Float, curH: Float, fromW: Int, fromH: Int,
                    toW: Int, toH: Int): Float {
         val dw = (toW - fromW).toFloat(); val dh = (toH - fromH).toFloat()
         val denom = dw * dw + dh * dh
         if (denom < 1f) return 1f
+        // 1.4.33: float spring position, like portrait
+        // applyContentProgress projects curW/curH — Int sizes
+        // stepped alpha/scale/radius in 1px quanta, unevenly.
         return (((curW - fromW) * dw + (curH - fromH) * dh) / denom)
             .coerceIn(0f, 1f)
     }
 
-    fun sideMorphLeftPx(windowXPx: Int, curWPx: Int, fromWPx: Int,
-                        toWPx: Int, axisFromPx: Int, axisToPx: Int): Int =
+    fun sideMorphLeftPx(windowXPx: Int, curWPx: Float, fromWPx: Int,
+                        toWPx: Int, axisFromPx: Float, axisToPx: Float): Float =
         sideMorphAxisPx(curWPx, fromWPx, toWPx, axisFromPx, axisToPx) -
-            curWPx / 2 - windowXPx
+            curWPx / 2f - windowXPx
+
+    /** Morph spring (response, dampingRatio), ONE pair for the
+     *  island and the sidepill (1.4.33): landscape volume used
+     *  its own slower, bouncier spring (0.40/0.82 expand,
+     *  0.36/0.88 collapse, expanding judged by length alone)
+     *  against portrait's 0.34/0.86 + 0.28/0.92 by area — 61 vs
+     *  40 frames at 120Hz with a long sub-pixel tail that Int
+     *  quantization turned into visible stepping. Island =
+     *  sidepill rotated includes the spring. */
+    fun morphSpring(expanding: Boolean): Pair<Float, Float> =
+        if (expanding) 0.34f to 0.86f else 0.28f to 0.92f
 }

@@ -59,6 +59,15 @@ internal class PillBackground : Drawable() {
         radius = rad; topSquare = squareTop
         invalidateSelf()
     }
+    /** 1.4.33: float rect for the sidepill morph — the drawn
+     *  edges follow the spring sub-pixel instead of stepping
+     *  in Int quanta (anchored edge oscillated +-1px). */
+    fun setMorphF(left: Float, top: Float, right: Float, bottom: Float,
+                  rad: Float, squareTop: Boolean) {
+        rect.set(left, top, right, bottom)
+        radius = rad; topSquare = squareTop
+        invalidateSelf()
+    }
     override fun draw(canvas: Canvas) {
         if (rect.width() <= 0f || rect.height() <= 0f) return
         if (topSquare) {
@@ -95,8 +104,10 @@ internal class PillBackground : Drawable() {
             path.reset(); path.addRoundRect(rect, radii, Path.Direction.CW)
             outline.setPath(path)
         } else {
-            outline.setRoundRect(rect.left.toInt(), rect.top.toInt(),
-                rect.right.toInt(), rect.bottom.toInt(), radius)
+            outline.setRoundRect(kotlin.math.round(rect.left).toInt(),
+                kotlin.math.round(rect.top).toInt(),
+                kotlin.math.round(rect.right).toInt(),
+                kotlin.math.round(rect.bottom).toInt(), radius)
         }
     }
     override fun setAlpha(alpha: Int) { fill.alpha = alpha; invalidateSelf() }

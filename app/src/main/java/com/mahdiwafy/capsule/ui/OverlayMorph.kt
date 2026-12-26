@@ -175,10 +175,11 @@ internal fun IslandOverlay.animateTo(w: Int, h: Int, r: Float, onEnd: (() -> Uni
     val expanding = w.toLong() * h >= curW.toLong() * curH
     springTargetW = w; springTargetH = h
     springStartDist = max(1f, kotlin.math.hypot((w - curW).toFloat(), (h - curH).toFloat()))
+    val (resp, zeta) = MorphLogic.morphSpring(expanding)
     spring.animateTo(
         w.toFloat(), h.toFloat(), r,
-        response = if (expanding) 0.34f else 0.28f,
-        dampingRatio = if (expanding) 0.86f else 0.92f,
+        response = resp,
+        dampingRatio = zeta,
         speed = prefs.animSpeed,
     ) {
         layoutPillBox(w, h, pillTopFor(h))
@@ -371,7 +372,7 @@ internal fun IslandOverlay.applySideProgress() {
     // (length-only jumped for a long compact pill entering
     // volume, whose length barely changes).
     val rawT = sideMorphOverride
-        ?: MorphLogic.sideMorphT(sideCurW, sideCurH, sideFromW, sideFromH,
+        ?: MorphLogic.sideMorphT(sideCurWF, sideCurHF, sideFromW, sideFromH,
             sideTargetW, sideTargetH)
     val t = max(rawT, lastSideT).also { lastSideT = it }
     if (sideRetracting) {
@@ -409,7 +410,13 @@ internal fun IslandOverlay.applySideProgress() {
                 if (sideVolumeTransition) {
                     host.pivotX = if (geo.camSideLeft) 0f
                         else (host.layoutParams?.width?.takeIf { it > 0 } ?: host.width).toFloat()
-                    host.pivotY = host.height / 2f
+                    // 1.4.33: final layout height, not host.height —
+                    // before the first layout pass height is the old
+                    // (or zero) size, so the scale pivot jumped when
+                    // layout landed mid-morph. Portrait pivots on
+                    // layoutParams the same way.
+                    host.pivotY = (host.layoutParams?.height?.takeIf { it > 0 }
+                        ?: host.height) / 2f
                     host.translationX = sideContentDxPx + inward
                 }
             }

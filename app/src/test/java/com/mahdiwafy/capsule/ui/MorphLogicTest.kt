@@ -201,16 +201,16 @@ class MorphLogicTest {
         // (left 18), settle exactly the volume pill (left 18,
         // edge-anchored growth like portrait growing downward),
         // axis interpolating 69 -> 120 with no jump.
-        assertEquals(69, MorphLogic.sideMorphAxisPx(102, 102, 204, 69, 120))
-        assertEquals(120, MorphLogic.sideMorphAxisPx(204, 102, 204, 69, 120))
-        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 102, 102, 204, 69, 120))
-        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 204, 102, 204, 69, 120))
+        assertEquals(69f, MorphLogic.sideMorphAxisPx(102f, 102, 204, 69f, 120f), 0.001f)
+        assertEquals(120f, MorphLogic.sideMorphAxisPx(204f, 102, 204, 69f, 120f), 0.001f)
+        assertEquals(0f, MorphLogic.sideMorphLeftPx(18, 102f, 102, 204, 69f, 120f), 0.001f)
+        assertEquals(0f, MorphLogic.sideMorphLeftPx(18, 204f, 102, 204, 69f, 120f), 0.001f)
         // Mid-morph left stays on the edge anchor too.
-        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 153, 102, 204, 69, 120))
+        assertEquals(0f, MorphLogic.sideMorphLeftPx(18, 153f, 102, 204, 69f, 120f), 0.001f)
         // Shrink back is the same path reversed.
-        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 102, 204, 102, 120, 69))
+        assertEquals(0f, MorphLogic.sideMorphLeftPx(18, 102f, 204, 102, 120f, 69f), 0.001f)
         // Same-size swap: axis never moves.
-        assertEquals(69, MorphLogic.sideMorphAxisPx(102, 102, 102, 69, 69))
+        assertEquals(69f, MorphLogic.sideMorphAxisPx(102f, 102, 102, 69f, 69f), 0.001f)
     }
 
     @Test fun sideMorphOvershootKeepsAnchoredEdge() {
@@ -221,10 +221,10 @@ class MorphLogicTest {
         // positioning ghost during settle. Extrapolated axis
         // keeps left exactly on the anchor through overshoot,
         // like portrait overshooting only downward.
-        assertEquals(126, MorphLogic.sideMorphAxisPx(216, 102, 204, 69, 120))
-        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 216, 102, 204, 69, 120))
+        assertEquals(126f, MorphLogic.sideMorphAxisPx(216f, 102, 204, 69f, 120f), 0.001f)
+        assertEquals(0f, MorphLogic.sideMorphLeftPx(18, 216f, 102, 204, 69f, 120f), 0.001f)
         // Undershoot on shrink back: same anchor.
-        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 96, 204, 102, 120, 69))
+        assertEquals(0f, MorphLogic.sideMorphLeftPx(18, 96f, 204, 102, 120f, 69f), 0.001f)
     }
 
     @Test fun sideVolumeRadiusAndCrossfadeCurves() {
@@ -244,9 +244,91 @@ class MorphLogicTest {
         // Progress projected over both axes: long compact pill
         // (length already at target) entering volume still
         // starts at 0 and tracks thickness growth.
-        assertEquals(0f, MorphLogic.sideMorphT(102, 792, 102, 792, 210, 792), 0.001f)
-        assertEquals(0.5f, MorphLogic.sideMorphT(156, 792, 102, 792, 210, 792), 0.001f)
-        assertEquals(1f, MorphLogic.sideMorphT(210, 792, 102, 792, 210, 792), 0.001f)
+        assertEquals(0f, MorphLogic.sideMorphT(102f, 792f, 102, 792, 210, 792), 0.001f)
+        assertEquals(0.5f, MorphLogic.sideMorphT(156f, 792f, 102, 792, 210, 792), 0.001f)
+        assertEquals(1f, MorphLogic.sideMorphT(210f, 792f, 102, 792, 210, 792), 0.001f)
+    }
+
+
+    /** 1.4.33 continuity audit as a test: integrate the real
+     *  morph spring frame by frame (120Hz, semi-implicit Euler
+     *  substeps like SpringMotion) for landscape volume
+     *  open/close, single + in-call, S22+-scale px (compact
+     *  89x473, volume 189/284x693, anchored edge x=16).
+     *  The 1.4.32 Int axis/w/2 oscillated the anchored edge
+     *  +-1px with 10-12 direction reversals per morph; portrait's
+     *  anchored edge never moves. Float geometry must keep it
+     *  exactly still, every other edge's per-frame delta must
+     *  change smoothly (spring accel ramp only, no jump step), alpha monotonic,
+     *  settle exact. */
+    @Test fun landscapeVolumeMorphIsFrameContinuous() {
+        // One spring for island + sidepill, portrait's values.
+        assertEquals(0.34f to 0.86f, MorphLogic.morphSpring(true))
+        assertEquals(0.28f to 0.92f, MorphLogic.morphSpring(false))
+        data class Case(val fromW: Int, val fromH: Int, val toW: Int, val toH: Int)
+        val cases = listOf(
+            Case(89, 473, 189, 693),   // single open
+            Case(189, 693, 89, 473),   // single close
+            Case(89, 473, 284, 693),   // call open
+            Case(284, 693, 89, 473),   // call close
+            Case(189, 693, 89, 60),    // single timeout shrink
+            Case(284, 693, 89, 60),    // call timeout shrink
+        )
+        for (c in cases) {
+            val expanding = c.toW.toLong() * c.toH >= c.fromW.toLong() * c.fromH
+            val (resp, zeta) = MorphLogic.morphSpring(expanding)
+            val omega = (2.0 * Math.PI / resp).toFloat()
+            val k = omega * omega; val damp = 2f * zeta * omega
+            var x = c.fromW.toFloat(); var y = c.fromH.toFloat()
+            var vx = 0f; var vy = 0f
+            val axisFrom = 16f + c.fromW / 2f; val axisTo = 16f + c.toW / 2f
+            var prevLeft = Float.NaN; var prevRight = Float.NaN
+            var prevTop = Float.NaN; var prevBottom = Float.NaN
+            var prevDRight = Float.NaN; var prevDTop = Float.NaN
+            var prevAlpha = -1f; var lastT = 0f; var frames = 0
+            while (frames < 240) {
+                val dt = 1f / 120f; val steps = 2; val h = dt / steps
+                repeat(steps) {
+                    vx += (-k * (x - c.toW) - damp * vx) * h; x += vx * h
+                    vy += (-k * (y - c.toH) - damp * vy) * h; y += vy * h
+                }
+                frames++
+                val settled = kotlin.math.abs(x - c.toW) <= 0.4f &&
+                    kotlin.math.abs(y - c.toH) <= 0.4f &&
+                    kotlin.math.abs(vx) <= 10f && kotlin.math.abs(vy) <= 10f
+                if (settled) { x = c.toW.toFloat(); y = c.toH.toFloat() }
+                val left = 16f + MorphLogic.sideMorphLeftPx(16, x, c.fromW, c.toW, axisFrom, axisTo)
+                val right = left + x
+                val top = 540f - y / 2f; val bottom = 540f + y / 2f
+                // Anchored camera edge: exactly still, every frame.
+                assertEquals("anchored edge moved case=$c frame=$frames",
+                    16f, left, 0.01f)
+                if (!prevRight.isNaN()) {
+                    val dRight = right - prevRight; val dTop = top - prevTop
+                    if (!prevDRight.isNaN()) {
+                        assertTrue("right delta step case=$c frame=$frames",
+                            kotlin.math.abs(dRight - prevDRight) <= 3.5f)
+                        assertTrue("top delta step case=$c frame=$frames",
+                            kotlin.math.abs(dTop - prevDTop) <= 5.5f)
+                    }
+                    prevDRight = dRight; prevDTop = dTop
+                    // Length ends move symmetrically, no parity jump.
+                    assertEquals(-(top - prevTop), bottom - prevBottom, 0.01f)
+                }
+                val t = MorphLogic.sideMorphT(x, y, c.fromW, c.fromH, c.toW, c.toH)
+                lastT = maxOf(t, lastT) // production lastSideT guard
+                val alpha = MorphLogic.sideContentAlpha(lastT, swapping = true)
+                assertTrue("alpha not monotonic case=$c", alpha >= prevAlpha - 0.001f)
+                prevAlpha = alpha
+                prevLeft = left; prevRight = right; prevTop = top; prevBottom = bottom
+                if (settled) break
+            }
+            // Settle is exact target geometry, portrait frame count.
+            assertEquals(c.toW.toFloat(), x, 0.001f)
+            assertEquals(c.toH.toFloat(), y, 0.001f)
+            assertTrue("frames=$frames case=$c", frames in 20..60)
+            assertEquals(16f, prevLeft, 0.01f)
+        }
     }
 
     @Test fun expandedCirclesStackBehindPill() {

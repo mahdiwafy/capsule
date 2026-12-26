@@ -484,7 +484,12 @@ class IslandOverlay(
     // target axis) + morph box window X, so the clip grows out of
     // the compact pill instead of jumping slack/2 inward.
     internal var sideFromW = 0
-    internal var sideAxisFromPx = 0; internal var sideAxisToPx = 0
+    internal var sideAxisFromPx = 0f; internal var sideAxisToPx = 0f
+    // 1.4.33: float spring size + last applied float size, so
+    // the side morph is sub-pixel continuous like portrait's
+    // anchored edge instead of Int-quantized (loncat-loncat).
+    internal var sideCurWF = 0f; internal var sideCurHF = 0f
+    internal var sideAppliedWF = -1f; internal var sideAppliedHF = -1f
     internal var sideWindowXPx = 0
     // 1.4.32: sidepill morph radius endpoints (volume = portrait
     // 30dp card radius, activity = pillRadius), the live
@@ -649,9 +654,10 @@ class IslandOverlay(
     internal var sideCurW = 0
     internal var sideAnimator: ValueAnimator? = null // reduced-motion path only
     internal val sideSpring = SpringMotion(2) { v ->
-        sideCurW = v[0].roundToInt().coerceAtLeast(1)
-        sideCurH = v[1].roundToInt().coerceAtLeast(1)
-        applySidePill(sideCurW, sideCurH)
+        sideCurWF = v[0].coerceAtLeast(1f); sideCurHF = v[1].coerceAtLeast(1f)
+        sideCurW = sideCurWF.roundToInt().coerceAtLeast(1)
+        sideCurH = sideCurHF.roundToInt().coerceAtLeast(1)
+        applySidePill(sideCurWF, sideCurHF)
         applySideProgress()
     }
     internal var sideSig = ""
