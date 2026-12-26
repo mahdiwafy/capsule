@@ -24,10 +24,75 @@ class ShakeDetectorTest {
         org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(true, true, true))
         org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(true, false, false))
         org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(false, true, false))
-        // Watchdog: registered but silent >5s = dropped by system.
-        org.junit.Assert.assertTrue(ShakeLifecycle.needsReregister(true, 1_000, 7_000))
-        org.junit.Assert.assertFalse(ShakeLifecycle.needsReregister(true, 1_000, 3_000))
-        org.junit.Assert.assertFalse(ShakeLifecycle.needsReregister(false, 1_000, 99_000))
+        // Watchdog (1.4.39): registered but silent >1.2 s = dropped.
+        org.junit.Assert.assertTrue(ShakeLifecycle.needsReregister(true, 1_000, 500, 2_300))
+        org.junit.Assert.assertFalse(ShakeLifecycle.needsReregister(true, 1_000, 500, 2_000))
+        org.junit.Assert.assertFalse(ShakeLifecycle.needsReregister(false, 1_000, 500, 99_000))
+        // Registration that NEVER delivered a sample is stale too
+        // (old check required lastEventAtMs > 0 and missed this).
+        org.junit.Assert.assertTrue(ShakeLifecycle.needsReregister(true, 0, 1_000, 2_300))
+        org.junit.Assert.assertFalse(ShakeLifecycle.needsReregister(true, 0, 1_000, 2_000))
+    }
+
+    @org.junit.Test fun shakeWatchdogDecisions() {
+        val a = ShakeLifecycle.Action::class.java
+        fun decide(
+            enabled: Boolean = true, interactive: Boolean = true, locked: Boolean = false,
+            registered: Boolean = true, threadAlive: Boolean = true,
+            lastEvent: Long = 10_000, registeredAt: Long = 9_000, now: Long = 10_100,
+            flushed: Boolean = false,
+        ) = ShakeLifecycle.decide(enabled, interactive, locked, registered, threadAlive,
+            lastEvent, registeredAt, now, flushed)
+        // Healthy: samples flowing, nothing to do.
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.NONE, decide())
+        // Missed unlock broadcast: not registered but should be -> the
+        // 1 s watchdog registers (was: up to 30 s dead).
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.REGISTER, decide(registered = false))
+        // Screen off / locked / disabled: unregister, then stay quiet.
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.UNREGISTER, decide(interactive = false))
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.UNREGISTER, decide(locked = true))
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.UNREGISTER, decide(enabled = false))
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.NONE,
+            decide(interactive = false, registered = false))
+        // Dead sensor thread while registered: re-register (fresh
+        // thread) even if samples were recent — old code re-registered
+        // onto the same dead handler forever.
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.REREGISTER, decide(threadAlive = false))
+        // Quiet 500 ms: flush the FIFO once, do not reset detector yet.
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.FLUSH, decide(now = 10_500))
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.NONE, decide(now = 10_500, flushed = true))
+        // Quiet past staleness: full re-register.
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.REREGISTER, decide(now = 11_300))
+        // Never delivered since registration: same, judged from register time.
+        org.junit.Assert.assertEquals(ShakeLifecycle.Action.REREGISTER,
+            decide(lastEvent = 0, registeredAt = 10_000, now = 11_300))
+        // Recovery bound: tick + staleness stays in low seconds.
+        org.junit.Assert.assertTrue(
+            ShakeLifecycle.WATCHDOG_MS + ShakeLifecycle.STALE_MS <= 2_500L)
+    }
+
+    @org.junit.Test fun sampleGapReseedsDetector() {
+        // 1.4.39: events stop >1 s mid-candidate (listener dropped /
+        // process frozen), then resume in a new orientation. The gap
+        // must reseed, not expire as sustained motion raising the
+        // baseline and blocking the next flick.
+        val d = ShakeDetector(2)
+        var t = d.rest(0)
+        // Start a candidate, then silence.
+        assertFalse(d.feed(2f, g, 0f, t)); t += 40
+        assertFalse(d.feed(3f, g, 0f, t))
+        // Resume 5 s later, phone now landscape (gravity along +x).
+        t += 5_000
+        repeat(10) { assertFalse(d.feed(g, 0f, 0f, t)); t += 40 }
+        // A normal flick right after must still fire (portrait rest +
+        // flick on a fresh detector is covered elsewhere; here the
+        // point is no poisoned baseline after the gap).
+        val d2 = ShakeDetector(2)
+        var t2 = d2.rest(0)
+        assertFalse(d2.feed(2f, g, 0f, t2)); t2 += 40
+        t2 += 5_000
+        t2 = d2.rest(t2)
+        assertTrue(d2.flick(t2, peak = 6f, reverse = 3.5f))
     }
 
     private val g = ShakeDetector.GRAVITY

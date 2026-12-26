@@ -123,6 +123,15 @@ class ShakeDetector(sensitivity: Int = 2) {
             gx = x; gy = y; gz = z; haveGravity = true; lastAt = atMs
             return false
         }
+        // Sample gap (1.4.39): events stopped for >1 s (listener dropped,
+        // process frozen by One UI, FIFO burst after unfreeze). The old
+        // state is meaningless — a candidate spanning the gap expired as
+        // "sustained motion" and raised the baseline, and gravity may be
+        // for another orientation. Reseed clean instead of a dead spell.
+        if (atMs - lastAt > GAP_RESET_MS) {
+            reset(); gx = x; gy = y; gz = z; haveGravity = true; lastAt = atMs
+            return false
+        }
         val dtMs = (atMs - lastAt).coerceIn(1L, 200L)
         lastAt = atMs
         // Freeze gravity during a candidate so the flick itself does not
@@ -373,6 +382,8 @@ class ShakeDetector(sensitivity: Int = 2) {
         private const val RESTART_MIN_AGE_MS = 300L
         private const val QUAL_GAP_MS = 160L
         private const val STALE_SNAP_MS = 250L
+        /** No samples this long = listener/process was dead; reseed. */
+        const val GAP_RESET_MS = 1_000L
         private val PRESETS = arrayOf(
             Preset(5.6f, 2.9f, 54f, rollPeak = 2.8f, rollJerk = 24f, rollAngle = 19f, rollRate = 130f),
             Preset(9.5f, 5.5f, 90f, rollPeak = 4.8f, rollJerk = 44f, rollAngle = 28f, rollRate = 165f),
@@ -393,13 +404,72 @@ class ShakeDetector(sensitivity: Int = 2) {
  * roll hold, flick-to-panel latency drops from ~120-160 ms to ~40-60 ms.
  * The extra samples only run screen-on/unlocked. No wakelock anywhere.
  */
-/** Pure lifecycle decisions (unit-tested, 1.3.6 shake-stays-alive). */
+/** Pure lifecycle decisions (unit-tested). 1.4.39 dead-spell audit:
+ *  the old watchdog ticked every 30 s on the main handler, so ANY drop
+ *  (registerListener returning false silently, the system unregistering
+ *  us, SCREEN_ON-while-locked with USER_PRESENT never arriving after a
+ *  late unlock, a dead sensor thread) meant up to 30 s with no shake —
+ *  Wafy's "kadang benar-benar tidak merespon selama beberapa saat".
+ *  Worse, a dead HandlerThread was cached forever: every re-register
+ *  handed the sensor the same dead handler, so that path never healed.
+ *  Now the watchdog ticks every [WATCHDOG_MS], staleness is judged from
+ *  the last sample (or registration, if none ever arrived), a silent
+ *  listener is flushed once then re-registered on a fresh thread, and
+ *  recovery is bounded by ~[STALE_MS] + one tick. No wakelock: the
+ *  tick only runs while the service lives and costs two cached system
+ *  queries per second; the sensor itself still runs screen-on +
+ *  unlocked only. */
 object ShakeLifecycle {
+    enum class Action { NONE, REGISTER, FLUSH, REREGISTER, UNREGISTER }
+
+    /** Watchdog period: short enough that a missed broadcast (unlock
+     *  after the screen-on retries, Smart Lock, swipe lock) heals in
+     *  ~1 s instead of the old 30 s. */
+    const val WATCHDOG_MS = 1_000L
+    /** 50 Hz samples: silence this long while registered = dropped.
+     *  (Was 5 s, but only checked every 30 s.) */
+    const val STALE_MS = 1_200L
+    /** Silence this long: ask the sensor hub to flush its FIFO first —
+     *  batched events held by the hub/One UI arrive without a
+     *  re-register (which would reset the detector mid-hold). */
+    const val FLUSH_AFTER_MS = 400L
+
     fun shouldRegister(enabled: Boolean, interactive: Boolean, locked: Boolean): Boolean =
         enabled && interactive && !locked
-    /** Registered on paper but no samples: the system dropped us. */
-    fun needsReregister(registered: Boolean, lastEventAtMs: Long, nowMs: Long): Boolean =
-        registered && lastEventAtMs > 0 && nowMs - lastEventAtMs > 5_000L
+
+    /** Registered on paper but no samples: the system dropped us.
+     *  [lastEventAtMs] 0 = no sample since [registeredAtMs] — the old
+     *  check required lastEventAtMs > 0, so a registration that never
+     *  delivered was invisible to it. */
+    fun needsReregister(
+        registered: Boolean, lastEventAtMs: Long, registeredAtMs: Long, nowMs: Long,
+    ): Boolean {
+        if (!registered) return false
+        val since = maxOf(lastEventAtMs, registeredAtMs)
+        return since > 0 && nowMs - since > STALE_MS
+    }
+
+    /** One watchdog decision. [threadAlive] false while registered =
+     *  the sensor handler's looper died (exception in a sample, quit);
+     *  re-registering onto it would stay dead forever, so the caller
+     *  must recreate the thread on REREGISTER. */
+    fun decide(
+        enabled: Boolean, interactive: Boolean, locked: Boolean,
+        registered: Boolean, threadAlive: Boolean,
+        lastEventAtMs: Long, registeredAtMs: Long, nowMs: Long,
+        flushedSinceEvent: Boolean,
+    ): Action {
+        if (!shouldRegister(enabled, interactive, locked))
+            return if (registered) Action.UNREGISTER else Action.NONE
+        if (!registered) return Action.REGISTER
+        if (!threadAlive) return Action.REREGISTER
+        if (needsReregister(registered, lastEventAtMs, registeredAtMs, nowMs))
+            return Action.REREGISTER
+        val since = maxOf(lastEventAtMs, registeredAtMs)
+        if (!flushedSinceEvent && since > 0 && nowMs - since > FLUSH_AFTER_MS)
+            return Action.FLUSH
+        return Action.NONE
+    }
 }
 
 class ShakeVolumeMonitor(
@@ -409,39 +479,66 @@ class ShakeVolumeMonitor(
     private val onIslandVolume: (() -> Boolean)? = null,
 ) : SensorEventListener {
     private val sensors = ctx.getSystemService(SensorManager::class.java)
+    // Cached once: the 1 s watchdog must not re-resolve services.
+    private val power = ctx.getSystemService(PowerManager::class.java)
+    private val keyguard = ctx.getSystemService(KeyguardManager::class.java)
     private val detector = ShakeDetector(prefs.shakeSensitivity)
-    private var registered = false
+    @Volatile private var registered = false
     private var started = false
     @Volatile private var lastEventAtMs = 0L
+    @Volatile private var registeredAtMs = 0L
+    @Volatile private var flushedSinceEvent = false
     private val handler = Handler(Looper.getMainLooper())
-    // 1.4.13 perf: 50 Hz samples used to land on the MAIN looper, waking
-    // it 50x/s whenever the screen was on + unlocked (shake default on)
-    // and competing with overlay morph frames. Samples now go to a
-    // dedicated background thread, and the sensor FIFO batches them
-    // (maxReportLatency 50 ms): ~16 wakeups/s instead of 50, detector
-    // logic unchanged (it works on event timestamps), panel shows at
-    // most 50 ms after the flick completes.
+    // 1.4.13 perf: 50 Hz samples on a dedicated background thread, not
+    // the main looper. 1.4.39: NO FIFO batching any more (was 50 ms
+    // maxReportLatency). Batching only saved wakeups on this already-
+    // background thread, and a hub/One UI FIFO that holds events is
+    // one more way to get a dead spell; unbatched delivery at 50 Hz
+    // screen-on/unlocked is the same sensor rate, ~50 small wakeups/s
+    // on a thread that does nothing else. The watchdog flush below
+    // stays as a belt-and-braces nudge if samples ever go quiet.
     private var sensorThread: HandlerThread? = null
     private var sensorHandler: Handler? = null
-    // 1.3.6: SCREEN_ON fires while the keyguard is still locked, so a
-    // single refresh() there unregisters and — with swipe/no lock,
-    // where USER_PRESENT may never come — nothing ever re-registered
-    // until the app was opened. Retry briefly after screen-on, and a
-    // cheap watchdog re-registers if samples stop or a broadcast was
-    // missed. Sensor itself still runs only screen-on + unlocked.
+    // SCREEN_ON fires while the keyguard is still locked, so refresh()
+    // there unregisters; retries cover a quick unlock, and the 1 s
+    // watchdog covers every later/missed unlock (USER_PRESENT is not
+    // guaranteed: swipe lock, Smart Lock, fingerprint from screen-off
+    // on One UI). Sensor itself still runs only screen-on + unlocked.
     private val retry = Runnable { refresh() }
     private val watchdog = object : Runnable {
         override fun run() {
             if (!started) return
-            val interactive = ctx.getSystemService(PowerManager::class.java)?.isInteractive == true
-            val locked = ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-            if (ShakeLifecycle.shouldRegister(prefs.shakeVolume, interactive, locked)) {
-                if (!registered) register()
-                else if (ShakeLifecycle.needsReregister(registered, lastEventAtMs, SystemClock.uptimeMillis())) {
-                    unregister(); register()
-                }
-            } else if (registered) unregister()
-            handler.postDelayed(this, 30_000L)
+            act(ShakeLifecycle.decide(
+                enabled = prefs.shakeVolume,
+                interactive = power?.isInteractive == true,
+                locked = keyguard?.isKeyguardLocked == true,
+                registered = registered,
+                threadAlive = sensorThread?.isAlive == true,
+                lastEventAtMs = lastEventAtMs,
+                registeredAtMs = registeredAtMs,
+                nowMs = SystemClock.uptimeMillis(),
+                flushedSinceEvent = flushedSinceEvent,
+            ))
+            handler.postDelayed(this, ShakeLifecycle.WATCHDOG_MS)
+        }
+    }
+
+    private fun act(action: ShakeLifecycle.Action) {
+        when (action) {
+            ShakeLifecycle.Action.NONE -> {}
+            ShakeLifecycle.Action.REGISTER -> register()
+            ShakeLifecycle.Action.FLUSH -> {
+                flushedSinceEvent = true
+                try { sensors?.flush(this) } catch (_: Exception) {}
+            }
+            ShakeLifecycle.Action.REREGISTER -> {
+                // Fresh thread every time: re-registering onto a dead
+                // looper was the never-heals path (1.4.39 audit).
+                unregister()
+                sensorThread?.quitSafely(); sensorThread = null; sensorHandler = null
+                register()
+            }
+            ShakeLifecycle.Action.UNREGISTER -> unregister()
         }
     }
 
@@ -463,22 +560,27 @@ class ShakeVolumeMonitor(
     fun start() {
         if (started) return
         started = true
-        ctx.registerReceiver(screenReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-            addAction(Intent.ACTION_USER_UNLOCKED)
-        })
+        // A receiver failure must not kill shake entirely: the watchdog
+        // alone keeps the listener correct (1.4.39).
+        try {
+            ctx.registerReceiver(screenReceiver, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_USER_UNLOCKED)
+            })
+        } catch (_: Exception) {}
         refresh()
         handler.removeCallbacks(watchdog)
-        handler.postDelayed(watchdog, 30_000L)
+        handler.postDelayed(watchdog, ShakeLifecycle.WATCHDOG_MS)
     }
 
     private fun ensureSensorThread(): Handler {
-        sensorHandler?.let { return it }
-        val t = HandlerThread("capsule-shake").apply { start() }
-        sensorThread = t
-        return Handler(t.looper).also { sensorHandler = it }
+        val t = sensorThread
+        if (t != null && t.isAlive) sensorHandler?.let { return it }
+        val nt = HandlerThread("capsule-shake").apply { start() }
+        sensorThread = nt
+        return Handler(nt.looper).also { sensorHandler = it }
     }
 
     fun stop() {
@@ -490,22 +592,40 @@ class ShakeVolumeMonitor(
         try { ctx.unregisterReceiver(screenReceiver) } catch (_: Exception) {}
     }
 
-    /** Settings changed (on/off, sensitivity) or screen state changed. */
+    /** Settings changed (on/off, sensitivity) or screen state changed.
+     *  Goes through the same decision as the watchdog: a stale
+     *  "registered" flag (system dropped us) re-registers here too,
+     *  instead of register() early-returning on the flag (1.4.39). */
     fun refresh() {
         if (!started) return
         detector.sensitivity = prefs.shakeSensitivity
-        val interactive = ctx.getSystemService(PowerManager::class.java)?.isInteractive == true
-        val locked = ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (ShakeLifecycle.shouldRegister(prefs.shakeVolume, interactive, locked)) register() else unregister()
+        act(ShakeLifecycle.decide(
+            enabled = prefs.shakeVolume,
+            interactive = power?.isInteractive == true,
+            locked = keyguard?.isKeyguardLocked == true,
+            registered = registered,
+            threadAlive = sensorThread?.isAlive == true,
+            lastEventAtMs = lastEventAtMs,
+            registeredAtMs = registeredAtMs,
+            nowMs = SystemClock.uptimeMillis(),
+            flushedSinceEvent = flushedSinceEvent,
+        ))
     }
 
     private fun register() {
         if (registered) return
         val accel = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         detector.reset()
-        registered = sensors.registerListener(
-            this, accel, SAMPLE_PERIOD_US, BATCH_LATENCY_US, ensureSensorThread())
-        if (registered) lastEventAtMs = SystemClock.uptimeMillis()
+        // lastEventAtMs stays 0 until a sample really arrives, so a
+        // registration that never delivers is caught by staleness
+        // judged from registeredAtMs. A false return (silent failure)
+        // leaves registered=false and the 1 s watchdog retries.
+        lastEventAtMs = 0L; flushedSinceEvent = false
+        registeredAtMs = SystemClock.uptimeMillis()
+        registered = try {
+            sensors.registerListener(
+                this, accel, SAMPLE_PERIOD_US, BATCH_LATENCY_US, ensureSensorThread())
+        } catch (_: Exception) { false }
     }
 
     private fun unregister() {
@@ -517,11 +637,16 @@ class ShakeVolumeMonitor(
 
     override fun onSensorChanged(event: SensorEvent) {
         lastEventAtMs = SystemClock.uptimeMillis()
+        flushedSinceEvent = false
         val v = event.values
         if (v.size < 3) return
-        // event.timestamp is ns since boot; detector works in ms.
-        if (detector.feed(v[0], v[1], v[2], event.timestamp / 1_000_000L))
-            handler.post { showVolumePanel() } // sensor thread -> main
+        // An exception here would kill the sensor thread's looper and
+        // shake with it; fail soft and reseed the detector instead.
+        val fired = try {
+            // event.timestamp is ns since boot; detector works in ms.
+            detector.feed(v[0], v[1], v[2], event.timestamp / 1_000_000L)
+        } catch (_: Exception) { detector.reset(); false }
+        if (fired) handler.post { showVolumePanel() } // sensor thread -> main
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -547,7 +672,7 @@ class ShakeVolumeMonitor(
     companion object {
         /** 50 Hz = SENSOR_DELAY_GAME: a flick peak/hold is seen within ~20 ms. */
         const val SAMPLE_PERIOD_US = 20_000
-        /** FIFO batching window (1.4.13): fewer CPU wakeups, same samples. */
-        const val BATCH_LATENCY_US = 50_000
+        /** No FIFO batching (1.4.39, was 50 ms): see sensorThread note. */
+        const val BATCH_LATENCY_US = 0
     }
 }

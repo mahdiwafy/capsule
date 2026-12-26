@@ -26,7 +26,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Prioritas/antrean aktivitas | `core/Model.kt` (Kind + basePriority), `core/IslandStack.kt` |
 | State pusat aktivitas | `core/IslandRepository.kt` |
 | Toggle fitur per Kind | `core/Prefs.kt` (`fXxx` + `kindEnabled`) |
-| Shake volume (detektor) | `core/ShakeVolume.kt`, logika murni `core/VolumeLogic.kt` |
+| Shake volume (detektor) | `core/ShakeVolume.kt` (detektor + `ShakeLifecycle` murni: watchdog 1 dtk, staleness 1,2 dtk, flush→re-register thread baru, tanpa batching), logika murni `core/VolumeLogic.kt` |
 | Rekam trace shake (kalibrasi) | `core/ShakeTrace.kt` (CSV murni + recorder), UI di `screens/SettingsPages.kt` Behaviour |
 | Volume slider di island | `ui/OverlayVolume.kt`, `ui/VolumePill.kt` |
 | Privacy dot | `core/PrivacyDotLogic.kt` (murni) + `updateAnchoredDot` di `ui/IslandOverlay.kt` |
