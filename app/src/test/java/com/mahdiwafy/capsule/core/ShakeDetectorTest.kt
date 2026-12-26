@@ -289,4 +289,40 @@ class ShakeDetectorTest {
         t = d.rest(t, count = 8) // ~320 ms quiet
         assertTrue(d.tilt(t, listOf(-7f, -16f, -24f, -23f, -14f, -4f, 0f)))
     }
+
+    // --- 1.4.37: 1.4.36 could die completely; gentle Normal flick ---
+
+    @Test fun gentleTiltTriggersOnNormal() {
+        // Wafy: flick lembut saja, kasian OIS. ~21 deg snap-back, Normal.
+        val d = ShakeDetector(2)
+        val t = d.rest(0)
+        assertTrue(d.tilt(t, listOf(-6f, -14f, -21f, -20f, -11f, -3f, 0f)))
+    }
+
+    @Test fun staleGravityRecoversAndFlickTriggers() {
+        // Phone flat when the listener registered, then picked up and
+        // held upright: 1.4.36 never relearned gravity (linear < 2 gate)
+        // and detection stayed dead until a screen cycle.
+        val d = ShakeDetector(2)
+        var t = 0L
+        repeat(25) { assertFalse(d.feed(0f, 0f, g, t)); t += 20 }
+        repeat(100) { assertFalse(d.feed(0f, g, 0f, t)); t += 20 }
+        var fired = false
+        for (deg in listOf(-7f, -16f, -24f, -23f, -14f, -4f, 0f)) {
+            val rad = Math.toRadians(deg.toDouble())
+            if (d.feed((g * sin(rad)).toFloat(), (g * cos(rad)).toFloat(), 0f, t)) fired = true
+            t += 20
+        }
+        assertTrue(fired)
+    }
+
+    @Test fun retryFlickAfterFailedAttemptTriggers() {
+        // A too-weak attempt, then a proper flick 400 ms later: the
+        // 1.4.36 strong-motion lockout refreshed itself and ate retries.
+        val d = ShakeDetector(2)
+        var t = d.rest(0)
+        d.tilt(t, listOf(-5f, -11f, -15f, -9f, -2f, 0f))
+        t += 6 * 40 + 400
+        assertTrue(d.tilt(t, listOf(-7f, -16f, -24f, -23f, -14f, -4f, 0f)))
+    }
 }

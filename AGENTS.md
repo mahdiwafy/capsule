@@ -201,14 +201,17 @@ package + baris registrasinya.
 - Per-frame morph tidak boleh layout/alokasi: pill dilayout sekali per
   morph, per frame hanya clip/translation/drawable rect.
 - Sensor shake jangan di main thread (1.4.13: background thread + batching).
-- Shake reliable (1.4.36, Wafy >75% shake tidak bekerja): roll flick
-  orientation-agnostic (lateral = sumbu bidang layar tegak lurus gravity;
-  hard-code x/upright-y lama bikin roll mati di landscape), dua sample
-  qualifying di sudut tilt memicu tanpa hold stabil (flick asli snap
-  back), gravity hanya dari sample ~1 g linear kecil (tilt awal menyeret
-  estimasi = sudut terukur menyusut), guard angle-rate + bobbing sumbu
-  gravity + riwayat strong-motion 500 ms untuk jalan/sway/bump/game.
-  Jangan naikkan threshold Normal lagi tanpa trace test lemah/sedang/kuat.
+- Shake reliable (1.4.36 roll orientation-agnostic + dua sample qualifying
+  tanpa hold stabil; 1.4.37 Wafy semua gerakan gagal di Normal, flick
+  lembut harus cukup, kasian OIS): JANGAN gate gravity learning
+  linear<2 (1.4.36: estimasi basi permanen sesudah reorientasi/flat saat
+  register + baseline belajar offset basi = deteksi mati total sampai
+  screen cycle), JANGAN lockout strong-motion (me-refresh dirinya di
+  retry flick), bobbing cap longgar g(1-cos)+2.2, angle-rate di-seed
+  dari onset pra-kandidat, hysteresis qualifying count, kandidat lemah
+  basi restart di onset baru, expiry motion berkelanjutan menaikkan
+  baseline. Normal roll 2.8/24/19deg/130deg/s. Jangan naikkan threshold
+  Normal lagi tanpa trace test lemah/sedang/kuat + stale-gravity.
 - Nilai setting lama dari backup versi lama harus aman dibaca (clamp/snap),
   key lama yang sudah tidak dipakai diabaikan saja.
 
