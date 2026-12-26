@@ -208,42 +208,46 @@ object MorphLogic {
     fun sideContentHostPx(targetPx: Int, slackPx: Int): Int =
         targetPx.coerceAtLeast(1)
 
-    /** Sidepill morph cross-axis (1.4.31, Wafy video: volume
-     *  did not appear to grow out of the pill in landscape).
-     *  The morph box is target+slack and its window X is clamped
-     *  6dp off the edge; centring the clip in that box put the
-     *  still-compact pill slack/2 inward of its real position
-     *  on the first morph frame (a jump away from the camera),
-     *  then it slid back as it grew. Instead the visual axis
-     *  interpolates from the compact pill axis to the target
-     *  axis (edge-anchored growth, like portrait volume growing
-     *  down from the hole), so frame one is exactly the compact
-     *  pill and settle is exactly the target. Returns the clip
-     *  left inside the morph box. */
-    fun sideMorphAxisPx(curWPx: Float, fromWPx: Int, toWPx: Int,
-                        axisFromPx: Float, axisToPx: Float): Float {
-        if (toWPx == fromWPx) return axisToPx
-        // 1.4.32: do NOT clamp t to 0..1. The spring overshoots
-        // past the target thickness; with t clamped the axis
-        // froze at the target while the width kept growing, so
-        // the pill expanded past BOTH edges — its camera edge
-        // jumped toward the screen edge and back during settle
-        // (positioning ghost Wafy still saw after 1.4.31).
-        // Extrapolating keeps the anchored edge anchored through
-        // overshoot, exactly like portrait volume overshooting
-        // only downward from its fixed top edge.
-        // 1.4.33: float end to end, never Int. The Int version
-        // truncated the axis and floored w/2 separately, so the
-        // anchored camera edge oscillated +-1px back and forth
-        // 10-12 times per volume morph (frame audit at 120Hz,
-        // single + call, open + close) while portrait's anchored
-        // top edge is exact and never reverses — the landscape
-        // open/close "loncat-loncat" Wafy reported on 1.4.32.
-        // Float axis - float w/2 keeps the anchored edge exactly
-        // still and every other edge monotonic with the spring.
-        val t = (curWPx - fromWPx) / (toWPx - fromWPx)
-        return axisFromPx + (axisToPx - axisFromPx) * t
+    /** Sidepill visual axis for ANY thickness (1.4.35, Wafy:
+     *  idle camera-only in landscape still was not anchored,
+     *  worst on opening when shake volume first appears).
+     *  Audit: landscape idle rendered NOTHING (main + side both
+     *  hidden), and opening seeded the morph at compact
+     *  thickness x hole+8dp length, so the first visible frame
+     *  popped in a full compact-thickness pill (S22+ scale:
+     *  89x60px, camera edge 22px) around the hole instead of
+     *  growing out of the camera-only idle pill (39x39px on the
+     *  hole axis, edge 47px); closing shrank to that same
+     *  89x60 and vanished. Portrait idle -> volume morphs from
+     *  the hole-sized pill centred on the hole. The rotated
+     *  equivalent is piecewise: at or below compact thickness
+     *  the AXIS is the compact axis (idle = compact, centred
+     *  on the hole); above compact the camera EDGE is the
+     *  compact edge (1.4.34, volume grows inward only). Both
+     *  meet exactly at compact thickness, so idle -> compact
+     *  -> volume (and back, incl. spring overshoot/undershoot)
+     *  is one continuous anchored path with no pop, no axis
+     *  walk and no edge jump. Linear axis interpolation
+     *  idle -> volume would drift both (at compact thickness
+     *  the axis sat ~10px inward of the hole). Float end to
+     *  end (1.4.33): axis - w/2 never quantizes. */
+    fun sideAnchoredAxisForWidthPx(compactXPx: Int, compactWPx: Int,
+                                   widthPx: Float,
+                                   camSideLeft: Boolean): Float {
+        val eff = max(widthPx, compactWPx.toFloat())
+        return if (camSideLeft) compactXPx + eff / 2f
+        else compactXPx + compactWPx - eff / 2f
     }
+
+    /** Clip left inside the morph slack box for the anchored
+     *  axis above: frame one is exactly the idle/compact pill,
+     *  settle exactly the target, camera edge still above
+     *  compact thickness, axis still at/below it. */
+    fun sideAnchoredLeftPx(windowXPx: Int, compactXPx: Int,
+                           compactWPx: Int, widthPx: Float,
+                           camSideLeft: Boolean): Float =
+        sideAnchoredAxisForWidthPx(compactXPx, compactWPx, widthPx,
+            camSideLeft) - widthPx / 2f - windowXPx
 
     /** Sidepill corner radius during a morph (1.4.32): volume
      *  uses the portrait card radius (30dp) in both
@@ -312,11 +316,6 @@ object MorphLogic {
                            camSideLeft: Boolean): Float =
         sideAnchoredXPx(compactXPx, compactWPx, widthPx, camSideLeft) +
             widthPx / 2f
-
-    fun sideMorphLeftPx(windowXPx: Int, curWPx: Float, fromWPx: Int,
-                        toWPx: Int, axisFromPx: Float, axisToPx: Float): Float =
-        sideMorphAxisPx(curWPx, fromWPx, toWPx, axisFromPx, axisToPx) -
-            curWPx / 2f - windowXPx
 
     /** Morph spring (response, dampingRatio), ONE pair for the
      *  island and the sidepill (1.4.33): landscape volume used

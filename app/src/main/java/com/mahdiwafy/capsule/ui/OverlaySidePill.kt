@@ -196,16 +196,17 @@ internal fun IslandOverlay.renderSide() {
         }
         sideWrap.animate().cancel(); sideWrap.alpha = 1f
         lastSideShownId = null
-        if (!reducedMotion() && sideWrap.visibility == View.VISIBLE && sideCurH > geo.camD + dp(16)) {
-            // Shrink back into the camera hole with the content fading on
-            // the same spring, instead of vanishing mid-size.
+        if (!reducedMotion() && sideWrap.visibility == View.VISIBLE &&
+            (sideCurH > geo.idleH + dp(4) || sideCurW > geo.idleW + dp(4))) {
+            // Shrink back into the camera-only idle pill (1.4.35:
+            // hole-sized, on the compact axis) with the content
+            // fading on the same spring, instead of stopping at
+            // compact thickness x hole+8dp and vanishing — the
+            // closing pop Wafy still saw. Portrait collapses to
+            // the same hole-sized idle pill.
             sideRetracting = true
             sideContentSpring.cancel(); sideMorphOverride = null
-            // From volume, thickness shrinks back to compact
-            // too (portrait volume collapse shrinks both axes);
-            // from activity the thickness already is compact.
-            animateSide(if (wasVolume) geo.compactH else sideCurW,
-                geo.camD + dp(8)) {
+            animateSide(geo.idleW, geo.idleH) {
                 if (sidePrimary == null || !geo.landscape || expandedId == sidePrimary?.id) {
                     sideWrap.visibility = View.INVISIBLE
                     sideCurH = 0; sideCurW = 0; sideCurHF = 0f; sideCurWF = 0f; setSideWindow(1, 1)
@@ -450,28 +451,31 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
     // the edge while an unclamped compact pill sits further
     // in, so volume lived a little further out than the
     // arranged compact position until it closed.
-    fun axisOf(widthPx: Int) = MorphLogic.sideAnchoredAxisPx(
+    // 1.4.35: axis is a pure function of current thickness
+    // (MorphLogic.sideAnchoredAxisForWidthPx) — compact axis
+    // at/below compact thickness (idle camera-only included),
+    // compact camera edge above it (volume). Interrupted
+    // morphs therefore re-anchor exactly where they visually
+    // are, opening from idle included.
+    fun axisOf(widthPx: Float) = MorphLogic.sideAnchoredAxisForWidthPx(
         sideCompactXPx(), geo.compactH, widthPx, geo.camSideLeft)
-    sideAxisFromPx = if (sideCurW > 0 && sideFromW > 0)
-        MorphLogic.sideMorphAxisPx(sideCurWF, sideFromW, sideTargetW,
-            sideAxisFromPx, sideAxisToPx)
-        else axisOf(if (sideCurW > 0) sideCurW else geo.compactH)
-    sideFromW = if (sideCurW > 0) sideCurW else geo.compactH
-    sideAxisToPx = axisOf(w)
+    sideAxisFromPx = axisOf(if (sideCurW > 0) sideCurWF else geo.idleW.toFloat())
+    sideFromW = if (sideCurW > 0) sideCurW else geo.idleW
+    sideAxisToPx = axisOf(w.toFloat())
     // 1.4.32 radius endpoints: from wherever the radius
     // visually is now, to the target (volume 30dp portrait
     // card radius; activity pillRadius of its thickness).
     sideFromRadiusPx = if (sideCurRadiusPx > 0f) sideCurRadiusPx
-        else pillRadius(if (sideCurW > 0) sideCurW else geo.compactH)
+        else if (sideCurW > 0) pillRadius(sideCurW) else geo.idleH / 2f
     sideToRadiusPx = radiusPx ?: pillRadius(w)
     sideTargetW = w; sideTargetH = h; sideOnEnd = onEnd
     if (sideCurH <= 0) lastSideT = 0f
-    sideFromH = if (sideCurH > 0) sideCurH else geo.camD + dp(8); sideToH = h
+    sideFromH = if (sideCurH > 0) sideCurH else geo.idleH; sideToH = h
     if (reducedMotion()) {
         sideSpring.cancel(zeroVelocity = true)
         sideAnimator?.cancel()
-        val from = if (sideCurH > 0) sideCurH else geo.camD + dp(8)
-        val fromW = if (sideCurW > 0) sideCurW else geo.compactH
+        val from = if (sideCurH > 0) sideCurH else geo.idleH
+        val fromW = if (sideCurW > 0) sideCurW else geo.idleW
         if (from == h && fromW == w) { sideCurH = h; sideCurW = w; sideCurHF = h.toFloat(); sideCurWF = w.toFloat(); setSideWindow(w, h); if (!sideRetracting) finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null; return }
         setSideWindow(max(fromW, w) + dp(24), max(from, h) + dp(24))
         sideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -496,11 +500,13 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
     }
     sideAnimator?.cancel()
     if (!sideSpring.running && sideCurH <= 0) {
-        // Grow out of the camera hole, like the portrait island:
-        // start at compact thickness on the compact axis (1.4.31
-        // volume with no pill showing grows from the idle pill
-        // position, width morphing too, not full-width at once).
-        sideCurW = geo.compactH; sideCurH = geo.camD + dp(8)
+        // Grow out of the camera-only idle pill, like the
+        // portrait island (1.4.35): seed at the hole-sized idle
+        // pill on the compact axis, not compact thickness x
+        // hole+8dp — that seed popped a full-thickness pill in
+        // on the first shake-volume frame, unanchored from the
+        // idle hole Wafy was looking at.
+        sideCurW = geo.idleW; sideCurH = geo.idleH
         sideCurWF = sideCurW.toFloat(); sideCurHF = sideCurH.toFloat()
         sideSpring.snap(sideCurWF, sideCurHF)
     }
@@ -559,10 +565,9 @@ internal fun IslandOverlay.applySidePill(w: Float, h: Float) {
     // box window X is edge-clamped (Wafy: volume did not grow
     // out of the pill). Content hosts translate by the same
     // delta so they stay centred in the clip, not the box.
-    val left = if (sideFromW > 0) MorphLogic.sideMorphLeftPx(
-        sideWindowXPx, w, sideFromW, sideTargetW,
-        sideAxisFromPx, sideAxisToPx)
-        else (sideBoxW - w) / 2f
+    val left = MorphLogic.sideAnchoredLeftPx(
+        sideWindowXPx, sideCompactXPx(), geo.compactH, w,
+        geo.camSideLeft)
     val top = (sideBoxH - h) / 2f
     val contentDx = left + w / 2f - sideBoxW / 2f
     sideContentDxPx = contentDx
