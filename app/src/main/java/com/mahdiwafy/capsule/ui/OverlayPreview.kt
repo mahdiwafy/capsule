@@ -67,9 +67,10 @@ internal fun IslandOverlay.applyPreviewState(pm: CustomizePreview.Mode): Pair<Is
             stack = com.mahdiwafy.capsule.core.IslandStack(
                 main, queue, 0, listOf(main, queue))
             shownPrimaryId = main.id
-            // Real landscape volume lives in the side pill; the
-            // poni stays hidden (renderSide draws the sliders).
-            if (geo.landscape) IslandOverlay.Mode.HIDDEN to null else IslandOverlay.Mode.EXPANDED to main
+            // Landscape volume bar lives in the side pill; the
+            // camera strip (1.4.40, never rotated) shows in the
+            // notch exactly like portrait.
+            IslandOverlay.Mode.EXPANDED to main
         }
         CustomizePreviewLogic.Form.PANEL -> {
             expandedId = IslandOverlay.TOOLS_ID

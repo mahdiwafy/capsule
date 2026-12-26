@@ -58,7 +58,7 @@ internal fun IslandOverlay.horizontalVolumeController(): IslandOverlay.VolumeCon
         vertical = false, touchPadDp = 4, activeId = IslandOverlay.VOLUME_ID,
         stream = android.media.AudioManager.STREAM_MUSIC,
         label = "Media volume", iconRes = R.drawable.ic_volume,
-        holdMs = { IslandOverlay.VOLUME_PILL_MS },
+        holdMs = { if (volumeExpanded) IslandOverlay.VOLUME_EXPANDED_MS else IslandOverlay.VOLUME_PILL_MS }, gestureEnabled = true,
     ).also { horizontalVolume = it }
 
 internal fun IslandOverlay.horizontalCallVolumeController(): IslandOverlay.VolumeController =
@@ -66,24 +66,239 @@ internal fun IslandOverlay.horizontalCallVolumeController(): IslandOverlay.Volum
         vertical = false, touchPadDp = 4, activeId = IslandOverlay.VOLUME_ID,
         stream = android.media.AudioManager.STREAM_VOICE_CALL,
         label = "Call volume", iconRes = R.drawable.ic_phone,
-        holdMs = { IslandOverlay.VOLUME_PILL_MS },
+        holdMs = { if (volumeExpanded) IslandOverlay.VOLUME_EXPANDED_MS else IslandOverlay.VOLUME_PILL_MS }, gestureEnabled = true,
     ).also { horizontalCallVolume = it }
 
 
-/** Island volume rows (1.3.6): camera strip padding on top in
- *  portrait, thin rows below; flush poni rows in landscape. */
-internal fun IslandOverlay.horizontalVolumeBox(callActive: Boolean, topPadPx: Int = 0): LinearLayout {
+/** Camera strip (1.4.40): ONE horizontal row, sound mode left
+ *  of the hole, DND right, identical portrait and landscape
+ *  (Wafy correction 10:13 — never rotated). Portrait it is the
+ *  top strip of the volume card; landscape it sits in the
+ *  notch while the bar is at the side camera. */
+internal fun IslandOverlay.volumeStripView(): VolumeStripView =
+    volumeStrip ?: VolumeStripView(ctx).apply {
+        onSoundTap = { cycleSoundModeFromStrip() }
+        onDndTap = { toggleDndFromStrip() }
+        onSwipe = { dx, dy ->
+            // The strip keeps the portrait gesture in both
+            // orientations (it is not rotated).
+            val g = com.mahdiwafy.capsule.core.VolumeLogic.volumeGesture(
+                landscape = false, expanded = volumeExpanded,
+                camSideLeft = geo.camSideLeft, dx = dx, dy = dy,
+                thresholdPx = dp(24).toFloat())
+            if (g != com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.NONE)
+                handleVolumeGesture(g)
+        }
+    }.also { volumeStrip = it }
+
+/** Strip state from the system (ringer mode + DND filter),
+ *  never from what we last requested. */
+internal fun IslandOverlay.syncVolumeStrip() {
+    val strip = volumeStrip ?: return
+    val am = ctx.getSystemService(android.media.AudioManager::class.java)
+    strip.soundMode = com.mahdiwafy.capsule.core.VolumeLogic.soundMode(
+        am?.ringerMode ?: android.media.AudioManager.RINGER_MODE_NORMAL)
+    val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+    strip.dndOn = nm != null &&
+        nm.currentInterruptionFilter !=
+            android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+}
+
+/** Strip sound button: Sound -> Vibrate -> Mute -> Sound,
+ *  judged by the ringer mode the system reports afterwards;
+ *  refused without Do Not Disturb access = toast + open the
+ *  policy-access screen, never a silent failure (1.4.38 rule,
+ *  moved from the speaker icon to the strip in 1.4.40). */
+internal fun IslandOverlay.cycleSoundModeFromStrip() {
+    val audio = ctx.getSystemService(android.media.AudioManager::class.java) ?: return
+    val logic = com.mahdiwafy.capsule.core.VolumeLogic
+    val target = logic.nextSoundMode(logic.soundMode(audio.ringerMode))
+    try { audio.ringerMode = logic.ringerMode(target) } catch (_: Exception) {}
+    val granted = com.mahdiwafy.capsule.screens.Setup.notificationPolicyAccess(ctx)
+    when (logic.soundModeOutcome(target, audio.ringerMode, granted)) {
+        com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.APPLIED -> haptic(Haptics.Moment.TAP)
+        com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.NEEDS_POLICY_ACCESS -> {
+            haptic(Haptics.Moment.TOOL_OFF)
+            android.widget.Toast.makeText(ctx,
+                "Mute needs Do Not Disturb access for Capsule",
+                android.widget.Toast.LENGTH_LONG).show()
+            com.mahdiwafy.capsule.screens.Setup.openNotificationPolicyAccess(ctx)
+        }
+        com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.FAILED -> {
+            haptic(Haptics.Moment.TOOL_OFF)
+            android.widget.Toast.makeText(ctx,
+                "Couldn't change sound mode",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    syncVolumeStrip()
+    scheduleCollapse(if (volumeExpanded) IslandOverlay.VOLUME_EXPANDED_MS
+        else IslandOverlay.VOLUME_PILL_MS)
+}
+
+/** Strip DND button: toggle Do Not Disturb, judged by the
+ *  interruption filter the system reports afterwards; refused
+ *  without policy access = toast + open that settings screen. */
+internal fun IslandOverlay.toggleDndFromStrip() {
+    val nm = ctx.getSystemService(android.app.NotificationManager::class.java) ?: return
+    val logic = com.mahdiwafy.capsule.core.VolumeLogic
+    val all = android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+    val targetOn = nm.currentInterruptionFilter == all
+    try {
+        nm.setInterruptionFilter(
+            if (targetOn) android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            else all)
+    } catch (_: Exception) {}
+    val granted = com.mahdiwafy.capsule.screens.Setup.notificationPolicyAccess(ctx)
+    when (logic.dndOutcome(targetOn, nm.currentInterruptionFilter, all, granted)) {
+        com.mahdiwafy.capsule.core.VolumeLogic.DndOutcome.APPLIED -> haptic(Haptics.Moment.TAP)
+        com.mahdiwafy.capsule.core.VolumeLogic.DndOutcome.NEEDS_POLICY_ACCESS -> {
+            haptic(Haptics.Moment.TOOL_OFF)
+            android.widget.Toast.makeText(ctx,
+                "Do Not Disturb needs access for Capsule",
+                android.widget.Toast.LENGTH_LONG).show()
+            com.mahdiwafy.capsule.screens.Setup.openNotificationPolicyAccess(ctx)
+        }
+        com.mahdiwafy.capsule.core.VolumeLogic.DndOutcome.FAILED -> {
+            haptic(Haptics.Moment.TOOL_OFF)
+            android.widget.Toast.makeText(ctx,
+                "Couldn't change Do Not Disturb",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    syncVolumeStrip()
+    scheduleCollapse(if (volumeExpanded) IslandOverlay.VOLUME_EXPANDED_MS
+        else IslandOverlay.VOLUME_PILL_MS)
+}
+
+/** Swipe hide/expand/collapse on the volume bar or strip
+ *  (1.4.40). Hide closes the volume entirely; expand shows
+ *  all streams; collapse returns to the compact bar. */
+internal fun IslandOverlay.handleVolumeGesture(
+    g: com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture,
+) {
+    when (g) {
+        com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.HIDE -> {
+            haptic(Haptics.Moment.COLLAPSE); collapse()
+        }
+        com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.EXPAND -> {
+            if (!volumeExpanded) {
+                volumeExpanded = true
+                haptic(Haptics.Moment.EXPAND_SNAP)
+                lastSig = ""; sideSig = ""
+                refresh(force = true)
+            }
+            scheduleCollapse(IslandOverlay.VOLUME_EXPANDED_MS)
+        }
+        com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.COLLAPSE -> {
+            if (volumeExpanded) {
+                volumeExpanded = false
+                haptic(Haptics.Moment.COLLAPSE)
+                lastSig = ""; sideSig = ""
+                refresh(force = true)
+            }
+            scheduleCollapse(IslandOverlay.VOLUME_PILL_MS)
+        }
+        com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.NONE -> Unit
+    }
+}
+
+/** Expanded-stream controller (notification/ring/alarm/
+ *  assistant rows; media/call reuse the compact controllers). */
+internal fun IslandOverlay.expandedVolumeController(
+    stream: Int,
+): IslandOverlay.VolumeController {
+    if (stream == android.media.AudioManager.STREAM_MUSIC)
+        return horizontalVolumeController()
+    if (stream == android.media.AudioManager.STREAM_VOICE_CALL)
+        return horizontalCallVolumeController()
+    return expandedVolumeControllers.getOrPut(stream) {
+        val (label, icon) = when (stream) {
+            android.media.AudioManager.STREAM_NOTIFICATION ->
+                "Notification volume" to R.drawable.ic_bell
+            android.media.AudioManager.STREAM_RING ->
+                "Ringtone volume" to R.drawable.ic_volume
+            android.media.AudioManager.STREAM_ALARM ->
+                "Alarm volume" to R.drawable.ic_alarm
+            else -> "AI assistant volume" to R.drawable.ic_spark
+        }
+        this.VolumeController(
+            vertical = false, touchPadDp = 4,
+            activeId = IslandOverlay.VOLUME_ID,
+            stream = stream, label = label, iconRes = icon,
+            holdMs = { IslandOverlay.VOLUME_EXPANDED_MS },
+            gestureEnabled = true,
+        )
+    }
+}
+
+/** AI-assistant stream readable on this phone? Stream 11 is
+ *  @SystemApi/@hide; no readable range = row omitted (1.4.40). */
+internal fun IslandOverlay.assistantStreamAvailable(): Boolean {
+    val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        ?: return false
+    return try {
+        am.getStreamMaxVolume(
+            com.mahdiwafy.capsule.core.VolumeLogic.STREAM_ASSISTANT) > 0
+    } catch (_: Exception) { false }
+}
+
+/** Island volume rows: camera strip on top, then slider
+ *  row(s) — compact media (+call), or every stream expanded
+ *  (1.4.40). Portrait card and landscape notch share this box;
+ *  the landscape compact bar is the sidepill instead. */
+internal fun IslandOverlay.horizontalVolumeBox(
+    callActive: Boolean, camStripPx: Int,
+): LinearLayout {
+    val logic = com.mahdiwafy.capsule.core.VolumeLogic
+    val streams = if (volumeExpanded)
+        logic.expandedStreams(callActive, assistantStreamAvailable())
+    else logic.streamsFor(callActive)
     val box = horizontalVolumeBox ?: LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        addView(horizontalVolumeController().pill,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP)))
-        addView(horizontalCallVolumeController().pill,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP)))
     }.also { horizontalVolumeBox = it }
-    horizontalCallVolumeController().pill.isVisible = callActive
-    box.setPadding(0, topPadPx, 0, dp(6))
+    // Rebuild rows when the stream set changes (expand/collapse,
+    // call starts/ends); controllers themselves are cached.
+    val key = streams.joinToString(",")
+    if (box.tag != key || volumeStripView().parent !== box) {
+        box.tag = key
+        box.removeAllViews()
+        box.addView(volumeStripView(),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, camStripPx))
+        for (stream in streams) {
+            val c = expandedVolumeController(stream)
+            c.pill.detachFromParent()
+            box.addView(c.pill,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(logic.ROW_DP)))
+        }
+    } else {
+        // Strip height follows the camera strip of this render.
+        (volumeStripView().layoutParams as? LinearLayout.LayoutParams)
+            ?.height = camStripPx
+    }
+    box.setPadding(0, 0, 0, dp(logic.BOTTOM_PAD_DP))
+    syncVolumeStrip()
+    return box
+}
+
+/** Landscape compact: the strip alone in the notch (identical
+ *  horizontal portrait strip), bar at the side camera. */
+internal fun IslandOverlay.volumeStripBox(camStripPx: Int): LinearLayout {
+    val box = volumeStripBox ?: LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+    }.also { volumeStripBox = it }
+    if (volumeStripView().parent !== box) {
+        box.removeAllViews()
+        volumeStripView().detachFromParent()
+        box.addView(volumeStripView(),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, camStripPx))
+    } else {
+        (volumeStripView().layoutParams as? LinearLayout.LayoutParams)
+            ?.height = camStripPx
+    }
+    box.setPadding(0, 0, 0, dp(com.mahdiwafy.capsule.core.VolumeLogic.BOTTOM_PAD_DP))
+    syncVolumeStrip()
     return box
 }
 
@@ -94,6 +309,7 @@ internal fun IslandOverlay.sideVolumeController(): IslandOverlay.VolumeControlle
         label = "Media volume", iconRes = R.drawable.ic_volume,
         holdMs = { IslandOverlay.VOLUME_PILL_MS },
         rotatedRow = true, // portrait row rotated (1.4.32)
+        gestureEnabled = true,
     ).also { sideVolume = it }
 internal fun IslandOverlay.sideCallVolumeController(): IslandOverlay.VolumeController =
     sideCallVolume ?: this.VolumeController(
@@ -101,7 +317,7 @@ internal fun IslandOverlay.sideCallVolumeController(): IslandOverlay.VolumeContr
         stream = android.media.AudioManager.STREAM_VOICE_CALL,
         label = "Call volume", iconRes = R.drawable.ic_phone,
         holdMs = { IslandOverlay.VOLUME_PILL_MS },
-        rotatedRow = true,
+        rotatedRow = true, gestureEnabled = true,
     ).also { sideCallVolume = it }
 /**
  * Landscape volume = portrait volume rotated (1.4.31): the
@@ -204,7 +420,9 @@ internal fun IslandOverlay.showVolume(): Boolean {
         com.mahdiwafy.capsule.core.VolumeLogic.FlickAction.EXTEND -> {
             scheduleCollapse(
                 if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.PANEL)
-                    IslandOverlay.PANEL_SHAKE_MS else IslandOverlay.VOLUME_PILL_MS)
+                    IslandOverlay.PANEL_SHAKE_MS
+                else if (volumeExpanded) IslandOverlay.VOLUME_EXPANDED_MS
+                else IslandOverlay.VOLUME_PILL_MS)
             return true
         }
         com.mahdiwafy.capsule.core.VolumeLogic.FlickAction.OPEN -> Unit
@@ -212,6 +430,7 @@ internal fun IslandOverlay.showVolume(): Boolean {
     haptic(Haptics.Moment.EXPAND_SNAP)
     if (style == com.mahdiwafy.capsule.core.VolumeLogic.Style.DYNAMIC_ISLAND) {
         panelViaShake = false
+        volumeExpanded = false // always opens compact (1.4.40)
         expand(IslandOverlay.VOLUME_ID)
         if (expandedId != IslandOverlay.VOLUME_ID) return false
         scheduleCollapse(IslandOverlay.VOLUME_PILL_MS)

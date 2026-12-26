@@ -27,16 +27,20 @@ internal fun IslandOverlay.renderSide() {
     if (!sideAttached) return
     // 1.3.8: landscape Dynamic Island volume lives IN the sidepill
     // at the camera (vertical sliders), not a poni card over it.
-    if (geo.landscape && expandedId == IslandOverlay.VOLUME_ID) {
+    // 1.4.40: compact only — expanded all-streams lives in the
+    // notch with the (never-rotated) camera strip, and the
+    // sidepill fades out like an ongoing item expanded there.
+    if (geo.landscape && expandedId == IslandOverlay.VOLUME_ID && !volumeExpanded) {
         val call = callActive()
-        val sig = "volume|$call|${geo.camSideLeft}"
+        val sig = "volume|$call|${geo.camSideLeft}|$volumeExpanded"
         if (sig == sideSig) return
         sideSig = sig
         // 1.4.30: entering volume is a content swap like any
         // other — kill any leftover swap fade/ghost first, and
         // if activity content was showing, fade volume in alone
         // instead of snapping it over the morph.
-        val wasShowingContent = sideWrap.visibility == View.VISIBLE && sideCol.isVisible
+        val wasWrapVisible = sideWrap.visibility == View.VISIBLE
+        val wasShowingContent = wasWrapVisible && sideCol.isVisible
         finishSideFade()
         if (wasShowingContent) captureSideGhost()
         sideWrap.animate().cancel(); sideWrap.alpha = 1f
@@ -105,6 +109,12 @@ internal fun IslandOverlay.renderSide() {
         // clipped inside the still-compact pill, then dropped
         // to the curve — a one-frame ghost slice of icon/track.
         box.alpha = MorphLogic.sideContentAlpha(0f, sideSwapFade)
+        // Returning from expanded-in-notch (sidepill was faded
+        // out at volume size): grow back out of the hole pill
+        // instead of popping in at full volume size.
+        if (!wasWrapVisible) {
+            sideCurW = 0; sideCurH = 0; sideCurWF = 0f; sideCurHF = 0f
+        }
         lockSide(w, h)
         animateSide(w, h, radiusPx = dp(com.mahdiwafy.capsule.core.VolumeLogic.RADIUS_DP).toFloat())
         return
@@ -126,8 +136,9 @@ internal fun IslandOverlay.renderSide() {
     // sidepill fades out untouched and returns compact.
     val expandedActivity = expandedId?.let { IslandRepository.get(it) }
     val suppressed = geo.landscape &&
-        com.mahdiwafy.capsule.core.CallPeekLogic.sidepillSuppressedWhileExpanded(
-            expandedActivity?.kind, expandedActivity?.incoming == true)
+        (com.mahdiwafy.capsule.core.CallPeekLogic.sidepillSuppressedWhileExpanded(
+            expandedActivity?.kind, expandedActivity?.incoming == true) ||
+            (expandedId == IslandOverlay.VOLUME_ID && volumeExpanded))
     val a = if (suppressed) null else sidePrimary?.takeIf { expandedId != it.id }
         ?: sideStack.all.firstOrNull {
             it.id != expandedId &&

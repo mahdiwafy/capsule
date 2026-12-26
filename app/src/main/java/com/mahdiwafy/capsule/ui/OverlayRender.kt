@@ -58,7 +58,9 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
         queuePrev = activeCall
         queueNext = queue.firstOrNull { it.id != a!!.id && it.id != activeCall!!.id }
     }
-    val sig = listOf(target, geo.landscape, geo.camSideLeft, expandedId, inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
+    val sig = listOf(target, geo.landscape, geo.camSideLeft, expandedId, volumeExpanded,
+        if (expandedId == IslandOverlay.VOLUME_ID) callActive() else false,
+        inputFor, sigOf(a), sigOf(queueNext), sigOf(queuePrev), privacyNow, IslandRepository.cameraInUse.value,
         previewMode, previewFocus, previewSwapped,
         prefs.cameraMarginDp, prefs.endMarginDp,
         if (target == IslandOverlay.Mode.EXPANDED && expandedId == IslandOverlay.TOOLS_ID)
@@ -436,65 +438,51 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             expandedHost.isVisible = true
             val topPad = if (g.landscape) dp(12) else g.compactH - dp(4)
             if (expandedId == IslandOverlay.VOLUME_ID) {
-                // Volume card (1.3.5): the island morphs DOWN into a
-                // slim rounded-rect card below the punch-hole camera
-                // (see expandedTopOffset) — expanding around the hole
-                // let the camera slice through the fill. Thin slider
-                // rows (icon + 6dp track + percent), not stacked
-                // capsule pills: one row 264x44dp, two rows in a call
-                // 264x76dp (was a 260x104dp oval, radius = half the
-                // height). No separate overlay window.
-                // Dynamic Island style follows the island's
-                // orientation (1.3.4): portrait horizontal pill
-                // below the camera; landscape vertical pill(s)
-                // hanging from the poni, matching the vertical
-                // side island. Two sliders in a call: media
-                // (speaker) + in-call (phone), relative-sliding.
+                // Volume card (1.3.5 + 1.4.40): camera strip on
+                // top (sound mode left of the hole, DND right —
+                // horizontal in BOTH orientations, Wafy
+                // correction 10:13), thin slider rows below.
+                // Portrait: compact media (+in-call) in the
+                // island, swipe down expands all streams downward.
+                // Landscape compact: bar at the side camera
+                // (renderSide), strip alone in the notch exactly
+                // like portrait; expanded: all streams join the
+                // strip in the notch. No percent (1.4.38), bar
+                // 10dp, relative sliding, one morph spring.
                 val callActive = callActive()
+                val logic = com.mahdiwafy.capsule.core.VolumeLogic
+                val camStrip = g.compactH - dp(4)
                 val box: View
-                val ew: Int
+                val ew = minOf(dp(logic.LENGTH_DP), g.screenW - dp(24))
                 val eh: Int
-                if (g.landscape) {
-                    // 1.3.6: the poni itself grows into the volume
-                    // island — one flush-top shape hanging from the
-                    // top edge, horizontal thin rows inside it. The
-                    // old 48x176dp vertical card floating top-centre
-                    // was a separate card, not the island.
-                    box = horizontalVolumeBox(callActive, topPadPx = dp(6))
-                    horizontalVolumeController().let { c ->
-                        c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                    if (callActive) horizontalCallVolumeController().let { c ->
-                        c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                    ew = minOf(dp(320), g.screenW - dp(24))
-                    eh = if (callActive) dp(84) else dp(48) // 36dp rows (1.4.32)
+                if (g.landscape && !volumeExpanded) {
+                    box = volumeStripBox(camStrip)
+                    eh = camStrip + dp(logic.BOTTOM_PAD_DP)
+                    addTicker { syncVolumeStrip() }
                 } else {
-                    // 1.3.6: the island grows downward around the
-                    // camera — camera strip on top, slider row(s)
-                    // below it, one continuous black shape. No drop
-                    // below the hole leaving a detached card.
-                    val camStrip = g.compactH - dp(4)
-                    box = horizontalVolumeBox(callActive, topPadPx = camStrip)
-                    horizontalVolumeController().let { c ->
-                        c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                    if (callActive) horizontalCallVolumeController().let { c ->
-                        c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                    ew = minOf(dp(com.mahdiwafy.capsule.core.VolumeLogic.LENGTH_DP), g.screenW - dp(24))
-                    // 1.4.32: Wafy — portrait volume looks good,
-                    // just extend it downward a little and make
-                    // the bar fatter: row 32 -> 36dp, track
-                    // 6 -> 10dp, so the card is camStrip + 42dp
-                    // (was +38), call camStrip + 78 (was +70).
-                    // Landscape is this pair swapped, growing
-                    // inward by the same 4/8dp.
-                    eh = camStrip + dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP) *
-                        (if (callActive) 2 else 1) +
-                        dp(com.mahdiwafy.capsule.core.VolumeLogic.BOTTOM_PAD_DP)
+                    val streams = if (volumeExpanded)
+                        logic.expandedStreams(callActive, assistantStreamAvailable())
+                    else logic.streamsFor(callActive)
+                    box = horizontalVolumeBox(callActive, camStripPx = camStrip)
+                    for (stream in streams) {
+                        val c = expandedVolumeController(stream)
+                        c.refreshFromSystem()
+                        addTicker { c.syncFromSystem() }
+                    }
+                    addTicker { syncVolumeStrip() }
+                    eh = camStrip + dp(logic.ROW_DP) * streams.size +
+                        dp(logic.BOTTOM_PAD_DP)
                 }
                 if (expandedHost.getChildAt(0) !== box) {
                     expandedHost.removeAllViews()
                     box.detachFromParent()
                     expandedHost.addView(box,
                         FrameLayout.LayoutParams(ew, eh, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                } else {
+                    (box.layoutParams as FrameLayout.LayoutParams).apply {
+                        width = ew; height = eh
+                    }
+                    box.requestLayout()
                 }
                 applyLook(a)
                 lockHost(expandedHost, ew, eh)
@@ -502,7 +490,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 // Rounded-rect card radius, never eh/2 (that made
                 // the dual-slider card a fat oval in 1.3.4).
                 animateTo(ew, eh, dp(if (g.landscape) 22
-                    else com.mahdiwafy.capsule.core.VolumeLogic.RADIUS_DP).toFloat())
+                    else logic.RADIUS_DP).toFloat())
                 if (swap) fadeIn(expandedHost, morphOutHost)
             } else if (expandedId == IslandOverlay.TOOLS_ID && input == null) {
                 // Cached panel view: morph starts this frame, no rebuild.

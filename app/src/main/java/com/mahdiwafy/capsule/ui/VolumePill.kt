@@ -27,9 +27,10 @@ import kotlin.math.roundToInt
  * and the landscape island use the same thin track vertically.
  * 1.4.38 (Wafy): the percent text is gone in every form; the track
  * stretches into its slot (VolumeLogic insets), trailing end clean.
- * The media speaker icon doubles as the sound-mode button
- * (Ring/Vibrate/Silent) — see VolumeController; the icon itself
- * always stays upright, only its position rotates with the pill.
+ * Tapping a stream's icon mutes/restores that stream (1.4.40;
+ * sound mode lives on the camera strip now) and the icon shows
+ * a slash at the minimum level. The icon itself always stays
+ * upright, only its position rotates with the pill.
  *
  * Sliding is RELATIVE (1.3.2): the level follows the finger's delta
  * from where the drag started (see VolumeLogic.relativeLevel), mapped
@@ -62,12 +63,12 @@ class VolumePillView(
     var leadingAtBottom: Boolean = true
         set(value) { if (field != value) { field = value; invalidate() } }
 
-    private var levelZero = true
-
-    /** Sound mode shown by the media speaker icon (1.4.38);
-     *  null = plain stream icon (in-call slider). */
-    var soundMode: VolumeLogic.SoundMode? = null
+    /** At the stream minimum (1.4.40): speaker-slash icon. */
+    var muted: Boolean = false
         set(value) { if (field != value) { field = value; invalidate() } }
+    /** Media slider: muted swaps in the speaker-slash glyph;
+     *  other streams keep their icon with a slash drawn over. */
+    var isMediaIcon: Boolean = false
 
     private var targetFraction = 0f
     private var shownFraction = 0f
@@ -79,8 +80,10 @@ class VolumePillView(
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TRACK }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FILL }
     private val icon: Drawable? = ContextCompat.getDrawable(ctx, iconRes)
-    private val vibrateIcon: Drawable? = ContextCompat.getDrawable(ctx, R.drawable.ic_vibrate)
     private val silentIcon: Drawable? = ContextCompat.getDrawable(ctx, R.drawable.ic_volume_off)
+    private val slashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; strokeCap = Paint.Cap.ROUND
+    }
     private val track = RectF()
     private val fillRect = RectF()
 
@@ -106,7 +109,7 @@ class VolumePillView(
     private val vTrackStart = ctx.dp(30).toFloat()
     private val vTrackEndInset = ctx.dp(14).toFloat()
 
-    /** Leading icon tap zone in px (sound mode, 1.4.38). */
+    /** Leading icon tap zone in px (mute/restore, 1.4.40). */
     fun iconTapZonePx(): Float =
         if (vertical && !rotatedRow) vTrackStart
         else context.dp(VolumeLogic.ICON_TAP_ZONE_DP).toFloat()
@@ -129,7 +132,6 @@ class VolumePillView(
 
     /** Set the level; [animate] glides the fill (hardware keys), a drag sets it directly. */
     fun setLevel(level: Int, max: Int, animate: Boolean) {
-        levelZero = level <= 0
         val target = VolumeLogic.levelToFraction(level, max)
         if (!animate && target == shownFraction && fillAnimator?.isRunning != true) {
             targetFraction = target
@@ -207,23 +209,24 @@ class VolumePillView(
             }
             iconCx = hIconCx; iconCy = cy
         }
-        // Speaker icon follows the sound mode (1.4.38): Ring =
-        // speaker, Vibrate = vibration glyph, Silent = speaker
-        // with slash. Drawn upright in every orientation — only
-        // its position along the pill rotates.
-        val shownIcon = when (soundMode) {
-            VolumeLogic.SoundMode.VIBRATE -> vibrateIcon
-            VolumeLogic.SoundMode.SILENT -> silentIcon
-            else -> icon
-        }
+        // Muted (at the stream minimum, 1.4.40): speaker-slash
+        // glyph for media, the stream's own icon dimmed with a
+        // slash over it for the rest. Drawn upright in every
+        // orientation — only its position along the pill rotates.
+        val shownIcon = if (muted && isMediaIcon) silentIcon else icon
         shownIcon?.let {
             it.setTint(Color.WHITE)
-            it.alpha = if (levelZero && soundMode == null) 140 else 255
+            it.alpha = if (muted && !isMediaIcon) 150 else 255
             it.setBounds(
                 (iconCx - iconSize / 2).roundToInt(), (iconCy - iconSize / 2).roundToInt(),
                 (iconCx + iconSize / 2).roundToInt(), (iconCy + iconSize / 2).roundToInt(),
             )
             it.draw(canvas)
+        }
+        if (muted && !isMediaIcon) {
+            slashPaint.strokeWidth = context.dp(2).toFloat()
+            val r = iconSize / 2f
+            canvas.drawLine(iconCx - r, iconCy + r, iconCx + r, iconCy - r, slashPaint)
         }
     }
 

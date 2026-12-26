@@ -327,13 +327,20 @@ class ScreenshotTest {
         fun volumeCard(call: Boolean): View {
             val box = LinearLayout(themed).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(6), 0, dp(6))
+                setPadding(0, 0, 0, dp(6))
                 background = com.mahdiwafy.capsule.ui.rounded(
                     Color.BLACK, dp(30).toFloat()) // portrait card radius (1.4.32)
+                // 1.4.40 camera strip: sound mode left of the
+                // hole, DND right, horizontal in both
+                // orientations (never rotated).
+                addView(com.mahdiwafy.capsule.ui.VolumeStripView(themed)
+                    .apply { soundMode =
+                        com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE
+                        dndOn = true },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28)))
                 addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = false, outline = true, touchPadDp = 4)
-                    .apply { setLevel(6, 15, animate = false)
-                        soundMode = com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE },
+                    .apply { setLevel(6, 15, animate = false); isMediaIcon = true },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
                 if (call) addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = false, outline = true, touchPadDp = 4,
@@ -343,10 +350,10 @@ class ScreenshotTest {
             }
             return box
         }
-        col.addView(volumeCard(false), LinearLayout.LayoutParams(dp(264), dp(48)).apply {
+        col.addView(volumeCard(false), LinearLayout.LayoutParams(dp(264), dp(70)).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(20)
         })
-        col.addView(volumeCard(true), LinearLayout.LayoutParams(dp(264), dp(84)).apply {
+        col.addView(volumeCard(true), LinearLayout.LayoutParams(dp(264), dp(106)).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(12)
         })
         // 1.4.32: landscape volume = portrait card rotated —
@@ -354,8 +361,9 @@ class ScreenshotTest {
         // thickness single / +78dp call, 30dp radius, rotated
         // row insets (icon 22 / track 40..242, no percent since
         // 1.4.38 — track ends 22 from trailing), fatter 10dp bar.
-        // Media icons show Vibrate (portrait) / Silent
-        // (landscape) sound-mode glyphs, upright both ways.
+        // 1.4.40: landscape media icon muted (speaker-slash,
+        // upright); the camera strip itself is not rotated and
+        // sits in the notch, not in this side card.
         fun landscapeCard(call: Boolean): View {
             val box = LinearLayout(themed).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -363,8 +371,8 @@ class ScreenshotTest {
                 background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
                 addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = true, outline = true, rotatedRow = true)
-                    .apply { setLevel(6, 15, animate = false)
-                        soundMode = com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.SILENT },
+                    .apply { setLevel(0, 15, animate = false)
+                        isMediaIcon = true; muted = true },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 if (call) addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = true, outline = true,

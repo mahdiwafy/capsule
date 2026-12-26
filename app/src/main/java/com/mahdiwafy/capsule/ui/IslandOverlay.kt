@@ -107,6 +107,8 @@ class IslandOverlay(
         const val PANEL_IDLE_MS = 10_000L
         /** Horizontal pill shrinks back after this long untouched. */
         const val VOLUME_PILL_MS = 4_000L
+        /** Expanded all-streams volume stays a little longer (1.4.40). */
+        const val VOLUME_EXPANDED_MS = 6_000L
         internal val BUBBLE_HIDDEN = floatArrayOf(0.55f, 0f)
         fun isPanel(id: String?) = id == TOOLS_ID || id == VOLUME_ID || id == INBOX_ID || id == STACK_ID ||
             id == SIDE_STACK_ID
@@ -540,6 +542,16 @@ class IslandOverlay(
     internal var sideVolume: VolumeController? = null
     internal var sideCallVolume: VolumeController? = null
     internal var sideVolumeBox: LinearLayout? = null
+    // 1.4.40 volume: expanded = all streams (portrait below the
+    // island, landscape in the notch); compact = media (+call).
+    internal var volumeExpanded = false
+    /** Per-stream pre-mute level for icon-tap restore (1.4.40),
+     *  shared by portrait/landscape/panel controllers. */
+    internal val volumeRestoreLevels = mutableMapOf<Int, Int>()
+    internal var horizontalVolumeBoxExpanded: LinearLayout? = null
+    internal val expandedVolumeControllers = mutableMapOf<Int, VolumeController>()
+    internal var volumeStrip: VolumeStripView? = null
+    internal var volumeStripBox: LinearLayout? = null
     @Volatile internal var inboxCache: List<InboxEntry> = emptyList()
     @Volatile internal var inboxUnread = 0
     internal val suppressedPeekIds = mutableSetOf<String>()
@@ -756,7 +768,12 @@ class IslandOverlay(
         leftBubble.setOnLongClickListener { primary?.let { haptic(Haptics.Moment.EXPAND_SNAP); expand(it.id) }; true }
         touchView.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                if (mode == Mode.EXPANDED && input == null) collapse()
+                if (mode == Mode.EXPANDED && input == null) {
+                    if (expandedId == VOLUME_ID && volumeExpanded)
+                        handleVolumeGesture(
+                            com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.COLLAPSE)
+                    else collapse()
+                }
                 return@setOnTouchListener false
             }
             forward(e, hover = false)
@@ -801,7 +818,12 @@ class IslandOverlay(
             // Without the touch window, let the drawing window take touches itself so the island still works.
             IslandDebug.overlayAttached = "yes (touch window FAILED: ${e.javaClass.simpleName}: ${e.message})"
             root.setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE && mode == Mode.EXPANDED && input == null) collapse()
+                if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE && mode == Mode.EXPANDED && input == null) {
+                    if (expandedId == VOLUME_ID && volumeExpanded)
+                        handleVolumeGesture(
+                            com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.COLLAPSE)
+                    else collapse()
+                }
                 false
             }
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -821,7 +843,7 @@ class IslandOverlay(
         sideWrap.visibility = View.INVISIBLE
         val sideDetector = GestureDetector(ctx, sideGestures)
         sideTouchView.setOnTouchListener { _, e ->
-            if (geo.landscape && expandedId == VOLUME_ID) {
+            if (geo.landscape && expandedId == VOLUME_ID && !volumeExpanded) {
                 val copy = MotionEvent.obtain(e)
                 sidePill.dispatchTouchEvent(copy); copy.recycle(); true
             } else { sideDetector.onTouchEvent(e); true }
@@ -879,6 +901,8 @@ class IslandOverlay(
         panelVolume = null; panelCallVolume = null; panelVolumeBox = null
         horizontalVolume = null; horizontalCallVolume = null; horizontalVolumeBox = null
         sideVolume = null; sideCallVolume = null; sideVolumeBox = null
+        horizontalVolumeBoxExpanded = null; expandedVolumeControllers.clear()
+        volumeStrip = null; volumeStripBox = null
         if (!attached) return
         geo = computeGeo(previewMode == CustomizePreview.Mode.LANDSCAPE)
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap
@@ -1074,74 +1098,109 @@ class IslandOverlay(
         iconRes: Int,
         private val holdMs: () -> Long,
         rotatedRow: Boolean = false,
+        /** Island volume bars take swipe hide/expand gestures
+         *  (1.4.40); the tools-panel sliders do not. */
+        private val gestureEnabled: Boolean = false,
     ) {
         val pill = VolumePillView(ctx, vertical, prefs.hairlineOutline, touchPadDp, iconRes, rotatedRow)
         private val am = ctx.getSystemService(android.media.AudioManager::class.java)
         private var max = 15
+        private var min = 0
         private var level = 0
         private var dragging = false
         private var startX = 0f
         private var startY = 0f
         private var startLevel = 0
         private var describedPercent = -1
-        private var describedMode: com.mahdiwafy.capsule.core.VolumeLogic.SoundMode? = null
-        /** Touch started on the speaker icon (media only): a tap
-         *  there cycles the sound mode, a drag still slides. */
+        private var describedMuted: Boolean? = null
+        /** Touch started on the stream icon: a tap there
+         *  mutes/restores this stream (1.4.40), a drag slides. */
         private var downOnIcon = false
+        private var gestureFired = false
         private val isMedia = stream == android.media.AudioManager.STREAM_MUSIC
 
         init {
+            pill.isMediaIcon = isMedia
             pill.onStep = { delta ->
                 // Accessibility step honours the volume-step
-                // setting (1.4.38), media and in-call alike.
-                applyLevel(com.mahdiwafy.capsule.core.VolumeLogic.steppedLevel(
-                    level, max, delta, prefs.volumeStepPercent),
-                    fromUser = true, animateFill = true)
+                // setting (1.4.38), every stream alike. Stepping
+                // up from the minimum is a manual move: it
+                // cancels the restore memory (1.4.40).
+                val target = com.mahdiwafy.capsule.core.VolumeLogic.steppedLevel(
+                    level, max, delta, prefs.volumeStepPercent)
+                if (com.mahdiwafy.capsule.core.VolumeLogic
+                        .manualMoveCancelsRestore(level, target, min))
+                    volumeRestoreLevels.remove(stream)
+                applyLevel(target, fromUser = true, animateFill = true)
                 scheduleCollapse(holdMs())
             }
             pill.setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        dragging = true
+                        dragging = true; gestureFired = false
                         startX = e.x; startY = e.y; startLevel = level
-                        downOnIcon = isMedia &&
-                            com.mahdiwafy.capsule.core.VolumeLogic.inIconTapZone(
-                                pill.vertical, pill.leadingAtBottom, e.x, e.y,
-                                pill.width.toFloat(), pill.height.toFloat(),
-                                pill.iconTapZonePx())
+                        downOnIcon = com.mahdiwafy.capsule.core.VolumeLogic.inIconTapZone(
+                            pill.vertical, pill.leadingAtBottom, e.x, e.y,
+                            pill.width.toFloat(), pill.height.toFloat(),
+                            pill.iconTapZonePx())
                         handler.removeCallbacks(collapseRunnable)
                         collapseDeadlineUptime = 0L
                         true // tap alone changes nothing (relative sliding)
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (!dragging) { dragging = true; startX = e.x; startY = e.y; startLevel = level }
-                        val span = pill.dragSpanPx()
-                        applyLevel(
-                            com.mahdiwafy.capsule.core.VolumeLogic.relativeLevel(
-                                startLevel, max, pill.vertical,
+                        if (gestureFired) return@setOnTouchListener true
+                        // Swipe hide/expand (1.4.40) wins over
+                        // sliding once the cross axis dominates:
+                        // restore the pre-swipe level first so a
+                        // swipe never also changes the volume.
+                        if (gestureEnabled) {
+                            val g = com.mahdiwafy.capsule.core.VolumeLogic.volumeGesture(
+                                landscape = geo.landscape,
+                                expanded = volumeExpanded,
+                                camSideLeft = geo.camSideLeft,
                                 dx = e.x - startX, dy = e.y - startY,
-                                width = span,
-                                height = span,
-                                verticalLeadingAtBottom = pill.leadingAtBottom,
-                                stepPercent = prefs.volumeStepPercent,
-                            ),
-                            fromUser = true, animateFill = false,
+                                thresholdPx = dp(24).toFloat())
+                            if (g != com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.NONE) {
+                                gestureFired = true
+                                if (level != startLevel)
+                                    applyLevel(startLevel, fromUser = true, animateFill = false)
+                                handleVolumeGesture(g)
+                                return@setOnTouchListener true
+                            }
+                        }
+                        val span = pill.dragSpanPx()
+                        val target = com.mahdiwafy.capsule.core.VolumeLogic.relativeLevel(
+                            startLevel, max, pill.vertical,
+                            dx = e.x - startX, dy = e.y - startY,
+                            width = span,
+                            height = span,
+                            verticalLeadingAtBottom = pill.leadingAtBottom,
+                            stepPercent = prefs.volumeStepPercent,
                         )
+                        // Manual drag up from the minimum cancels
+                        // the restore memory (1.4.40).
+                        if (com.mahdiwafy.capsule.core.VolumeLogic
+                                .manualMoveCancelsRestore(startLevel, target, min))
+                            volumeRestoreLevels.remove(stream)
+                        applyLevel(target, fromUser = true, animateFill = false)
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        // Speaker-icon tap (1.4.38): down on the icon
-                        // and up within the touch slop = cycle
-                        // Ring/Vibrate/Silent. Anything further was
-                        // a drag and already slid the volume; the
-                        // two never both happen.
+                        // Icon tap (1.4.40): down on the icon and
+                        // up within the touch slop = mute/restore
+                        // this stream. Anything further was a drag
+                        // (or a swipe gesture) and already acted;
+                        // the two never both happen.
                         if (e.actionMasked == MotionEvent.ACTION_UP && downOnIcon &&
+                            !gestureFired &&
                             kotlin.math.hypot(e.x - startX, e.y - startY) < dp(12)) {
-                            cycleSoundMode()
+                            toggleMute()
                         }
                         downOnIcon = false
                         dragging = false
-                        scheduleCollapse(holdMs())
+                        if (!gestureFired && expandedId == activeId)
+                            scheduleCollapse(holdMs())
                         true
                     }
                     else -> false
@@ -1149,75 +1208,68 @@ class IslandOverlay(
             }
         }
 
+        /** Read the real stream range/level. Stream 11 (AI
+         *  assistant, @SystemApi) may throw or report no range
+         *  on One UI: max stays 0 and the row is omitted. */
         fun refreshFromSystem() {
-            max = (am?.getStreamMaxVolume(stream) ?: 15).coerceAtLeast(1)
+            max = try { (am?.getStreamMaxVolume(stream) ?: 0).coerceAtLeast(0) }
+                catch (_: Exception) { 0 }
+            min = try { (am?.getStreamMinVolume(stream) ?: 0).coerceIn(0, max) }
+                catch (_: Exception) { 0 }
             level = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
-                am?.getStreamVolume(stream) ?: 0, max)
+                try { am?.getStreamVolume(stream) ?: 0 } catch (_: Exception) { 0 }, max)
             pill.setLevel(level, max, animate = false)
-            syncSoundMode()
+            pill.muted = level <= min
             describe()
         }
 
-        /** Speaker icon follows the real ringer mode (1.4.38). */
-        private fun syncSoundMode() {
-            if (!isMedia) return
-            pill.soundMode = com.mahdiwafy.capsule.core.VolumeLogic.soundMode(
-                am?.ringerMode ?: android.media.AudioManager.RINGER_MODE_NORMAL)
-        }
-
-        /**
-         * Tap on the speaker icon: Ring -> Vibrate -> Silent ->
-         * Ring, no panel. Judged by the mode the system reports
-         * afterwards: Android/One UI can refuse Silent (or
-         * leaving it) without Do Not Disturb (notification
-         * policy) access, sometimes silently — then say so and
-         * open that settings screen instead of failing quietly.
-         */
-        private fun cycleSoundMode() {
-            val audio = am ?: return
+        /** Tap the stream icon: drop to 0/lowest, tap again
+         *  restores the exact previous level (1.4.40). Judged
+         *  by read-back — a stream the system will not let us
+         *  set (AI assistant) says so instead of pretending. */
+        private fun toggleMute() {
             val logic = com.mahdiwafy.capsule.core.VolumeLogic
-            val target = logic.nextSoundMode(logic.soundMode(audio.ringerMode))
-            try { audio.ringerMode = logic.ringerMode(target) } catch (_: Exception) {}
-            val granted = com.mahdiwafy.capsule.screens.Setup.notificationPolicyAccess(ctx)
-            when (logic.soundModeOutcome(target, audio.ringerMode, granted)) {
-                com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.APPLIED -> {
-                    haptic(Haptics.Moment.TAP)
-                    syncSoundMode(); describe()
-                }
-                com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.NEEDS_POLICY_ACCESS -> {
-                    haptic(Haptics.Moment.TOOL_OFF)
-                    android.widget.Toast.makeText(ctx,
-                        "Silent needs Do Not Disturb access for Capsule",
-                        android.widget.Toast.LENGTH_LONG).show()
-                    com.mahdiwafy.capsule.screens.Setup.openNotificationPolicyAccess(ctx)
-                    syncSoundMode(); describe()
-                }
-                com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.FAILED -> {
-                    haptic(Haptics.Moment.TOOL_OFF)
-                    android.widget.Toast.makeText(ctx,
-                        "Couldn't change sound mode",
-                        android.widget.Toast.LENGTH_LONG).show()
-                    syncSoundMode(); describe()
-                }
+            val toggle = logic.muteToggle(level, min, max,
+                volumeRestoreLevels[stream])
+            if (toggle.savedLevel != null)
+                volumeRestoreLevels[stream] = toggle.savedLevel
+            else volumeRestoreLevels.remove(stream)
+            applyLevel(toggle.targetLevel, fromUser = true, animateFill = true)
+            if (level == toggle.targetLevel) {
+                haptic(Haptics.Moment.TAP)
+            } else {
+                // Refused: put the memory back as it was and
+                // tell the user plainly.
+                if (toggle.savedLevel != null) volumeRestoreLevels.remove(stream)
+                haptic(Haptics.Moment.TOOL_OFF)
+                android.widget.Toast.makeText(ctx,
+                    "$label isn't available on this phone",
+                    android.widget.Toast.LENGTH_LONG).show()
             }
         }
 
         fun syncFromSystem() {
             if (dragging || expandedId != activeId) return
-            syncSoundMode() // hardware keys / QS may have changed it
             val now = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
-                am?.getStreamVolume(stream) ?: level, max)
-            if (now != level) applyLevel(now, fromUser = false, animateFill = true)
+                try { am?.getStreamVolume(stream) ?: level }
+                catch (_: Exception) { level }, max)
+            if (now != level) {
+                // Hardware keys raising a muted stream by hand
+                // cancel the restore memory too (1.4.40).
+                if (com.mahdiwafy.capsule.core.VolumeLogic
+                        .manualMoveCancelsRestore(level, now, min))
+                    volumeRestoreLevels.remove(stream)
+                applyLevel(now, fromUser = false, animateFill = true)
+            }
         }
 
         private fun describe() {
             val p = com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max)
-            val mode = pill.soundMode
-            if (p == describedPercent && mode == describedMode) return
-            describedPercent = p; describedMode = mode
+            if (p == describedPercent && pill.muted == describedMuted) return
+            describedPercent = p; describedMuted = pill.muted
             pill.contentDescription = label + " " + p + " percent" +
-                if (mode != null) ", sound mode " + mode.name.lowercase() +
-                    ". Tap the speaker icon to change sound mode" else ""
+                if (pill.muted) ", muted. Tap the icon to restore" else
+                    ". Tap the icon to mute"
         }
 
         private fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
@@ -1227,9 +1279,20 @@ class IslandOverlay(
                 level = clamped
                 if (fromUser) {
                     try { am?.setStreamVolume(stream, level, 0) } catch (_: Exception) {}
+                    // Read back the truth (1.4.40): linked
+                    // ring/notification streams, DND policy
+                    // refusals and the hidden assistant stream
+                    // can all land elsewhere — the bar shows
+                    // what the system reports, never the request.
+                    val actual = try { am?.getStreamVolume(stream) }
+                        catch (_: Exception) { null }
+                    if (actual != null)
+                        level = com.mahdiwafy.capsule.core.VolumeLogic
+                            .clampLevel(actual, max)
                     haptic(Haptics.Moment.THRESHOLD) // one tick per step
                 }
             }
+            pill.muted = level <= min
             pill.setLevel(level, max, animateFill)
             describe()
         }
@@ -1308,7 +1371,10 @@ class IslandOverlay(
                 Mode.EXPANDED -> {
                     val id = expandedId
                     val a = if (id != null && !isPanel(id)) IslandRepository.get(id) else null
-                    if (a != null && input == null) open(a) else if (input == null) { haptic(Haptics.Moment.COLLAPSE); collapse() }
+                    if (id == VOLUME_ID && volumeExpanded && input == null)
+                        handleVolumeGesture(
+                            com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.COLLAPSE)
+                    else if (a != null && input == null) open(a) else if (input == null) { haptic(Haptics.Moment.COLLAPSE); collapse() }
                 }
                 Mode.HIDDEN -> Unit
             }
@@ -1331,7 +1397,10 @@ class IslandOverlay(
             if (swipeFired) return true
             if (abs(velocityY) > abs(velocityX)) {
                 if (velocityY > 0) { // swipe down = expand
-                    when (mode) {
+                    if (mode == Mode.EXPANDED && expandedId == VOLUME_ID && volumeExpanded)
+                        handleVolumeGesture(
+                            com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.COLLAPSE)
+                    else when (mode) {
                         Mode.COMPACT -> primary?.let { haptic(Haptics.Moment.EXPAND_SNAP); expand(it.id) }
                         Mode.IDLE -> if (prefs.inboxEnabled) { haptic(Haptics.Moment.EXPAND_SNAP); openInboxPanel() } else { haptic(Haptics.Moment.LONG_PRESS_TOOLS); expand(TOOLS_ID) }
                         else -> Unit

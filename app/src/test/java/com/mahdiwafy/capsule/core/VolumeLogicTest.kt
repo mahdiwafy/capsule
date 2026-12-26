@@ -290,4 +290,152 @@ class VolumeLogicTest {
         assertTrue(VolumeLogic.inIconTapZone(true, false, 18f, 22f, 36f, 264f, 40f))
         assertTrue(!VolumeLogic.inIconTapZone(true, false, 18f, 242f, 36f, 264f, 40f))
     }
+
+    @Test fun muteRestorePerStreamExact() {
+        // Tap icon above minimum: drop to 0/lowest, remember exact.
+        assertEquals(VolumeLogic.MuteToggle(0, 11),
+            VolumeLogic.muteToggle(11, minLevel = 0, maxLevel = 15, savedLevel = null))
+        // Tap again: restore exactly, memory forgotten.
+        assertEquals(VolumeLogic.MuteToggle(11, null),
+            VolumeLogic.muteToggle(0, minLevel = 0, maxLevel = 15, savedLevel = 11))
+        // In-call minimum is 1, not 0: mute lands there.
+        assertEquals(VolumeLogic.MuteToggle(1, 4),
+            VolumeLogic.muteToggle(4, minLevel = 1, maxLevel = 5, savedLevel = null))
+        assertEquals(VolumeLogic.MuteToggle(4, null),
+            VolumeLogic.muteToggle(1, minLevel = 1, maxLevel = 5, savedLevel = 4))
+        // No memory at minimum (reached by hand): unmute to half.
+        assertEquals(VolumeLogic.MuteToggle(7, null),
+            VolumeLogic.muteToggle(0, minLevel = 0, maxLevel = 15, savedLevel = null))
+        // Per stream: memories are independent values.
+        val media = VolumeLogic.muteToggle(9, 0, 15, null)
+        val alarm = VolumeLogic.muteToggle(3, 0, 7, null)
+        assertEquals(9, VolumeLogic.muteToggle(0, 0, 15, media.savedLevel).targetLevel)
+        assertEquals(3, VolumeLogic.muteToggle(0, 0, 7, alarm.savedLevel).targetLevel)
+    }
+
+    @Test fun manualDragFromZeroCancelsRestore() {
+        assertTrue(VolumeLogic.manualMoveCancelsRestore(0, 3, minLevel = 0))
+        assertTrue(VolumeLogic.manualMoveCancelsRestore(1, 2, minLevel = 1))
+        // Drag that stays at minimum, or moves above it, keeps memory.
+        assertTrue(!VolumeLogic.manualMoveCancelsRestore(0, 0, minLevel = 0))
+        assertTrue(!VolumeLogic.manualMoveCancelsRestore(5, 8, minLevel = 0))
+        assertTrue(!VolumeLogic.manualMoveCancelsRestore(5, 0, minLevel = 0))
+    }
+
+    @Test fun expandedStreamOrder() {
+        // Media, Notification, Ringtone, Alarm, AI assistant.
+        assertEquals(listOf(AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_RING,
+            AudioManager.STREAM_ALARM, VolumeLogic.STREAM_ASSISTANT),
+            VolumeLogic.expandedStreams(callActive = false))
+        // In-call only during a call, directly under Media.
+        assertEquals(listOf(AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_VOICE_CALL,
+            AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_RING,
+            AudioManager.STREAM_ALARM, VolumeLogic.STREAM_ASSISTANT),
+            VolumeLogic.expandedStreams(callActive = true))
+        // Assistant stream unreadable on this phone: row omitted,
+        // order of the rest unchanged. Stream 11 is the hidden
+        // @SystemApi STREAM_ASSISTANT value.
+        assertEquals(11, VolumeLogic.STREAM_ASSISTANT)
+        assertEquals(listOf(AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_RING,
+            AudioManager.STREAM_ALARM),
+            VolumeLogic.expandedStreams(callActive = false,
+                assistantAvailable = false))
+    }
+
+    @Test fun soundModeCycleLabelsAndHighlights() {
+        // Strip cycle Sound -> Vibrate -> Mute -> Sound.
+        assertEquals("Sound", VolumeLogic.soundModeLabel(VolumeLogic.SoundMode.RING))
+        assertEquals("Vibrate", VolumeLogic.soundModeLabel(VolumeLogic.SoundMode.VIBRATE))
+        assertEquals("Mute", VolumeLogic.soundModeLabel(VolumeLogic.SoundMode.SILENT))
+        // Answer-pill highlights: green / yellow-orange / red.
+        assertEquals(0xFF34C759.toInt(),
+            VolumeLogic.soundModeHighlight(VolumeLogic.SoundMode.RING))
+        assertEquals(0xFFFF9F0A.toInt(),
+            VolumeLogic.soundModeHighlight(VolumeLogic.SoundMode.VIBRATE))
+        assertEquals(0xFFFF453A.toInt(),
+            VolumeLogic.soundModeHighlight(VolumeLogic.SoundMode.SILENT))
+        // DND red active, grey inactive.
+        assertEquals(0xFFFF453A.toInt(), VolumeLogic.dndHighlight(true))
+        assertEquals(0xFF3A3A3C.toInt(), VolumeLogic.dndHighlight(false))
+    }
+
+    @Test fun dndOutcomeJudgesActualFilter() {
+        val all = 1 // INTERRUPTION_FILTER_ALL
+        val priority = 2
+        assertEquals(VolumeLogic.DndOutcome.APPLIED,
+            VolumeLogic.dndOutcome(true, priority, all, policyAccessGranted = true))
+        assertEquals(VolumeLogic.DndOutcome.APPLIED,
+            VolumeLogic.dndOutcome(false, all, all, policyAccessGranted = false))
+        // Silently refused without policy access: toast + settings.
+        assertEquals(VolumeLogic.DndOutcome.NEEDS_POLICY_ACCESS,
+            VolumeLogic.dndOutcome(true, all, all, policyAccessGranted = false))
+        assertEquals(VolumeLogic.DndOutcome.NEEDS_POLICY_ACCESS,
+            VolumeLogic.dndOutcome(false, priority, all, policyAccessGranted = false))
+        // Refused despite access: plain failure.
+        assertEquals(VolumeLogic.DndOutcome.FAILED,
+            VolumeLogic.dndOutcome(true, all, all, policyAccessGranted = true))
+    }
+
+    @Test fun volumeGesturesPortrait() {
+        val t = 24f
+        // Compact: up hides, down expands.
+        assertEquals(VolumeLogic.VolumeGesture.HIDE,
+            VolumeLogic.volumeGesture(false, false, true, 0f, -40f, t))
+        assertEquals(VolumeLogic.VolumeGesture.EXPAND,
+            VolumeLogic.volumeGesture(false, false, true, 0f, 40f, t))
+        // Expanded: up hides, down again (swipe back) collapses.
+        assertEquals(VolumeLogic.VolumeGesture.HIDE,
+            VolumeLogic.volumeGesture(false, true, true, 0f, -40f, t))
+        assertEquals(VolumeLogic.VolumeGesture.COLLAPSE,
+            VolumeLogic.volumeGesture(false, true, true, 0f, 40f, t))
+        // Sliding drag (horizontal dominant) / short swipe: none.
+        assertEquals(VolumeLogic.VolumeGesture.NONE,
+            VolumeLogic.volumeGesture(false, false, true, 80f, 30f, t))
+        assertEquals(VolumeLogic.VolumeGesture.NONE,
+            VolumeLogic.volumeGesture(false, false, true, 0f, 10f, t))
+    }
+
+    @Test fun volumeGesturesLandscapeRotatedBar() {
+        val t = 24f
+        // Camera-left compact bar: toward camera (left) hides,
+        // away (right) expands.
+        assertEquals(VolumeLogic.VolumeGesture.HIDE,
+            VolumeLogic.volumeGesture(true, false, camSideLeft = true, -40f, 0f, t))
+        assertEquals(VolumeLogic.VolumeGesture.EXPAND,
+            VolumeLogic.volumeGesture(true, false, camSideLeft = true, 40f, 0f, t))
+        // Camera-right: mirrored.
+        assertEquals(VolumeLogic.VolumeGesture.HIDE,
+            VolumeLogic.volumeGesture(true, false, camSideLeft = false, 40f, 0f, t))
+        assertEquals(VolumeLogic.VolumeGesture.EXPAND,
+            VolumeLogic.volumeGesture(true, false, camSideLeft = false, -40f, 0f, t))
+        // Vertical sliding along the bar never triggers it.
+        assertEquals(VolumeLogic.VolumeGesture.NONE,
+            VolumeLogic.volumeGesture(true, false, true, 30f, 80f, t))
+        // Expanded in the notch: portrait gesture (up hide,
+        // down collapse), both camera sides.
+        for (left in listOf(true, false)) {
+            assertEquals(VolumeLogic.VolumeGesture.HIDE,
+                VolumeLogic.volumeGesture(true, true, left, 0f, -40f, t))
+            assertEquals(VolumeLogic.VolumeGesture.COLLAPSE,
+                VolumeLogic.volumeGesture(true, true, left, 0f, 40f, t))
+        }
+    }
+
+    @Test fun cameraStripGeometryLandscapeEqualsPortrait() {
+        // Wafy correction 10:13: strip is NOT rotated in
+        // landscape — one horizontal row, sound left of the
+        // hole, DND right, identical geometry both orientations.
+        // There is no landscape strip variant to diverge: the
+        // same numbers size the portrait card strip and the
+        // landscape notch strip.
+        assertEquals(44, VolumeLogic.STRIP_GAP_DP)
+        assertEquals(6, VolumeLogic.STRIP_MARGIN_DP)
+        // 264dp card: (264-44)/2 - 6 = 104dp per button.
+        assertEquals(104, VolumeLogic.stripButtonWidthDp(264))
+        assertEquals(VolumeLogic.stripButtonWidthDp(VolumeLogic.LENGTH_DP),
+            VolumeLogic.stripButtonWidthDp(264))
+    }
 }

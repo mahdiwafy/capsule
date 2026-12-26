@@ -132,6 +132,7 @@ internal fun IslandOverlay.expand(id: String, userInitiated: Boolean = true) {
     // A ringing call owns the island until it is answered/rejected/ended.
     if (stickyPeekId != null && id != stickyPeekId) return
     if (id == IslandOverlay.TOOLS_ID) loadPanelInfo()
+    if (id != IslandOverlay.VOLUME_ID) volumeExpanded = false
     expandedId = id
     val a = IslandRepository.get(id)
     when {
@@ -209,6 +210,7 @@ internal fun IslandOverlay.collapse() {
         expandedId = null; lastSig = ""; refresh(force = true); return
     }
     panelViaShake = false
+    volumeExpanded = false // hide always resets to compact (1.4.40)
     handler.removeCallbacks(collapseRunnable)
     collapseDeadlineUptime = 0L
     val wasInput = input != null

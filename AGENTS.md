@@ -28,7 +28,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Toggle fitur per Kind | `core/Prefs.kt` (`fXxx` + `kindEnabled`) |
 | Shake volume (detektor) | `core/ShakeVolume.kt` (detektor + `ShakeLifecycle` murni: watchdog 1 dtk, staleness 1,2 dtk, flush→re-register thread baru, tanpa batching), logika murni `core/VolumeLogic.kt` |
 | Rekam trace shake (kalibrasi) | `core/ShakeTrace.kt` (CSV murni + recorder), UI di `screens/SettingsPages.kt` Behaviour |
-| Volume slider di island | `ui/OverlayVolume.kt`, `ui/VolumePill.kt` |
+| Volume slider di island | `ui/OverlayVolume.kt`, `ui/VolumePill.kt`, strip kamera `ui/VolumeStrip.kt` |
 | Privacy dot | `core/PrivacyDotLogic.kt` (murni) + `updateAnchoredDot` di `ui/IslandOverlay.kt` |
 | Model orientasi pill (leading/trailing, dot, sidepill 2 arah) | `core/PillOrientationLogic.kt` (murni, 1.4.17) |
 | Geometri kamera/notch/sidepill, orientasi | `ui/OverlayGeometry.kt` |
@@ -117,11 +117,12 @@ package + baris registrasinya.
   (min 1 level asli; media max 15: 10% = 2 level), quantize delta
   drag dari start + accessibility step, media + in-call, key
   volume_step_percent (backup/restore enumerasi otomatis). Tap ikon
-  speaker (zona leading 40dp, lepas dalam slop; drag dari ikon tetap
-  sliding) siklus Ring -> Vibrate -> Silent, ikon tegak berubah +
-  haptic, tanpa panel; nilai hasil dari ringer mode asli — ditolak
-  tanpa notification policy access = toast + buka layar DND access,
-  jangan gagal diam-diam (VolumeLogic.soundModeOutcome).
+  speaker siklus sound mode itu perilaku 1.4.38 — sejak 1.4.40 tap
+  ikon = mute/restore stream, sound mode di strip kamera (lihat
+  invariant 1.4.40); penolakan tanpa notification policy access
+  tetap toast + buka layar DND access, jangan gagal diam-diam
+  (VolumeLogic.soundModeOutcome/dndOutcome).
+- Volume 1.4.40 (Wafy 2026-12-26 + koreksi 10:13): tap ikon stream = mute ke 0/terendah, tap lagi restore persis, per stream (memory bersama portrait/landscape/panel), ikon slash di minimum, drag manual dari 0 membatalkan memory. Swipe up hilang, swipe down expand semua stream (Media, In-call hanya saat call di bawah Media, Notification, Ringtone, Alarm, AI assistant stream 11 @SystemApi/hide — row hanya bila range terbaca, set ditolak snap-back/toast jujur), tiap bar sendiri + step setting. Expanded swipe up hilang, swipe down lagi/tap luar collapse ke compact. Landscape bar gesture terotasi (ke tepi kamera hilang, menjauhi expand), expanded landscape di notch, portrait expand ke bawah island. Strip kamera: sound mode kiri lubang (ikon+Sound/Vibrate/Mute, tap siklus, highlight hijau/kuning-oranye/merah gaya Answer), DND kanan lubang (bulan+"DND", merah aktif/abu nonaktif); strip TIDAK PERNAH dirotasi landscape — strip horizontal portrait persis di notch saat bar di kamera samping (pengecualian eksplisit identik-terotasi), gesture strip portrait dua orientasi. DND/silent ditolak tanpa policy access = toast + layar policy access, dinilai dari mode/filter yang dilaporkan sistem.
 - Shake masih ~50% gagal di 1.4.37 (Wafy 2026-12-26): JANGAN tebak
   threshold lagi. Mode rekam trace (1.4.38): Behaviour -> Shake ->
   Record shake trace (15 s), CSV t_ms/x/y/z/triggered + metadata di

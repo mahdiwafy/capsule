@@ -41,9 +41,10 @@ object VolumeLogic {
     const val ICON_CENTER_DP = 22
     const val TRACK_START_DP = 40
     const val TRACK_END_INSET_DP = 22
-    /** Leading tap zone for the speaker icon (sound mode, 1.4.38):
-     *  everything before the track starts. A tap there cycles
-     *  Ring/Vibrate/Silent; a drag starting there still slides. */
+    /** Leading tap zone for the stream icon: everything before
+     *  the track starts. A tap there mutes/restores that stream
+     *  (1.4.40; sound mode moved to the camera strip); a drag
+     *  starting there still slides. */
     const val ICON_TAP_ZONE_DP = TRACK_START_DP
     /** Card thickness: camera strip + slider row(s) + pad. */
     fun thicknessDp(camStripDp: Int, callActive: Boolean): Int =
@@ -123,6 +124,153 @@ object VolumeLogic {
         if (callActive) listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_VOICE_CALL)
         else listOf(AudioManager.STREAM_MUSIC)
 
+    /** AI-assistant stream (1.4.40). AudioManager.STREAM_ASSISTANT
+     *  is @SystemApi/@hide (value 11, requires
+     *  MODIFY_AUDIO_ROUTING for the constant's own API surface),
+     *  so it is not in the public SDK and a normal app may not
+     *  be able to read or set it on One UI. The expanded volume
+     *  card tries stream 11 through the public get/setStreamVolume
+     *  and judges by read-back: no readable range = row omitted,
+     *  a set the system ignores snaps back instead of pretending. */
+    const val STREAM_ASSISTANT = 11
+
+    /** Expanded volume order (1.4.40, Wafy): Media, In-call
+     *  (only during a call, directly under Media), Notification,
+     *  Ringtone, Alarm, AI assistant. [assistantAvailable] is
+     *  false when stream 11 has no readable range on this phone. */
+    fun expandedStreams(callActive: Boolean,
+                        assistantAvailable: Boolean = true): List<Int> = buildList {
+        add(AudioManager.STREAM_MUSIC)
+        if (callActive) add(AudioManager.STREAM_VOICE_CALL)
+        add(AudioManager.STREAM_NOTIFICATION)
+        add(AudioManager.STREAM_RING)
+        add(AudioManager.STREAM_ALARM)
+        if (assistantAvailable) add(STREAM_ASSISTANT)
+    }
+
+    // ---- mute / restore per stream (1.4.40, Wafy) ----
+
+    /** Result of tapping a stream icon: level to apply and the
+     *  restore memory to keep afterwards (null = none). */
+    data class MuteToggle(val targetLevel: Int, val savedLevel: Int?)
+
+    /**
+     * Tap the icon: above the minimum -> drop to the minimum
+     * (0, or the stream's lowest level, e.g. in-call) and
+     * remember the exact level; at the minimum -> restore the
+     * remembered level exactly and forget it. No memory (the
+     * user reached the minimum by hand) restores to half range
+     * so the tap still unmutes. Per stream: callers keep one
+     * saved level per stream id.
+     */
+    fun muteToggle(currentLevel: Int, minLevel: Int, maxLevel: Int,
+                   savedLevel: Int?): MuteToggle {
+        val min = minLevel.coerceIn(0, maxLevel.coerceAtLeast(0))
+        val current = clampLevel(currentLevel, maxLevel)
+        return if (current > min) MuteToggle(min, current)
+        else {
+            val restore = savedLevel?.takeIf { it > min }
+                ?: maxOf(min + 1, maxLevel / 2)
+            MuteToggle(clampLevel(restore, maxLevel), null)
+        }
+    }
+
+    /** A manual drag/step away from the minimum cancels the
+     *  restore memory (1.4.40): the level the user just chose
+     *  by hand is the new truth, a later icon tap mutes from
+     *  there instead of jumping back to the pre-mute level. */
+    fun manualMoveCancelsRestore(startLevel: Int, newLevel: Int,
+                                 minLevel: Int): Boolean =
+        startLevel <= minLevel && newLevel > minLevel
+
+    // ---- volume gestures (1.4.40, Wafy) ----
+
+    enum class VolumeGesture { NONE, HIDE, EXPAND, COLLAPSE }
+
+    /**
+     * Swipe on the volume bar. Portrait: up hides, down expands
+     * to all streams; from expanded, up hides and down again
+     * (swipe back) collapses to the compact bar — tap outside
+     * also collapses. Landscape compact bar (sidepill): the
+     * portrait gesture rotated — swipe toward the camera edge
+     * hides, away from it expands. Landscape expanded lives in
+     * the notch as horizontal rows, so it takes the portrait
+     * expanded gesture (up hides, down collapses). The camera
+     * strip itself is never rotated (Wafy correction 10:13):
+     * it is the portrait strip in both orientations and takes
+     * the portrait gesture even in landscape compact, where it
+     * sits in the notch while the bar is at the side camera.
+     * [dx]/[dy]/[thresholdPx] in px; the swipe axis must
+     * dominate so a relative-sliding drag never triggers it.
+     */
+    fun volumeGesture(landscape: Boolean, expanded: Boolean,
+                      camSideLeft: Boolean,
+                      dx: Float, dy: Float,
+                      thresholdPx: Float): VolumeGesture {
+        if (landscape && !expanded) {
+            if (kotlin.math.abs(dx) < thresholdPx ||
+                kotlin.math.abs(dx) <= kotlin.math.abs(dy)) return VolumeGesture.NONE
+            val towardCamera = if (camSideLeft) dx < 0 else dx > 0
+            return if (towardCamera) VolumeGesture.HIDE else VolumeGesture.EXPAND
+        }
+        if (kotlin.math.abs(dy) < thresholdPx ||
+            kotlin.math.abs(dy) <= kotlin.math.abs(dx)) return VolumeGesture.NONE
+        return when {
+            dy < 0 -> VolumeGesture.HIDE
+            expanded -> VolumeGesture.COLLAPSE
+            else -> VolumeGesture.EXPAND
+        }
+    }
+
+    // ---- camera strip (1.4.40, Wafy + correction 10:13) ----
+
+    /** Strip layout is ONE horizontal row in both orientations:
+     *  sound mode left of the punch hole, DND right of it, icon
+     *  + label horizontal and readable. Landscape does NOT
+     *  rotate the strip into a vertical leading/trailing column
+     *  (explicit exception to identical-rotated); the strip sits
+     *  in the notch in landscape while the bar stays at the side
+     *  camera, expanded streams join it in the notch. */
+    const val STRIP_GAP_DP = 44
+    const val STRIP_MARGIN_DP = 6
+    fun stripButtonWidthDp(cardWidthDp: Int): Int =
+        ((cardWidthDp - STRIP_GAP_DP) / 2 - STRIP_MARGIN_DP).coerceAtLeast(0)
+
+    /** Sound-mode strip label (current mode, Wafy wording). */
+    fun soundModeLabel(mode: SoundMode): String = when (mode) {
+        SoundMode.RING -> "Sound"
+        SoundMode.VIBRATE -> "Vibrate"
+        SoundMode.SILENT -> "Mute"
+    }
+
+    /** Strip highlight colours, like the incoming-call Answer
+     *  pill: Sound green, Vibrate yellow-orange, Mute red;
+     *  DND red when active, grey when inactive. */
+    fun soundModeHighlight(mode: SoundMode): Int = when (mode) {
+        SoundMode.RING -> 0xFF34C759.toInt()
+        SoundMode.VIBRATE -> 0xFFFF9F0A.toInt()
+        SoundMode.SILENT -> 0xFFFF453A.toInt()
+    }
+    fun dndHighlight(active: Boolean): Int =
+        if (active) 0xFFFF453A.toInt() else 0xFF3A3A3C.toInt()
+
+    // ---- Do Not Disturb (1.4.40) ----
+
+    enum class DndOutcome { APPLIED, NEEDS_POLICY_ACCESS, FAILED }
+
+    /** Judge a DND toggle by the interruption filter the system
+     *  reports afterwards, never by the request: without Do Not
+     *  Disturb (notification policy) access the set is refused,
+     *  sometimes silently — then toast + open policy access.
+     *  [filterAll] is INTERRUPTION_FILTER_ALL (DND off). */
+    fun dndOutcome(targetOn: Boolean, actualFilter: Int,
+                   filterAll: Int,
+                   policyAccessGranted: Boolean): DndOutcome = when {
+        (actualFilter != filterAll) == targetOn -> DndOutcome.APPLIED
+        !policyAccessGranted -> DndOutcome.NEEDS_POLICY_ACCESS
+        else -> DndOutcome.FAILED
+    }
+
     fun clampLevel(level: Int, max: Int) = level.coerceIn(0, max.coerceAtLeast(0))
 
     fun levelToFraction(level: Int, max: Int): Float =
@@ -200,7 +348,7 @@ object VolumeLogic {
 
     // ---- sound mode (1.4.38, Wafy: change sound mode) ----
 
-    /** Ringer mode cycled by tapping the speaker icon. */
+    /** Ringer mode cycled by tapping the camera-strip sound button (1.4.40; speaker-icon tap in 1.4.38). */
     enum class SoundMode { RING, VIBRATE, SILENT }
 
     fun soundMode(ringerMode: Int): SoundMode = when (ringerMode) {
