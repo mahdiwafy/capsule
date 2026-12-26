@@ -433,9 +433,13 @@ class ShakeDetector(sensitivity: Int = 2) {
  *  (crash / One UI killing the accessibility service) still stops
  *  shake until the system rebinds the service — no app-side code,
  *  foreground service included, can run while its process is dead.
- *  A foreground service was rejected: the accessibility service is
- *  already system-bound and persistent, an FGS would add a permanent
- *  notification without closing the process-death gap. */
+ *  1.4.45 supersedes the 1.4.44 no-FGS call: Wafy reports the gap
+ *  never happens in MacroDroid, whose shake trigger lives in a
+ *  persistent foreground service, not an accessibility service.
+ *  This monitor now runs inside ShakeForegroundService
+ *  (START_STICKY, IMPORTANCE_MIN notification), so process death
+ *  is both far less likely and healed by a system restart of the
+ *  shake service itself; the dual channels below are unchanged. */
 object ShakeLifecycle {
     enum class Action { NONE, REGISTER, FLUSH, REREGISTER, UNREGISTER }
 
@@ -452,6 +456,10 @@ object ShakeLifecycle {
     /** Immediate registerListener attempts per call before giving up
      *  to the safety net (1.4.44: no waiting for a tick to retry). */
     const val REGISTER_ATTEMPTS = 3
+
+    /** The dedicated shake foreground service runs exactly while
+     *  shake-to-volume is enabled (1.4.45, MacroDroid pattern). */
+    fun shouldRunForegroundService(enabled: Boolean): Boolean = enabled
 
     /** Registered for the whole screen-on period (1.4.44): locked
      *  included, so unlock has zero registration gap. */
@@ -501,6 +509,14 @@ object ShakeLifecycle {
             return Action.FLUSH
         return Action.NONE
     }
+}
+
+/** Pure firing decision (unit-tested, 1.4.45): the island handler
+ *  is only consulted for island styles, and a dead/absent island
+ *  (accessibility service down) falls back to the system panel. */
+object ShakeFiring {
+    fun useIslandVolume(systemStyle: Boolean, island: () -> Boolean): Boolean =
+        !systemStyle && island()
 }
 
 /** Deduplicates the two redundant channels: both receive the same
@@ -763,8 +779,12 @@ class ShakeVolumeMonitor(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun showVolumePanel() {
-        if (prefs.volumeSliderStyle != VolumeLogic.Style.SYSTEM &&
-            onIslandVolume?.invoke() == true) return
+        // Island if the accessibility service is alive to show it;
+        // otherwise (or System style) the system panel — shake
+        // must never die with the accessibility service (1.4.45).
+        if (ShakeFiring.useIslandVolume(
+                prefs.volumeSliderStyle == VolumeLogic.Style.SYSTEM,
+            ) { onIslandVolume?.invoke() == true }) return
         val am = ctx.getSystemService(AudioManager::class.java) ?: return
         try {
             am.adjustSuggestedStreamVolume(

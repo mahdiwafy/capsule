@@ -405,4 +405,24 @@ class ShakeDetectorTest {
         t += 6 * 40 + 400
         assertTrue(d.tilt(t, listOf(-7f, -16f, -24f, -23f, -14f, -4f, 0f)))
     }
+
+    @org.junit.Test fun shakeForegroundServiceRunsOnlyWhenEnabled() {
+        // 1.4.45 (MacroDroid pattern): the dedicated shake FGS runs
+        // exactly while shake-to-volume is enabled — no permanent
+        // notification when the feature is off.
+        org.junit.Assert.assertTrue(ShakeLifecycle.shouldRunForegroundService(true))
+        org.junit.Assert.assertFalse(ShakeLifecycle.shouldRunForegroundService(false))
+    }
+
+    @org.junit.Test fun shakeFiringFallsBackWhenIslandDead() {
+        // Island alive + island style: island takes the flick.
+        org.junit.Assert.assertTrue(ShakeFiring.useIslandVolume(false) { true })
+        // Accessibility/island dead: fall back to system panel.
+        org.junit.Assert.assertFalse(ShakeFiring.useIslandVolume(false) { false })
+        // System style: island handler is never even consulted.
+        var consulted = false
+        org.junit.Assert.assertFalse(
+            ShakeFiring.useIslandVolume(true) { consulted = true; true })
+        org.junit.Assert.assertFalse(consulted)
+    }
 }

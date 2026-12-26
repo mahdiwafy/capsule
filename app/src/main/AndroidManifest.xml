@@ -22,6 +22,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Update checker (1.1.0): notify about a new release; install only after the user taps through. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Shake foreground service (1.4.45, MacroDroid pattern): keeps
+         shake-to-volume alive independent of the accessibility
+         service. specialUse: no predefined FGS type covers a
+         user-enabled shake gesture listener. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
@@ -117,6 +123,24 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_config" />
         </service>
+
+        <service
+            android:name=".service.ShakeForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled shake gesture listener: persistent accelerometer monitoring so shaking the phone opens the volume panel at any time, like MacroDroid shake trigger" />
+        </service>
+
+        <receiver
+            android:name=".service.ShakeBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".service.IslandNotificationListener"

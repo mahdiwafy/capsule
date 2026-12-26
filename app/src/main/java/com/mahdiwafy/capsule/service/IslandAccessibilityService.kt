@@ -12,7 +12,6 @@ import android.view.inputmethod.InputMethodManager
 import com.mahdiwafy.capsule.core.IslandRepository
 import com.mahdiwafy.capsule.core.IslandTools
 import com.mahdiwafy.capsule.core.Prefs
-import com.mahdiwafy.capsule.core.ShakeVolumeMonitor
 import com.mahdiwafy.capsule.core.SystemEventMonitor
 import com.mahdiwafy.capsule.ui.IslandOverlay
 import com.mahdiwafy.capsule.ui.onInboxChanged
@@ -36,7 +35,7 @@ class IslandAccessibilityService : AccessibilityService() {
     private lateinit var prefs: Prefs
     private var overlay: IslandOverlay? = null
     private var monitor: SystemEventMonitor? = null
-    private var shake: ShakeVolumeMonitor? = null
+    private val islandVolumeHandler: () -> Boolean = { overlay?.showVolume() == true }
     private var scope: CoroutineScope? = null
     private val ignoredPackages = mutableSetOf("com.android.systemui")
 
@@ -54,8 +53,9 @@ class IslandAccessibilityService : AccessibilityService() {
         when (key) {
             Prefs.ISLAND_ON -> applyOnOff()
             Prefs.NOTE -> {}
-            Prefs.SHAKE_VOLUME, Prefs.SHAKE_SENSITIVITY, Prefs.SHAKE_VOLUME_STYLE,
-            Prefs.VOLUME_SLIDER_STYLE -> shake?.refresh()
+            // Shake lives in its own foreground service (1.4.45);
+            // a settings change just re-syncs that service.
+            Prefs.SHAKE_VOLUME -> ShakeForegroundService.sync(this)
             else -> overlay?.onSettingsChanged()
         }
     }
@@ -86,7 +86,7 @@ class IslandAccessibilityService : AccessibilityService() {
         // 1.3.6: a rebind without onDestroy used to leak the old shake
         // monitor/receivers and stack duplicates; clean up first so
         // exactly one sensor listener exists after any restart.
-        if (shake != null || monitor != null || overlay != null) cleanup()
+        if (monitor != null || overlay != null) cleanup()
         running = true
         prefs = Prefs(this)
         try {
@@ -96,7 +96,13 @@ class IslandAccessibilityService : AccessibilityService() {
         if (prefs.islandOn) overlay = createOverlay()
         IslandToggleTile.refresh(this)
         monitor = SystemEventMonitor(this, prefs).also { it.start() }
-        shake = ShakeVolumeMonitor(this, prefs) { overlay?.showVolume() == true }.also { it.start() }
+        // 1.4.45: shake is owned by ShakeForegroundService
+        // (MacroDroid pattern), not this accessibility service.
+        // Register the island panel as its preferred output and
+        // make sure the service is running; if this accessibility
+        // service dies, shake keeps firing via the system panel.
+        ShakeVolumeBridge.register(islandVolumeHandler)
+        ShakeForegroundService.sync(this)
         IslandTools.restore(this)
         com.mahdiwafy.capsule.core.modules.ModuleRegistry.start(this)
 
@@ -191,7 +197,9 @@ class IslandAccessibilityService : AccessibilityService() {
         scope?.cancel(); scope = null
         com.mahdiwafy.capsule.core.modules.ModuleRegistry.stop()
         monitor?.stop(); monitor = null
-        shake?.stop(); shake = null
+        // Deliberately NOT stopping ShakeForegroundService: shake
+        // must survive this service (1.4.45).
+        ShakeVolumeBridge.unregister(islandVolumeHandler)
         overlay?.detach(); overlay = null
     }
 

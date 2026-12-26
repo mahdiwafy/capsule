@@ -51,6 +51,10 @@ class MainActivity : AppCompatActivity() {
             else startActivity(Intent(this, OnboardingActivity::class.java))
         }
         ModuleRegistry.start(this)
+        // 1.4.45: foreground entry point — (re)start the shake
+        // foreground service if enabled (background starts can be
+        // refused by Android 12+, opening the app always works).
+        com.mahdiwafy.capsule.service.ShakeForegroundService.sync(this)
         island = IslandTab(this, hig); modules = ModulesTab(this, hig); settings = SettingsTab(this, hig)
         tabs += listOf(island, modules, settings)
 

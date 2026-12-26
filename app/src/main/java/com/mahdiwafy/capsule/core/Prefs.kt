@@ -4,8 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 
 class Prefs(context: Context) {
+    private val appContext: Context = context.applicationContext
     val sp: SharedPreferences =
-        context.applicationContext.getSharedPreferences("island", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("island", Context.MODE_PRIVATE)
 
     init {
         // Run the 1.4.8 hide-in-landscape default-off reset once, so
@@ -14,7 +15,15 @@ class Prefs(context: Context) {
     }
 
     private fun b(key: String, def: Boolean) = sp.getBoolean(key, def)
-    fun set(key: String, value: Boolean) = sp.edit().putBoolean(key, value).apply()
+    fun set(key: String, value: Boolean) {
+        sp.edit().putBoolean(key, value).apply()
+        // 1.4.45: shake on/off starts/stops its foreground service
+        // right away (the settings UI calling this is foreground,
+        // so the FGS start is allowed).
+        if (key == SHAKE_VOLUME) {
+            com.mahdiwafy.capsule.service.ShakeForegroundService.sync(appContext)
+        }
+    }
     fun setInt(key: String, value: Int) = sp.edit().putInt(key, value).apply()
 
     // Features
