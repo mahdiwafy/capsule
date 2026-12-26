@@ -80,6 +80,16 @@ class Prefs(context: Context) {
         .putInt(VOLUME_SLIDER_STYLE, style.ordinal)
         .putInt(SHAKE_VOLUME_STYLE, if (style == VolumeLogic.Style.SYSTEM) 1 else 0)
         .apply()
+    /** Volume step in percent of the stream range (1.4.38):
+     *  0 = System (one stream step, default = old feel), else
+     *  1/2/5/10. Sanitized on read so any backup vintage is safe;
+     *  backup/restore cover it automatically (Backup enumerates
+     *  every SharedPreferences key; resetLook only removes look
+     *  keys — this is behaviour, like the slider style). */
+    val volumeStepPercent: Int get() = VolumeLogic.stepPercent(
+        if (sp.contains(VOLUME_STEP_PERCENT)) sp.getInt(VOLUME_STEP_PERCENT, 0) else null)
+    fun setVolumeStepPercent(step: Int) =
+        sp.edit().putInt(VOLUME_STEP_PERCENT, VolumeLogic.stepPercent(step)).apply()
     val privacyLock get() = b(PRIVACY_LOCK, true)
     /** Hide in landscape: default OFF (Wafy 1.4.8 — the notch/island
      *  landscape design must show; hiding is opt-in). The default was
@@ -298,6 +308,7 @@ class Prefs(context: Context) {
         const val SHAKE_SENSITIVITY = "shake_sensitivity"
         const val SHAKE_VOLUME_STYLE = "shake_volume_style"
         const val VOLUME_SLIDER_STYLE = "volume_slider_style"
+        const val VOLUME_STEP_PERCENT = "volume_step_percent"
         const val HIDE_LANDSCAPE = "hide_landscape"
         const val HIDE_LANDSCAPE_DEFAULT_OFF_148 = "hide_landscape_default_off_148"
         const val HIDE_FULLSCREEN = "hide_fullscreen"

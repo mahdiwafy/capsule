@@ -133,14 +133,18 @@ class VolumeLogicTest {
         assertEquals(70, VolumeLogic.thicknessDp(28, callActive = false))
         assertEquals(106, VolumeLogic.thicknessDp(28, callActive = true))
         // Inside the slider, portrait insets both ways: icon
-        // centre 22, track 40 -> 264-54, percent edge 14 from
-        // trailing. Track length 170dp portrait AND landscape
-        // (vertical had its own 30/30 insets = 204dp track).
+        // centre 22, track 40 -> 264-22. No percent since 1.4.38
+        // (Wafy): the track stretches into the old percent slot
+        // and ends 22dp from the trailing edge — the icon-centre
+        // distance — so both ends balance and trailing is clean.
+        // Track length 202dp portrait AND landscape (one set of
+        // numbers, rotated; drag span identical both ways).
         assertEquals(22, VolumeLogic.ICON_CENTER_DP)
         assertEquals(40, VolumeLogic.TRACK_START_DP)
-        assertEquals(54, VolumeLogic.TRACK_END_INSET_DP)
-        assertEquals(14, VolumeLogic.PERCENT_EDGE_INSET_DP)
-        assertEquals(170, VolumeLogic.trackLengthDp())
+        assertEquals(22, VolumeLogic.TRACK_END_INSET_DP)
+        assertEquals(VolumeLogic.ICON_CENTER_DP, VolumeLogic.TRACK_END_INSET_DP)
+        assertEquals(202, VolumeLogic.trackLengthDp())
+        assertEquals(40, VolumeLogic.ICON_TAP_ZONE_DP)
     }
 
     @Test fun flickWhileVolumeOpenExtendsNeverToggles() {
@@ -154,5 +158,136 @@ class VolumeLogicTest {
             VolumeLogic.Style.PANEL, volumeOpen = false, panelOpen = true))
         assertEquals(VolumeLogic.FlickAction.SYSTEM, VolumeLogic.flickAction(
             VolumeLogic.Style.SYSTEM, volumeOpen = true, panelOpen = true))
+    }
+
+    @Test fun volumeStepChoicesAndSanitize() {
+        assertEquals(listOf(0, 1, 2, 5, 10), VolumeLogic.STEP_CHOICES)
+        // Default/absent/corrupt = System (old feel).
+        assertEquals(0, VolumeLogic.stepPercent(null))
+        assertEquals(0, VolumeLogic.stepPercent(0))
+        assertEquals(0, VolumeLogic.stepPercent(3))
+        assertEquals(0, VolumeLogic.stepPercent(-5))
+        for (c in VolumeLogic.STEP_CHOICES) assertEquals(c, VolumeLogic.stepPercent(c))
+    }
+
+    @Test fun volumeStepLevelsOnRealStreams() {
+        // System = one stream step everywhere.
+        assertEquals(1, VolumeLogic.stepLevels(15, 0))
+        assertEquals(1, VolumeLogic.stepLevels(5, 0))
+        // Media max 15: 1/2/5% are below stream granularity and
+        // collapse to one level; 10% = 2 levels (1.5 rounds up).
+        assertEquals(1, VolumeLogic.stepLevels(15, 1))
+        assertEquals(1, VolumeLogic.stepLevels(15, 2))
+        assertEquals(1, VolumeLogic.stepLevels(15, 5))
+        assertEquals(2, VolumeLogic.stepLevels(15, 10))
+        // In-call max 5: every percent choice is one level.
+        for (c in listOf(1, 2, 5, 10)) assertEquals(1, VolumeLogic.stepLevels(5, c))
+        // A fine stream honours the percent.
+        assertEquals(1, VolumeLogic.stepLevels(100, 1))
+        assertEquals(2, VolumeLogic.stepLevels(100, 2))
+        assertEquals(5, VolumeLogic.stepLevels(100, 5))
+        assertEquals(10, VolumeLogic.stepLevels(100, 10))
+        assertEquals(1, VolumeLogic.stepLevels(0, 10))
+    }
+
+    @Test fun volumeStepQuantizesDragFromStart() {
+        // 10% on max 100, start 70: raw 73 is under half a step
+        // (no move), 76 snaps to 80, 64 snaps to 60, tap = 70.
+        assertEquals(70, VolumeLogic.quantizeFromStart(70, 70f, 100, 10))
+        assertEquals(70, VolumeLogic.quantizeFromStart(70, 73f, 100, 10))
+        assertEquals(80, VolumeLogic.quantizeFromStart(70, 76f, 100, 10))
+        assertEquals(60, VolumeLogic.quantizeFromStart(70, 64f, 100, 10))
+        // Start offset preserved (relative): start 73, +10 raw -> 83.
+        assertEquals(83, VolumeLogic.quantizeFromStart(73, 83f, 100, 10))
+        // Ends always reachable even off-grid.
+        assertEquals(100, VolumeLogic.quantizeFromStart(95, 130f, 100, 10))
+        assertEquals(0, VolumeLogic.quantizeFromStart(5, -30f, 100, 10))
+        // System step = plain rounding, the old behaviour.
+        assertEquals(73, VolumeLogic.quantizeFromStart(70, 73.4f, 100, 0))
+    }
+
+    @Test fun volumeStepAppliesToRelativeDragBothOrientations() {
+        // Portrait drag right 30% of span from 70, step 10% -> 100
+        // via 3 steps; 4% of span is under half a step -> stays.
+        assertEquals(100, VolumeLogic.relativeLevel(70, 100, false,
+            dx = 60f, dy = 0f, width = 200f, height = 48f, stepPercent = 10))
+        assertEquals(70, VolumeLogic.relativeLevel(70, 100, false,
+            dx = 8f, dy = 0f, width = 200f, height = 48f, stepPercent = 10))
+        // Landscape camera-left (leading bottom): drag up = raise.
+        assertEquals(80, VolumeLogic.relativeLevel(70, 100, true,
+            dx = 0f, dy = -17f, width = 48f, height = 202f,
+            verticalLeadingAtBottom = true, stepPercent = 10))
+        // Landscape camera-right (leading top): drag down = raise.
+        assertEquals(80, VolumeLogic.relativeLevel(70, 100, true,
+            dx = 0f, dy = 17f, width = 48f, height = 202f,
+            verticalLeadingAtBottom = false, stepPercent = 10))
+        // Media max 15 step 10% = 2 levels: start 10, raw ~13 -> 14.
+        assertEquals(14, VolumeLogic.relativeLevel(10, 15, false,
+            dx = 40.4f, dy = 0f, width = 202f, height = 48f, stepPercent = 10))
+        // Tap (zero delta) never moves, any step.
+        assertEquals(70, VolumeLogic.relativeLevel(70, 100, false,
+            0f, 0f, 200f, 48f, stepPercent = 10))
+    }
+
+    @Test fun volumeStepTapStep() {
+        assertEquals(80, VolumeLogic.steppedLevel(70, 100, 1, 10))
+        assertEquals(60, VolumeLogic.steppedLevel(70, 100, -1, 10))
+        assertEquals(71, VolumeLogic.steppedLevel(70, 100, 1, 0))
+        assertEquals(100, VolumeLogic.steppedLevel(98, 100, 1, 10))
+        assertEquals(0, VolumeLogic.steppedLevel(2, 100, -1, 10))
+        // In-call max 5, step 10% still one level.
+        assertEquals(4, VolumeLogic.steppedLevel(3, 5, 1, 10))
+    }
+
+    @Test fun soundModeCyclesRingVibrateSilent() {
+        assertEquals(VolumeLogic.SoundMode.VIBRATE,
+            VolumeLogic.nextSoundMode(VolumeLogic.SoundMode.RING))
+        assertEquals(VolumeLogic.SoundMode.SILENT,
+            VolumeLogic.nextSoundMode(VolumeLogic.SoundMode.VIBRATE))
+        assertEquals(VolumeLogic.SoundMode.RING,
+            VolumeLogic.nextSoundMode(VolumeLogic.SoundMode.SILENT))
+        // Full cycle returns to start.
+        var m = VolumeLogic.SoundMode.RING
+        repeat(3) { m = VolumeLogic.nextSoundMode(m) }
+        assertEquals(VolumeLogic.SoundMode.RING, m)
+        // Ringer-mode mapping round-trips.
+        for (mode in VolumeLogic.SoundMode.entries) {
+            assertEquals(mode, VolumeLogic.soundMode(VolumeLogic.ringerMode(mode)))
+        }
+        assertEquals(AudioManager.RINGER_MODE_NORMAL,
+            VolumeLogic.ringerMode(VolumeLogic.SoundMode.RING))
+        assertEquals(VolumeLogic.SoundMode.RING, VolumeLogic.soundMode(-99))
+    }
+
+    @Test fun soundModeOutcomeJudgesActualMode() {
+        // Applied: system reports the target.
+        assertEquals(VolumeLogic.SoundModeOutcome.APPLIED,
+            VolumeLogic.soundModeOutcome(VolumeLogic.SoundMode.SILENT,
+                AudioManager.RINGER_MODE_SILENT, policyAccessGranted = false))
+        // Refused Silent without policy access: tell + settings.
+        assertEquals(VolumeLogic.SoundModeOutcome.NEEDS_POLICY_ACCESS,
+            VolumeLogic.soundModeOutcome(VolumeLogic.SoundMode.SILENT,
+                AudioManager.RINGER_MODE_VIBRATE, policyAccessGranted = false))
+        // Refused despite access: plain failure, not permission.
+        assertEquals(VolumeLogic.SoundModeOutcome.FAILED,
+            VolumeLogic.soundModeOutcome(VolumeLogic.SoundMode.SILENT,
+                AudioManager.RINGER_MODE_VIBRATE, policyAccessGranted = true))
+        // Leaving Silent refused without access: same honest path.
+        assertEquals(VolumeLogic.SoundModeOutcome.NEEDS_POLICY_ACCESS,
+            VolumeLogic.soundModeOutcome(VolumeLogic.SoundMode.RING,
+                AudioManager.RINGER_MODE_SILENT, policyAccessGranted = false))
+    }
+
+    @Test fun iconTapZoneIsLeadingEndOnly() {
+        // Portrait 264x36dp at density 1: icon zone x<40.
+        assertTrue(VolumeLogic.inIconTapZone(false, true, 22f, 18f, 264f, 36f, 40f))
+        assertTrue(!VolumeLogic.inIconTapZone(false, true, 100f, 18f, 264f, 36f, 40f))
+        assertTrue(!VolumeLogic.inIconTapZone(false, true, 250f, 18f, 264f, 36f, 40f))
+        // Landscape camera-left: leading (icon) at the bottom.
+        assertTrue(VolumeLogic.inIconTapZone(true, true, 18f, 242f, 36f, 264f, 40f))
+        assertTrue(!VolumeLogic.inIconTapZone(true, true, 18f, 22f, 36f, 264f, 40f))
+        // Landscape camera-right: leading (icon) at the top.
+        assertTrue(VolumeLogic.inIconTapZone(true, false, 18f, 22f, 36f, 264f, 40f))
+        assertTrue(!VolumeLogic.inIconTapZone(true, false, 18f, 242f, 36f, 264f, 40f))
     }
 }

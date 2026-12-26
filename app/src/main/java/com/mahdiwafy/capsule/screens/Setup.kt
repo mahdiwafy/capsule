@@ -54,6 +54,25 @@ object Setup {
 
     fun bluetooth(ctx: Context) = ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
+    /** Do Not Disturb (notification policy) access: Android/One UI
+     *  may require it before an app can set the ringer to Silent
+     *  (or leave Silent) — the volume pill's speaker-icon tap
+     *  (1.4.38) checks this and sends the user here instead of
+     *  failing silently. */
+    fun notificationPolicyAccess(ctx: Context): Boolean =
+        ctx.getSystemService(android.app.NotificationManager::class.java)
+            ?.isNotificationPolicyAccessGranted == true
+
+    fun openNotificationPolicyAccess(ctx: Context) {
+        try {
+            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            try { ctx.startActivity(appDetails(ctx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (_: Exception) {}
+        }
+    }
+
     /** Both required permissions granted. */
     fun ready(ctx: Context) = notificationAccess(ctx) && accessibility(ctx)
 

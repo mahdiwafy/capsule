@@ -332,7 +332,8 @@ class ScreenshotTest {
                     Color.BLACK, dp(30).toFloat()) // portrait card radius (1.4.32)
                 addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = false, outline = true, touchPadDp = 4)
-                    .apply { setLevel(6, 15, animate = false) },
+                    .apply { setLevel(6, 15, animate = false)
+                        soundMode = com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
                 if (call) addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = false, outline = true, touchPadDp = 4,
@@ -351,8 +352,10 @@ class ScreenshotTest {
         // 1.4.32: landscape volume = portrait card rotated —
         // same 264dp length, camera strip (28dp sample) + 42dp
         // thickness single / +78dp call, 30dp radius, rotated
-        // row insets (icon 22 / track 40..210 / percent edge
-        // 14 from the trailing end), fatter 10dp bar.
+        // row insets (icon 22 / track 40..242, no percent since
+        // 1.4.38 — track ends 22 from trailing), fatter 10dp bar.
+        // Media icons show Vibrate (portrait) / Silent
+        // (landscape) sound-mode glyphs, upright both ways.
         fun landscapeCard(call: Boolean): View {
             val box = LinearLayout(themed).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -360,7 +363,8 @@ class ScreenshotTest {
                 background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
                 addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = true, outline = true, rotatedRow = true)
-                    .apply { setLevel(6, 15, animate = false) },
+                    .apply { setLevel(6, 15, animate = false)
+                        soundMode = com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.SILENT },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 if (call) addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = true, outline = true,
@@ -383,7 +387,6 @@ class ScreenshotTest {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(20)
         })
-        org.junit.Assert.assertEquals(40, vertical.percent)
         frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         frame.measure(View.MeasureSpec.makeMeasureSpec(786, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))

@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.View
@@ -19,23 +18,26 @@ import kotlin.math.roundToInt
 
 /**
  * One volume slider as a thin Apple-style row/column (1.3.5 redesign):
- * a small icon, a slim 6dp track with a muted fill, and the percent —
- * nothing else. Before 1.3.5 each slider was a full 48dp capsule pill
- * (fill slab + icon + percent inside it), and two of them stacked in a
- * call made a fat oval that covered the UI. Now the island morphs into
- * a slim rounded-rect card below the punch-hole camera holding one
- * thin row (media), or two thin rows in a call (media + in-call); the
- * panel and the landscape island use the same thin track vertically
- * (icon on top, percent at the bottom, 48dp wide instead of 64dp).
+ * a small icon and a slim track with a muted fill — nothing else.
+ * Before 1.3.5 each slider was a full 48dp capsule pill (fill slab +
+ * icon + percent inside it), and two of them stacked in a call made a
+ * fat oval that covered the UI. Now the island morphs into a slim
+ * rounded-rect card below the punch-hole camera holding one thin row
+ * (media), or two thin rows in a call (media + in-call); the panel
+ * and the landscape island use the same thin track vertically.
+ * 1.4.38 (Wafy): the percent text is gone in every form; the track
+ * stretches into its slot (VolumeLogic insets), trailing end clean.
+ * The media speaker icon doubles as the sound-mode button
+ * (Ring/Vibrate/Silent) — see VolumeController; the icon itself
+ * always stays upright, only its position rotates with the pill.
  *
  * Sliding is RELATIVE (1.3.2): the level follows the finger's delta
  * from where the drag started (see VolumeLogic.relativeLevel), mapped
  * over the drawn track length ([dragSpanPx]), so a tap never jumps
  * the volume to the tapped spot.
  *
- * Draw path allocates nothing: paints, rects, interpolator and the
- * percent string are cached (percent text rebuilt only when the level
- * actually changes). No layout/resize per frame — the morph only
+ * Draw path allocates nothing: paints, rects and interpolator are
+ * cached. No layout/resize per frame — the morph only
  * clips/translates (1.3.2 lesson).
  */
 class VolumePillView(
@@ -55,14 +57,17 @@ class VolumePillView(
 
     /** Vertical only: leading end (icon) at the bottom when
      *  camera-left, at the top when camera-right — the portrait
-     *  row (icon left, percent right) rotated (1.4.31). Fill
-     *  grows from the leading end toward the trailing percent. */
+     *  row (icon left, track right) rotated (1.4.31). Fill
+     *  grows from the leading end toward the trailing end. */
     var leadingAtBottom: Boolean = true
         set(value) { if (field != value) { field = value; invalidate() } }
 
-    var percent: Int = 0
-        private set
-    private var percentText = "0%"
+    private var levelZero = true
+
+    /** Sound mode shown by the media speaker icon (1.4.38);
+     *  null = plain stream icon (in-call slider). */
+    var soundMode: VolumeLogic.SoundMode? = null
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     private var targetFraction = 0f
     private var shownFraction = 0f
@@ -73,12 +78,9 @@ class VolumePillView(
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TRACK }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FILL }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        textSize = ctx.dp(13f).toFloat()
-        color = Color.WHITE
-    }
     private val icon: Drawable? = ContextCompat.getDrawable(ctx, iconRes)
+    private val vibrateIcon: Drawable? = ContextCompat.getDrawable(ctx, R.drawable.ic_vibrate)
+    private val silentIcon: Drawable? = ContextCompat.getDrawable(ctx, R.drawable.ic_volume_off)
     private val track = RectF()
     private val fillRect = RectF()
 
@@ -90,17 +92,24 @@ class VolumePillView(
     // for. Panel pill shares the fatter bar too.
     private val trackThick = ctx.dp(com.mahdiwafy.capsule.core.VolumeLogic.TRACK_DP).toFloat()
     private val trackRadius = trackThick / 2f
-    // Horizontal row: icon centre, track ends, percent right edge.
-    private val hIconCx = ctx.dp(22).toFloat()
-    private val hTrackStart = ctx.dp(40).toFloat()
-    private val hTrackEndInset = ctx.dp(54).toFloat()
-    private val hPctRightInset = ctx.dp(14).toFloat()
-    // Vertical column: icon centre from top, track ends, percent centre
-    // from the bottom.
+    // Horizontal row: icon centre + track ends, from VolumeLogic
+    // (one geometry set, portrait = landscape rotated, 1.4.32;
+    // no percent slot since 1.4.38).
+    private val hIconCx = ctx.dp(VolumeLogic.ICON_CENTER_DP).toFloat()
+    private val hTrackStart = ctx.dp(VolumeLogic.TRACK_START_DP).toFloat()
+    private val hTrackEndInset = ctx.dp(VolumeLogic.TRACK_END_INSET_DP).toFloat()
+    // Panel vertical column: icon centre from top, track ends.
+    // No percent at the bottom since 1.4.38 either — the track
+    // ends the same 14dp from the bottom as the icon centre sits
+    // from the top, mirroring the island row's balanced ends.
     private val vIconCy = ctx.dp(14).toFloat()
     private val vTrackStart = ctx.dp(30).toFloat()
-    private val vTrackEndInset = ctx.dp(30).toFloat()
-    private val vPctBottomInset = ctx.dp(14).toFloat()
+    private val vTrackEndInset = ctx.dp(14).toFloat()
+
+    /** Leading icon tap zone in px (sound mode, 1.4.38). */
+    fun iconTapZonePx(): Float =
+        if (vertical && !rotatedRow) vTrackStart
+        else context.dp(VolumeLogic.ICON_TAP_ZONE_DP).toFloat()
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -120,8 +129,7 @@ class VolumePillView(
 
     /** Set the level; [animate] glides the fill (hardware keys), a drag sets it directly. */
     fun setLevel(level: Int, max: Int, animate: Boolean) {
-        val p = VolumeLogic.percent(level, max)
-        if (p != percent) { percent = p; percentText = "$p%" }
+        levelZero = level <= 0
         val target = VolumeLogic.levelToFraction(level, max)
         if (!animate && target == shownFraction && fillAnimator?.isRunning != true) {
             targetFraction = target
@@ -185,20 +193,6 @@ class VolumePillView(
             val iconInset = if (rotatedRow)
                 context.dp(com.mahdiwafy.capsule.core.VolumeLogic.ICON_CENTER_DP).toFloat() else vIconCy
             iconCy = if (leadingAtBottom) height - iconInset else iconInset
-            textPaint.textAlign = Paint.Align.CENTER
-            // Portrait percent is right-aligned 14dp from the
-            // trailing edge, so its centre sits 14 + textWidth/2
-            // from that edge; rotated, the same centre distance
-            // from the trailing end (text stays upright/readable).
-            val pctInset = if (rotatedRow)
-                context.dp(com.mahdiwafy.capsule.core.VolumeLogic.PERCENT_EDGE_INSET_DP).toFloat() +
-                    textPaint.measureText(percentText) / 2f
-                else vPctBottomInset
-            val pctCy = if (leadingAtBottom) pctInset
-                else height - pctInset
-            val baseline = pctCy -
-                (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(percentText, cx, baseline, textPaint)
         } else {
             val cy = height / 2f
             val left = hTrackStart
@@ -212,13 +206,19 @@ class VolumePillView(
                 canvas.drawRoundRect(fillRect, trackRadius, trackRadius, fillPaint)
             }
             iconCx = hIconCx; iconCy = cy
-            textPaint.textAlign = Paint.Align.RIGHT
-            val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(percentText, width - hPctRightInset, baseline, textPaint)
         }
-        icon?.let {
+        // Speaker icon follows the sound mode (1.4.38): Ring =
+        // speaker, Vibrate = vibration glyph, Silent = speaker
+        // with slash. Drawn upright in every orientation — only
+        // its position along the pill rotates.
+        val shownIcon = when (soundMode) {
+            VolumeLogic.SoundMode.VIBRATE -> vibrateIcon
+            VolumeLogic.SoundMode.SILENT -> silentIcon
+            else -> icon
+        }
+        shownIcon?.let {
             it.setTint(Color.WHITE)
-            it.alpha = if (percent == 0) 140 else 255
+            it.alpha = if (levelZero && soundMode == null) 140 else 255
             it.setBounds(
                 (iconCx - iconSize / 2).roundToInt(), (iconCy - iconSize / 2).roundToInt(),
                 (iconCx + iconSize / 2).roundToInt(), (iconCy + iconSize / 2).roundToInt(),
@@ -242,7 +242,7 @@ class VolumePillView(
 
     companion object {
         // Thin track on island-black: dark grey rail, muted light fill
-        // (not the old near-white slab), white icon/percent.
+        // (not the old near-white slab), white icon.
         private val TRACK = 0xFF3A3A3C.toInt()
         private val FILL = 0xFFD1D1D6.toInt()
         private val FILL_INTERPOLATOR = PathInterpolator(0.22f, 1f, 0.36f, 1f)

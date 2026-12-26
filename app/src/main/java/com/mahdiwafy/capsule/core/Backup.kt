@@ -199,6 +199,8 @@ object Backup {
             missing += "Approximate location (optional, weather only)"
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
             missing += "Bluetooth (optional, earbuds glimpse)"
+        if (!Setup.notificationPolicyAccess(ctx))
+            missing += "Do Not Disturb access (optional, Silent from the volume pill)"
         val pm = ctx.getSystemService(PowerManager::class.java)
         if (pm?.isIgnoringBatteryOptimizations(ctx.packageName) != true)
             missing += "Battery: set to Unrestricted (keep Capsule running)"

@@ -6,7 +6,8 @@ import kotlin.math.roundToInt
 /**
  * Pure volume mapping for the flick volume slider, unit-tested.
  * The slider works in stream steps (0..max) so every haptic tick is one
- * real volume step; percent is display only.
+ * real volume step. No percent is drawn (1.4.38, Wafy); percent only
+ * survives in the accessibility description and the step setting.
  */
 object VolumeLogic {
     // Island volume geometry (1.4.32): ONE set of numbers for the
@@ -23,17 +24,27 @@ object VolumeLogic {
     const val RADIUS_DP = 30
     const val BOTTOM_PAD_DP = 6
     // Inside one slider, from the leading end: icon centre,
-    // track start; from the trailing end: track end inset,
-    // percent edge inset. Portrait left->right; landscape
-    // leading end is the bottom (camera-left) or top
-    // (camera-right). Before 1.4.32 the vertical slider had its
-    // own compressed 14/30/30/14 insets, so its track was
-    // 204dp long against portrait's 170dp and icon/percent were
-    // crammed into the ends — the "not identical" look.
+    // track start; from the trailing end: track end inset.
+    // Portrait left->right; landscape leading end is the bottom
+    // (camera-left) or top (camera-right). Before 1.4.32 the
+    // vertical slider had its own compressed 14/30/30/14 insets,
+    // so its track was 204dp long against portrait's 170dp and
+    // icon/percent were crammed into the ends — the "not
+    // identical" look.
+    // 1.4.38 (Wafy: percent removed): the trailing percent slot
+    // is gone and the track stretches into it, ending 22dp from
+    // the trailing edge — the same distance as the icon centre
+    // from the leading edge, so both ends read balanced and the
+    // trailing space is clean. Track 170 -> 202dp, identical
+    // portrait and landscape (same numbers, rotated); length,
+    // row, track thickness and radius unchanged (1.4.32 looks).
     const val ICON_CENTER_DP = 22
     const val TRACK_START_DP = 40
-    const val TRACK_END_INSET_DP = 54
-    const val PERCENT_EDGE_INSET_DP = 14
+    const val TRACK_END_INSET_DP = 22
+    /** Leading tap zone for the speaker icon (sound mode, 1.4.38):
+     *  everything before the track starts. A tap there cycles
+     *  Ring/Vibrate/Silent; a drag starting there still slides. */
+    const val ICON_TAP_ZONE_DP = TRACK_START_DP
     /** Card thickness: camera strip + slider row(s) + pad. */
     fun thicknessDp(camStripDp: Int, callActive: Boolean): Int =
         camStripDp + ROW_DP * (if (callActive) 2 else 1) + BOTTOM_PAD_DP
@@ -131,7 +142,8 @@ object VolumeLogic {
      */
     fun relativeLevel(startLevel: Int, max: Int, vertical: Boolean,
                       dx: Float, dy: Float, width: Float, height: Float,
-                      verticalLeadingAtBottom: Boolean = true): Int {
+                      verticalLeadingAtBottom: Boolean = true,
+                      stepPercent: Int = 0): Int {
         if (max <= 0) return 0
         // Drag toward the trailing end raises the level, like
         // portrait drag right: up when leading is at the bottom
@@ -143,7 +155,107 @@ object VolumeLogic {
         } else {
             if (width <= 0f) 0f else dx / width
         }
-        return clampLevel((startLevel + delta * max).roundToInt(), max)
+        return quantizeFromStart(startLevel, startLevel + delta * max, max, stepPercent)
+    }
+
+    // ---- volume step (1.4.38, Wafy: step bisa diatur) ----
+
+    /** Step choices in percent of the stream range; 0 = System
+     *  (one stream step, the pre-1.4.38 feel and the default).
+     *  Stored under [Prefs.VOLUME_STEP_PERCENT]. */
+    val STEP_CHOICES = listOf(0, 1, 2, 5, 10)
+
+    /** Sanitize a stored step (backup/restore of any vintage). */
+    fun stepPercent(stored: Int?): Int =
+        if (stored != null && stored in STEP_CHOICES) stored else 0
+
+    /** Stream levels per step: percent of max, at least one real
+     *  level — a coarse stream (media max 15, call max ~5) cannot
+     *  honour 1/2/5% below its own granularity, so those collapse
+     *  to one level there and only bite on finer streams. */
+    fun stepLevels(max: Int, stepPercent: Int): Int =
+        if (max <= 0 || stepPercent <= 0) 1
+        else maxOf(1, (max * stepPercent / 100f).roundToInt())
+
+    /**
+     * Snap a raw (fractional) dragged level to the step grid
+     * anchored at [startLevel]: the delta from where the drag
+     * started is rounded to whole steps, so a tap (zero delta)
+     * never moves, a drag shorter than half a step does not move
+     * either, and the start offset is preserved (relative
+     * sliding, 1.3.2). Clamped to 0..max; the ends are always
+     * reachable even when max is not a multiple of the step.
+     */
+    fun quantizeFromStart(startLevel: Int, rawLevel: Float, max: Int,
+                          stepPercent: Int): Int {
+        if (max <= 0) return 0
+        val step = stepLevels(max, stepPercent)
+        val steps = ((rawLevel - startLevel) / step).roundToInt()
+        return clampLevel(startLevel + steps * step, max)
+    }
+
+    /** One accessibility/tap step of [direction] (+1/-1). */
+    fun steppedLevel(level: Int, max: Int, direction: Int, stepPercent: Int): Int =
+        clampLevel(level + direction.coerceIn(-1, 1) * stepLevels(max, stepPercent), max)
+
+    // ---- sound mode (1.4.38, Wafy: change sound mode) ----
+
+    /** Ringer mode cycled by tapping the speaker icon. */
+    enum class SoundMode { RING, VIBRATE, SILENT }
+
+    fun soundMode(ringerMode: Int): SoundMode = when (ringerMode) {
+        AudioManager.RINGER_MODE_VIBRATE -> SoundMode.VIBRATE
+        AudioManager.RINGER_MODE_SILENT -> SoundMode.SILENT
+        else -> SoundMode.RING
+    }
+
+    /** Ring -> Vibrate -> Silent -> Ring. */
+    fun nextSoundMode(mode: SoundMode): SoundMode = when (mode) {
+        SoundMode.RING -> SoundMode.VIBRATE
+        SoundMode.VIBRATE -> SoundMode.SILENT
+        SoundMode.SILENT -> SoundMode.RING
+    }
+
+    fun ringerMode(mode: SoundMode): Int = when (mode) {
+        SoundMode.RING -> AudioManager.RINGER_MODE_NORMAL
+        SoundMode.VIBRATE -> AudioManager.RINGER_MODE_VIBRATE
+        SoundMode.SILENT -> AudioManager.RINGER_MODE_SILENT
+    }
+
+    enum class SoundModeOutcome { APPLIED, NEEDS_POLICY_ACCESS, FAILED }
+
+    /**
+     * Judge a setRingerMode attempt by what the system actually
+     * reports afterwards (never assume): Android/One UI may
+     * refuse Silent (or leaving Silent) without notification
+     * policy (Do Not Disturb) access — silently on some builds,
+     * SecurityException on others. Not applied + no policy
+     * access = tell the user and open the policy-access screen;
+     * not applied despite access = plain failure.
+     */
+    fun soundModeOutcome(target: SoundMode, actualRingerMode: Int,
+                         policyAccessGranted: Boolean): SoundModeOutcome = when {
+        soundMode(actualRingerMode) == target -> SoundModeOutcome.APPLIED
+        !policyAccessGranted -> SoundModeOutcome.NEEDS_POLICY_ACCESS
+        else -> SoundModeOutcome.FAILED
+    }
+
+    /**
+     * Is a touch inside the leading speaker-icon tap zone?
+     * Portrait: x before the track. Landscape rotated row:
+     * leading end is the bottom (camera-left) or top
+     * (camera-right). Panel vertical pill: leading end is the bottom.
+     * [zonePx] is [ICON_TAP_ZONE_DP] in px (panel: its track
+     * start). The rest of the pill is drag-only, so a tap on the
+     * icon never fights the slider and a drag from the icon
+     * still slides once it moves past the touch slop.
+     */
+    fun inIconTapZone(vertical: Boolean, leadingAtBottom: Boolean,
+                      x: Float, y: Float, width: Float, height: Float,
+                      zonePx: Float): Boolean = when {
+        !vertical -> x < zonePx
+        leadingAtBottom -> y > height - zonePx
+        else -> y < zonePx
     }
 
     /** Same relative mapping in percent (display/test convenience). */

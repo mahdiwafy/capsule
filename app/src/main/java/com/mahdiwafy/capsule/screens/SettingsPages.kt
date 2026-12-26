@@ -34,6 +34,10 @@ class SettingsPages(
 ) {
     private val prefs = Prefs(a)
     private fun toast(t: String) = Toast.makeText(a, t, Toast.LENGTH_LONG).show()
+    /** Live shake-trace recording (1.4.38), if any. */
+    private var shakeRecorder: com.mahdiwafy.capsule.core.ShakeTraceRecorder? = null
+    /** Current status line; page rebuilds swap it mid-recording. */
+    private var shakeTraceStatus: android.widget.TextView? = null
 
     fun build(key: String) {
         column.removeAllViews()
@@ -287,7 +291,9 @@ class SettingsPages(
             prefs.setHapticIntensity(level)
             Haptics.play(a, Haptics.Moment.TAP, level) // no rebuild: thumb glides
         })
-        val sh = hig.section(column, "Shake", "One sideways flick. Screen on and unlocked only.")
+        val sh = hig.section(column, "Shake",
+            "One sideways flick. Screen on and unlocked only. " +
+            "Tap the speaker icon in the volume pill to cycle Ring, Vibrate and Silent.")
         sw(sh, "Shake for volume", Prefs.SHAKE_VOLUME, true)
         sh.add(hig.segmented("Sensitivity", listOf("Hard", "Normal", "Light"),
             (prefs.shakeSensitivity - 1).coerceIn(0, 2)) {
@@ -303,11 +309,82 @@ class SettingsPages(
             volumeStyles.indexOf(prefs.volumeSliderStyle).coerceAtLeast(0)) {
             prefs.setVolumeSliderStyle(volumeStyles[it]); onPreviewChange(Prefs.VOLUME_SLIDER_STYLE)
         })
+        // Volume step (1.4.38): System = one stream step (old
+        // feel, default); percent steps quantize drag + tap-step
+        // on media and in-call sliders alike.
+        val stepChoices = com.mahdiwafy.capsule.core.VolumeLogic.STEP_CHOICES
+        sh.add(hig.segmented("Volume step",
+            listOf("System", "1%", "2%", "5%", "10%"),
+            stepChoices.indexOf(prefs.volumeStepPercent).coerceAtLeast(0)) {
+            prefs.setVolumeStepPercent(stepChoices[it])
+            onPreviewChange(Prefs.VOLUME_STEP_PERCENT)
+        })
+        shakeTraceRows(sh)
         val h = hig.section(column, "Hide")
         sw(h, "Message text on lock screen", Prefs.PRIVACY_LOCK, true)
         sw(h, "While its app is open", Prefs.HIDE_FG_APP, true)
         sw(h, "In landscape", Prefs.HIDE_LANDSCAPE, false)
         sw(h, "In full-screen apps", Prefs.HIDE_FULLSCREEN, false, "Experimental")
+    }
+
+    /**
+     * Shake trace recorder (1.4.38): 15 s of raw accelerometer +
+     * detector verdict per sample, saved as CSV under
+     * Android/data/com.mahdiwafy.capsule/files/shake-traces/
+     * (ADB-pullable, shareable below) so missed flicks can be
+     * calibrated from a real trace instead of guessed thresholds.
+     */
+    private fun shakeTraceRows(sh: Hig.Section) {
+        val status = hig.text(
+            if (shakeRecorder?.recording == true) "Recording…"
+            else "Flick sideways a few times during the 15 s; " +
+                "the count shows how many the detector caught.",
+            Hig.Style.FOOTNOTE, hig.secondary, lines = 3).apply {
+            setPadding(hig.dp(16), hig.dp(10), hig.dp(16), hig.dp(4))
+        }
+        sh.add(hig.action(
+            if (shakeRecorder?.recording == true) "Stop recording"
+            else "Record shake trace (15 s)") {
+            val live = shakeRecorder
+            if (live?.recording == true) { live.stop(); return@action }
+            val recorder = com.mahdiwafy.capsule.core.ShakeTraceRecorder(
+                a, prefs.shakeSensitivity,
+                onUpdate = { remainingMs, detected, samples ->
+                    shakeTraceStatus?.text =
+                        "Recording… ${(remainingMs + 999) / 1000} s left · " +
+                        "detected $detected · $samples samples. Keep flicking."
+                },
+                onDone = { file, detected, samples ->
+                    shakeRecorder = null
+                    toast(if (file != null)
+                        "Trace saved: ${file.name} · detected $detected"
+                    else "Trace recording failed")
+                    build(PAGE_BEHAVIOUR)
+                })
+            shakeRecorder = recorder
+            if (recorder.start()) build(PAGE_BEHAVIOUR)
+            else { shakeRecorder = null; toast("No accelerometer on this phone") }
+        })
+        shakeTraceStatus = status
+        sh.add(status)
+        val traces = com.mahdiwafy.capsule.core.ShakeTraceRecorder.savedTraces(a)
+        traces.take(3).forEach { file ->
+            sh.add(hig.row(file.name,
+                "Tap to share · ${(file.length() + 1023) / 1024} KB",
+                onClick = { shareShakeTrace(file) }))
+        }
+    }
+
+    private fun shareShakeTrace(file: java.io.File) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                a, "${a.packageName}.fileprovider", file)
+            a.startActivity(Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        } catch (e: Exception) { toast("Couldn't share trace: ${e.message}") }
     }
 
     // ---- Apps ----

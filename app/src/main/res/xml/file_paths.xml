@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- Shake traces (1.4.38): shareable from Settings. -->
+    <external-files-path name="shake_traces" path="shake-traces/" />
 </paths>

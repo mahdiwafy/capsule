@@ -27,6 +27,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | State pusat aktivitas | `core/IslandRepository.kt` |
 | Toggle fitur per Kind | `core/Prefs.kt` (`fXxx` + `kindEnabled`) |
 | Shake volume (detektor) | `core/ShakeVolume.kt`, logika murni `core/VolumeLogic.kt` |
+| Rekam trace shake (kalibrasi) | `core/ShakeTrace.kt` (CSV murni + recorder), UI di `screens/SettingsPages.kt` Behaviour |
 | Volume slider di island | `ui/OverlayVolume.kt`, `ui/VolumePill.kt` |
 | Privacy dot | `core/PrivacyDotLogic.kt` (murni) + `updateAnchoredDot` di `ui/IslandOverlay.kt` |
 | Model orientasi pill (leading/trailing, dot, sidepill 2 arah) | `core/PillOrientationLogic.kt` (murni, 1.4.17) |
@@ -109,6 +110,23 @@ package + baris registrasinya.
   media + in-call hanya saat telepon. Varian System / Dynamic Island /
   Panel; label harus sesuai perilaku. Flick saat volume terbuka hanya
   memperpanjang timer.
+- Volume tanpa persen (1.4.38, Wafy): persen dihapus portrait +
+  landscape + panel, track memanjang berakhir 22dp dari trailing
+  (= pusat ikon leading), track 202dp identik terotasi. Volume step
+  di Behaviour -> Shake: System (default, 1 stream step) / 1/2/5/10%
+  (min 1 level asli; media max 15: 10% = 2 level), quantize delta
+  drag dari start + accessibility step, media + in-call, key
+  volume_step_percent (backup/restore enumerasi otomatis). Tap ikon
+  speaker (zona leading 40dp, lepas dalam slop; drag dari ikon tetap
+  sliding) siklus Ring -> Vibrate -> Silent, ikon tegak berubah +
+  haptic, tanpa panel; nilai hasil dari ringer mode asli — ditolak
+  tanpa notification policy access = toast + buka layar DND access,
+  jangan gagal diam-diam (VolumeLogic.soundModeOutcome).
+- Shake masih ~50% gagal di 1.4.37 (Wafy 2026-12-26): JANGAN tebak
+  threshold lagi. Mode rekam trace (1.4.38): Behaviour -> Shake ->
+  Record shake trace (15 s), CSV t_ms/x/y/z/triggered + metadata di
+  Android/data/com.mahdiwafy.capsule/files/shake-traces/, share dari
+  settings; kalibrasi berikutnya dari replay trace asli Wafy.
 - Posisi island/notch diam stabil: update berkala (progress/chrono) tidak
   boleh memicu morph/geser kalau target tidak berubah (jiggle).
 - Sidepill saat ongoing expanded di notch (1.4.29): fade out di tempat, jangan promosikan ongoing berikutnya (video musik->hotspot memanjang + ghost); notifikasi di notch tidak men-suppress sidepill.

@@ -1084,10 +1084,19 @@ class IslandOverlay(
         private var startY = 0f
         private var startLevel = 0
         private var describedPercent = -1
+        private var describedMode: com.mahdiwafy.capsule.core.VolumeLogic.SoundMode? = null
+        /** Touch started on the speaker icon (media only): a tap
+         *  there cycles the sound mode, a drag still slides. */
+        private var downOnIcon = false
+        private val isMedia = stream == android.media.AudioManager.STREAM_MUSIC
 
         init {
             pill.onStep = { delta ->
-                applyLevel(level + delta, fromUser = true, animateFill = true)
+                // Accessibility step honours the volume-step
+                // setting (1.4.38), media and in-call alike.
+                applyLevel(com.mahdiwafy.capsule.core.VolumeLogic.steppedLevel(
+                    level, max, delta, prefs.volumeStepPercent),
+                    fromUser = true, animateFill = true)
                 scheduleCollapse(holdMs())
             }
             pill.setOnTouchListener { v, e ->
@@ -1095,6 +1104,11 @@ class IslandOverlay(
                     MotionEvent.ACTION_DOWN -> {
                         dragging = true
                         startX = e.x; startY = e.y; startLevel = level
+                        downOnIcon = isMedia &&
+                            com.mahdiwafy.capsule.core.VolumeLogic.inIconTapZone(
+                                pill.vertical, pill.leadingAtBottom, e.x, e.y,
+                                pill.width.toFloat(), pill.height.toFloat(),
+                                pill.iconTapZonePx())
                         handler.removeCallbacks(collapseRunnable)
                         collapseDeadlineUptime = 0L
                         true // tap alone changes nothing (relative sliding)
@@ -1109,12 +1123,23 @@ class IslandOverlay(
                                 width = span,
                                 height = span,
                                 verticalLeadingAtBottom = pill.leadingAtBottom,
+                                stepPercent = prefs.volumeStepPercent,
                             ),
                             fromUser = true, animateFill = false,
                         )
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        // Speaker-icon tap (1.4.38): down on the icon
+                        // and up within the touch slop = cycle
+                        // Ring/Vibrate/Silent. Anything further was
+                        // a drag and already slid the volume; the
+                        // two never both happen.
+                        if (e.actionMasked == MotionEvent.ACTION_UP && downOnIcon &&
+                            kotlin.math.hypot(e.x - startX, e.y - startY) < dp(12)) {
+                            cycleSoundMode()
+                        }
+                        downOnIcon = false
                         dragging = false
                         scheduleCollapse(holdMs())
                         true
@@ -1129,11 +1154,57 @@ class IslandOverlay(
             level = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
                 am?.getStreamVolume(stream) ?: 0, max)
             pill.setLevel(level, max, animate = false)
+            syncSoundMode()
             describe()
+        }
+
+        /** Speaker icon follows the real ringer mode (1.4.38). */
+        private fun syncSoundMode() {
+            if (!isMedia) return
+            pill.soundMode = com.mahdiwafy.capsule.core.VolumeLogic.soundMode(
+                am?.ringerMode ?: android.media.AudioManager.RINGER_MODE_NORMAL)
+        }
+
+        /**
+         * Tap on the speaker icon: Ring -> Vibrate -> Silent ->
+         * Ring, no panel. Judged by the mode the system reports
+         * afterwards: Android/One UI can refuse Silent (or
+         * leaving it) without Do Not Disturb (notification
+         * policy) access, sometimes silently — then say so and
+         * open that settings screen instead of failing quietly.
+         */
+        private fun cycleSoundMode() {
+            val audio = am ?: return
+            val logic = com.mahdiwafy.capsule.core.VolumeLogic
+            val target = logic.nextSoundMode(logic.soundMode(audio.ringerMode))
+            try { audio.ringerMode = logic.ringerMode(target) } catch (_: Exception) {}
+            val granted = com.mahdiwafy.capsule.screens.Setup.notificationPolicyAccess(ctx)
+            when (logic.soundModeOutcome(target, audio.ringerMode, granted)) {
+                com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.APPLIED -> {
+                    haptic(Haptics.Moment.TAP)
+                    syncSoundMode(); describe()
+                }
+                com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.NEEDS_POLICY_ACCESS -> {
+                    haptic(Haptics.Moment.TOOL_OFF)
+                    android.widget.Toast.makeText(ctx,
+                        "Silent needs Do Not Disturb access for Capsule",
+                        android.widget.Toast.LENGTH_LONG).show()
+                    com.mahdiwafy.capsule.screens.Setup.openNotificationPolicyAccess(ctx)
+                    syncSoundMode(); describe()
+                }
+                com.mahdiwafy.capsule.core.VolumeLogic.SoundModeOutcome.FAILED -> {
+                    haptic(Haptics.Moment.TOOL_OFF)
+                    android.widget.Toast.makeText(ctx,
+                        "Couldn't change sound mode",
+                        android.widget.Toast.LENGTH_LONG).show()
+                    syncSoundMode(); describe()
+                }
+            }
         }
 
         fun syncFromSystem() {
             if (dragging || expandedId != activeId) return
+            syncSoundMode() // hardware keys / QS may have changed it
             val now = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(
                 am?.getStreamVolume(stream) ?: level, max)
             if (now != level) applyLevel(now, fromUser = false, animateFill = true)
@@ -1141,9 +1212,12 @@ class IslandOverlay(
 
         private fun describe() {
             val p = com.mahdiwafy.capsule.core.VolumeLogic.percent(level, max)
-            if (p == describedPercent) return
-            describedPercent = p
-            pill.contentDescription = label + " " + p + " percent"
+            val mode = pill.soundMode
+            if (p == describedPercent && mode == describedMode) return
+            describedPercent = p; describedMode = mode
+            pill.contentDescription = label + " " + p + " percent" +
+                if (mode != null) ", sound mode " + mode.name.lowercase() +
+                    ". Tap the speaker icon to change sound mode" else ""
         }
 
         private fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
