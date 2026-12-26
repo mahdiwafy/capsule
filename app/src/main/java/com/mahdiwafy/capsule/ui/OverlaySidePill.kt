@@ -27,10 +27,12 @@ internal fun IslandOverlay.renderSide() {
     if (!sideAttached) return
     // 1.3.8: landscape Dynamic Island volume lives IN the sidepill
     // at the camera (vertical sliders), not a poni card over it.
-    // 1.4.40: compact only — expanded all-streams lives in the
-    // notch with the (never-rotated) camera strip, and the
-    // sidepill fades out like an ongoing item expanded there.
-    if (geo.landscape && expandedId == IslandOverlay.VOLUME_ID && !volumeExpanded) {
+    // Compact AND expanded all-streams live here at the
+    // physical camera, strip included (Wafy 2026-12-26 10:36:
+    // 1.4.40 wrongly moved the strip to the notch). Expanded
+    // is the portrait expanded card rotated: strip column at
+    // the camera edge, one column per stream inward.
+    if (geo.landscape && expandedId == IslandOverlay.VOLUME_ID) {
         val call = callActive()
         val sig = "volume|$call|${geo.camSideLeft}|$volumeExpanded"
         if (sig == sideSig) return
@@ -72,7 +74,10 @@ internal fun IslandOverlay.renderSide() {
                 // fatter 10dp bar) — grows inward by the same
                 // 4/8dp portrait grows downward.
                 camStrip + dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP) *
-                    (if (call) 2 else 1) +
+                    (if (volumeExpanded)
+                        com.mahdiwafy.capsule.core.VolumeLogic.expandedStreams(
+                            call, assistantStreamAvailable()).size
+                    else if (call) 2 else 1) +
                     dp(com.mahdiwafy.capsule.core.VolumeLogic.BOTTOM_PAD_DP),
                 landscape = true)
         val box = sideVolumeBox(call, camStrip, geo.camSideLeft)
@@ -92,13 +97,21 @@ internal fun IslandOverlay.renderSide() {
         }
         box.requestLayout()
         box.isVisible = true
-        sideVolumeController().let { it.refreshFromSystem() }
-        if (call) sideCallVolumeController().refreshFromSystem()
+        val sideStreams = if (volumeExpanded)
+            com.mahdiwafy.capsule.core.VolumeLogic.expandedStreams(
+                call, assistantStreamAvailable())
+        else com.mahdiwafy.capsule.core.VolumeLogic.streamsFor(call)
+        for (stream in sideStreams)
+            sideExpandedVolumeController(stream).refreshFromSystem()
+        syncVolumeStrip()
         // Fill follows hardware buttons by redraw only — never a
         // re-render/morph of the sidepill (1.4.8 jiggle).
         sideTickers.clear()
-        sideTickers += { sideVolumeController().syncFromSystem() }
-        if (call) sideTickers += { sideCallVolumeController().syncFromSystem() }
+        for (stream in sideStreams) {
+            val c = sideExpandedVolumeController(stream)
+            sideTickers += { c.syncFromSystem() }
+        }
+        sideTickers += { syncVolumeStrip() }
         startTicking()
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
@@ -109,9 +122,8 @@ internal fun IslandOverlay.renderSide() {
         // clipped inside the still-compact pill, then dropped
         // to the curve — a one-frame ghost slice of icon/track.
         box.alpha = MorphLogic.sideContentAlpha(0f, sideSwapFade)
-        // Returning from expanded-in-notch (sidepill was faded
-        // out at volume size): grow back out of the hole pill
-        // instead of popping in at full volume size.
+        // Returning from a faded-out sidepill: grow back out
+        // of the hole pill instead of popping in full-size.
         if (!wasWrapVisible) {
             sideCurW = 0; sideCurH = 0; sideCurWF = 0f; sideCurHF = 0f
         }
@@ -136,9 +148,8 @@ internal fun IslandOverlay.renderSide() {
     // sidepill fades out untouched and returns compact.
     val expandedActivity = expandedId?.let { IslandRepository.get(it) }
     val suppressed = geo.landscape &&
-        (com.mahdiwafy.capsule.core.CallPeekLogic.sidepillSuppressedWhileExpanded(
-            expandedActivity?.kind, expandedActivity?.incoming == true) ||
-            (expandedId == IslandOverlay.VOLUME_ID && volumeExpanded))
+        com.mahdiwafy.capsule.core.CallPeekLogic.sidepillSuppressedWhileExpanded(
+            expandedActivity?.kind, expandedActivity?.incoming == true)
     val a = if (suppressed) null else sidePrimary?.takeIf { expandedId != it.id }
         ?: sideStack.all.firstOrNull {
             it.id != expandedId &&

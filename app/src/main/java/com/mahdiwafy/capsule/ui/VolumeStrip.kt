@@ -21,18 +21,19 @@ import kotlin.math.roundToInt
  * the incoming-call Answer pill), DND right of the hole (moon
  * icon + "DND", tap toggles, red active / grey inactive).
  *
- * The strip is NEVER rotated (Wafy correction 2026-12-26
- * 10:13, explicit exception to identical-rotated): landscape
- * shows this exact horizontal portrait strip — in the notch,
- * while the volume bar itself stays at the side camera and the
- * expanded streams join the strip in the notch. Icon and label
- * stay horizontal and readable in both orientations; there is
- * no vertical leading/trailing strip.
+ * Landscape (Wafy correction 2026-12-26 10:36, superseding the
+ * 10:13 misreading): the strip stays at the physical side
+ * camera in the sidepill — it must NOT move to the top notch.
+ * "100% like portrait" means this exact strip rotated with the
+ * pill (sound on the leading side of the hole, DND trailing,
+ * same button size/margins/highlights), like every other
+ * landscape volume element. [vertical] draws the portrait
+ * strip rotated; [soundAtBottom] is the camera-left leading
+ * end (camera-right mirrors it).
  *
- * A tap on a button acts; a vertical swipe on the strip is the
- * portrait volume gesture (up hides, down expands/collapses)
- * in both orientations, reported via [onSwipe] with the raw
- * travel so the overlay judges it with VolumeLogic.
+ * A tap on a button acts; a swipe on the strip is reported via
+ * [onSwipe] with raw view travel so the overlay judges it with
+ * VolumeLogic in the current orientation.
  */
 class VolumeStripView(ctx: Context) : View(ctx) {
 
@@ -40,6 +41,13 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         set(value) { if (field != value) { field = value; describe(); invalidate() } }
     var dndOn: Boolean = false
         set(value) { if (field != value) { field = value; describe(); invalidate() } }
+
+    /** Landscape sidepill form: portrait strip rotated. */
+    var vertical: Boolean = false
+        set(value) { if (field != value) { field = value; invalidate() } }
+    /** Camera-left: leading (sound) end is the bottom. */
+    var soundAtBottom: Boolean = true
+        set(value) { if (field != value) { field = value; invalidate() } }
 
     var onSoundTap: (() -> Unit)? = null
     var onDndTap: (() -> Unit)? = null
@@ -80,17 +88,40 @@ class VolumeStripView(ctx: Context) : View(ctx) {
      *  margin at the pill end AND before the punch hole.
      *  Identical geometry portrait and landscape. */
     private fun buttonRect(left: Boolean, out: RectF) {
+        // Portrait-strip coordinates: length along x, thickness
+        // along y — swapped when vertical (rotated drawing).
+        val len = if (vertical) height else width
+        val thick = if (vertical) width else height
         val gapHalf = context.dp(VolumeLogic.STRIP_GAP_DP) / 2f
-        val insetY = context.dp(4).toFloat()
-        val cardDp = (width / resources.displayMetrics.density).roundToInt()
+        val insetY = context.dp(3).toFloat()
+        val cardDp = (len / resources.displayMetrics.density).roundToInt()
         val btnW = context.dp(VolumeLogic.stripButtonWidthDp(cardDp)).toFloat()
-        val slotL = if (left) 0f else width / 2f + gapHalf
-        val slotR = if (left) width / 2f - gapHalf else width.toFloat()
+        val slotL = if (left) 0f else len / 2f + gapHalf
+        val slotR = if (left) len / 2f - gapHalf else len.toFloat()
         val x = slotL + ((slotR - slotL) - btnW) / 2f
-        out.set(x, insetY, x + btnW, height - insetY)
+        out.set(x, insetY, x + btnW, thick - insetY)
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (vertical) {
+            // Rotate the exact portrait strip into the sidepill:
+            // camera-left sound (portrait left) lands at the
+            // bottom, camera-right at the top; the portrait top
+            // edge (camera edge) faces the physical camera.
+            canvas.save()
+            if (soundAtBottom) {
+                canvas.translate(0f, height.toFloat()); canvas.rotate(-90f)
+            } else {
+                canvas.translate(width.toFloat(), 0f); canvas.rotate(90f)
+            }
+            drawStrip(canvas)
+            canvas.restore()
+            return
+        }
+        drawStrip(canvas)
+    }
+
+    private fun drawStrip(canvas: Canvas) {
         // Left: sound mode, highlight by mode (Answer-pill style).
         buttonRect(left = true, rect)
         bgPaint.color = VolumeLogic.soundModeHighlight(soundMode)
@@ -111,8 +142,8 @@ class VolumeStripView(ctx: Context) : View(ctx) {
     private fun drawButton(canvas: Canvas, r: RectF,
                            icon: android.graphics.drawable.Drawable?,
                            label: String) {
-        val iconSize = context.dp(16)
-        val gap = context.dp(5).toFloat()
+        val iconSize = context.dp(17)
+        val gap = context.dp(6).toFloat()
         val textW = textPaint.measureText(label)
         val total = iconSize + gap + textW
         val startX = r.centerX() - total / 2f
@@ -146,12 +177,13 @@ class VolumeStripView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_UP -> {
                 if (!swipeFired &&
                     hypot(e.x - downX, e.y - downY) < context.dp(12)) {
+                    val (px, py) = stripCoords(e.x, e.y)
                     buttonRect(left = true, rect)
-                    val left = rect.contains(e.x, e.y)
+                    val left = rect.contains(px, py)
                     buttonRect(left = false, rect)
                     when {
                         left -> onSoundTap?.invoke()
-                        rect.contains(e.x, e.y) -> onDndTap?.invoke()
+                        rect.contains(px, py) -> onDndTap?.invoke()
                     }
                 }
                 return true
@@ -159,5 +191,12 @@ class VolumeStripView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_CANCEL -> return true
         }
         return super.onTouchEvent(e)
+    }
+
+    /** View coords -> portrait-strip coords (inverse rotation). */
+    private fun stripCoords(x: Float, y: Float): Pair<Float, Float> = when {
+        !vertical -> x to y
+        soundAtBottom -> (height - y) to x
+        else -> y to (width - x)
     }
 }

@@ -153,10 +153,11 @@ internal fun IslandOverlay.refresh(force: Boolean = false) {
     // can be tapped open again. Only the idle pill stays hidden in landscape.
     val target = when {
         hiddenByEnvironment() -> IslandOverlay.Mode.HIDDEN
-        // 1.4.40: landscape volume bar is at the side camera,
-        // but the camera strip (never rotated) sits in the
-        // notch; expanded all-streams joins it there.
-        geo.landscape && expandedId == IslandOverlay.VOLUME_ID -> IslandOverlay.Mode.EXPANDED
+        // Landscape volume (compact AND expanded, strip
+        // included) lives in the sidepill at the physical
+        // camera — never the notch (Wafy 2026-12-26 10:36;
+        // 1.4.40 wrongly put the strip in the notch).
+        geo.landscape && expandedId == IslandOverlay.VOLUME_ID -> IslandOverlay.Mode.HIDDEN
         IslandOverlay.isPanel(expandedId) -> IslandOverlay.Mode.EXPANDED
         expActivity != null -> IslandOverlay.Mode.EXPANDED
         primary != null -> IslandOverlay.Mode.COMPACT

@@ -1,5 +1,13 @@
 # Changelog
 
+## Capsule 1.4.42 (26 Dec 2026): strip back to side camera, expand crash + shake death fixed
+
+- Wafy on 1.4.40/41 (2026-12-26 10:36): serious regressions — landscape camera strip appeared in the top notch, expand crashed, shake-to-volume dead again, strip margin only mathematically right.
+- Strip position: "100% like portrait" meant the strip display in the sidepill at the physical side camera identical to portrait rotated (sound leading of the hole, DND trailing, same button/margins/highlights) — 1.4.40 misread it as moving the strip to the notch. Landscape compact and expanded now both live in the sidepill (strip column at the camera edge + one column per stream inward, the portrait expanded card rotated); the notch never shows volume. Strip/bar gestures rotated in both states (toward camera edge hides, away expands/collapses).
+- Expand crash root: the strip is ONE cached view shared by portrait card and landscape; 1.4.40 added it to the expanded box without detaching it from the landscape notch box, so expand threw IllegalStateException (child already has a parent). That killed the accessibility service — and shake-to-volume with it, since the shake monitor lives in that service (detector/watchdog 1.4.39 untouched by 1.4.40/41, audited). Fix: detach before every reparent; regression tests cover the landscape->portrait expand sequence and vertical strip taps on both camera sides.
+- Strip aesthetics judged on Robolectric render (docs/screenshots/app/qc-142-strip.png: portrait compact/expanded, sidepill compact camera-left/right, sidepill expanded): buttons symmetric, end margin = hole-side margin (13dp), icon+label centred, highlights clear; button inset 3dp and icon 17dp/gap 6dp so the button fills the strip height without crowding.
+- No GitHub Release for this build (instruction); APK in ~/transit + academic inbox.
+
 ## Capsule 1.4.41 (26 Dec 2026): camera strip buttons get margin, new mute/vibrate icons
 
 - Wafy on manually installed 1.4.40 (2026-12-26 10:27): the camera-strip buttons were too long, stretching to the very end of the pill with no margin; the rest was good. He also disliked the mute and vibrate logos.

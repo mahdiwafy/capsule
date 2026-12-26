@@ -80,10 +80,11 @@ internal fun IslandOverlay.volumeStripView(): VolumeStripView =
         onSoundTap = { cycleSoundModeFromStrip() }
         onDndTap = { toggleDndFromStrip() }
         onSwipe = { dx, dy ->
-            // The strip keeps the portrait gesture in both
-            // orientations (it is not rotated).
+            // Raw travel, judged in the current orientation:
+            // portrait up/down, landscape toward/away from the
+            // camera edge (strip rotated with the sidepill).
             val g = com.mahdiwafy.capsule.core.VolumeLogic.volumeGesture(
-                landscape = false, expanded = volumeExpanded,
+                landscape = geo.landscape, expanded = volumeExpanded,
                 camSideLeft = geo.camSideLeft, dx = dx, dy = dy,
                 thresholdPx = dp(24).toFloat())
             if (g != com.mahdiwafy.capsule.core.VolumeLogic.VolumeGesture.NONE)
@@ -263,6 +264,14 @@ internal fun IslandOverlay.horizontalVolumeBox(
     if (box.tag != key || volumeStripView().parent !== box) {
         box.tag = key
         box.removeAllViews()
+        // 1.4.42 crash fix: the strip is ONE cached view shared
+        // by portrait card and landscape sidepill. 1.4.40 added
+        // it here without detaching, so expanding after the
+        // strip had lived in the landscape notch box threw
+        // IllegalStateException (child already has a parent),
+        // killing the accessibility service — and shake with it.
+        volumeStripView().vertical = false
+        volumeStripView().detachFromParent()
         box.addView(volumeStripView(),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, camStripPx))
         for (stream in streams) {
@@ -282,32 +291,12 @@ internal fun IslandOverlay.horizontalVolumeBox(
     return box
 }
 
-/** Landscape compact: the strip alone in the notch (identical
- *  horizontal portrait strip), bar at the side camera. */
-internal fun IslandOverlay.volumeStripBox(camStripPx: Int): LinearLayout {
-    val box = volumeStripBox ?: LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL
-    }.also { volumeStripBox = it }
-    if (volumeStripView().parent !== box) {
-        box.removeAllViews()
-        volumeStripView().detachFromParent()
-        box.addView(volumeStripView(),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, camStripPx))
-    } else {
-        (volumeStripView().layoutParams as? LinearLayout.LayoutParams)
-            ?.height = camStripPx
-    }
-    box.setPadding(0, 0, 0, dp(com.mahdiwafy.capsule.core.VolumeLogic.BOTTOM_PAD_DP))
-    syncVolumeStrip()
-    return box
-}
-
 internal fun IslandOverlay.sideVolumeController(): IslandOverlay.VolumeController =
     sideVolume ?: this.VolumeController(
         vertical = true, touchPadDp = 8, activeId = IslandOverlay.VOLUME_ID,
         stream = android.media.AudioManager.STREAM_MUSIC,
         label = "Media volume", iconRes = R.drawable.ic_volume,
-        holdMs = { IslandOverlay.VOLUME_PILL_MS },
+        holdMs = { if (volumeExpanded) IslandOverlay.VOLUME_EXPANDED_MS else IslandOverlay.VOLUME_PILL_MS },
         rotatedRow = true, // portrait row rotated (1.4.32)
         gestureEnabled = true,
     ).also { sideVolume = it }
@@ -316,35 +305,95 @@ internal fun IslandOverlay.sideCallVolumeController(): IslandOverlay.VolumeContr
         vertical = true, touchPadDp = 8, activeId = IslandOverlay.VOLUME_ID,
         stream = android.media.AudioManager.STREAM_VOICE_CALL,
         label = "Call volume", iconRes = R.drawable.ic_phone,
-        holdMs = { IslandOverlay.VOLUME_PILL_MS },
+        holdMs = { if (volumeExpanded) IslandOverlay.VOLUME_EXPANDED_MS else IslandOverlay.VOLUME_PILL_MS },
         rotatedRow = true, gestureEnabled = true,
     ).also { sideCallVolume = it }
 /**
- * Landscape volume = portrait volume rotated (1.4.31): the
- * portrait camera strip (top) becomes the strip on the camera
- * edge side, the slider row(s) sit inward of it at the same
- * 36dp row thickness (1.4.32 fatter bar), media row nearest
- * the strip like portrait
- * media above in-call. Camera-right mirrors padding + order.
+ * Landscape volume = portrait volume rotated (1.4.31), strip
+ * included (1.4.42): the portrait camera strip becomes the
+ * column at the camera edge of the sidepill (sound leading,
+ * DND trailing, same size/margins/highlights, rotated with
+ * the pill — Wafy 2026-12-26 10:36, never the notch), then
+ * one slider column per stream inward, media nearest the
+ * strip like portrait. Compact = media (+call); expanded =
+ * every stream, the portrait expanded card rotated.
  */
+internal fun IslandOverlay.sideExpandedVolumeController(
+    stream: Int,
+): IslandOverlay.VolumeController {
+    if (stream == android.media.AudioManager.STREAM_MUSIC)
+        return sideVolumeController()
+    if (stream == android.media.AudioManager.STREAM_VOICE_CALL)
+        return sideCallVolumeController()
+    return sideExpandedVolumeControllers.getOrPut(stream) {
+        val (label, icon) = when (stream) {
+            android.media.AudioManager.STREAM_NOTIFICATION ->
+                "Notification volume" to R.drawable.ic_bell
+            android.media.AudioManager.STREAM_RING ->
+                "Ringtone volume" to R.drawable.ic_volume
+            android.media.AudioManager.STREAM_ALARM ->
+                "Alarm volume" to R.drawable.ic_alarm
+            else -> "AI assistant volume" to R.drawable.ic_spark
+        }
+        this.VolumeController(
+            vertical = true, touchPadDp = 8,
+            activeId = IslandOverlay.VOLUME_ID,
+            stream = stream, label = label, iconRes = icon,
+            holdMs = { IslandOverlay.VOLUME_EXPANDED_MS },
+            rotatedRow = true, gestureEnabled = true,
+        )
+    }
+}
+
 internal fun IslandOverlay.sideVolumeBox(
     callActive: Boolean, camStripPx: Int, camSideLeft: Boolean,
 ): LinearLayout {
+    val logic = com.mahdiwafy.capsule.core.VolumeLogic
+    val streams = if (volumeExpanded)
+        logic.expandedStreams(callActive, assistantStreamAvailable())
+    else logic.streamsFor(callActive)
     val box = sideVolumeBox ?: LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
-        addView(sideVolumeController().pill,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        addView(sideCallVolumeController().pill,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
     }.also { sideVolumeBox = it }
-    sideCallVolumeController().pill.isVisible = callActive
-    box.layoutDirection = if (camSideLeft)
-        android.view.View.LAYOUT_DIRECTION_LTR
-    else android.view.View.LAYOUT_DIRECTION_RTL
-    if (camSideLeft) box.setPadding(camStripPx, 0, dp(6), 0)
-    else box.setPadding(dp(6), 0, camStripPx, 0)
-    sideVolumeController().pill.leadingAtBottom = camSideLeft
-    sideCallVolumeController().pill.leadingAtBottom = camSideLeft
+    val key = streams.joinToString(",") + "|" + camSideLeft
+    if (box.tag != key || volumeStripView().parent !== box) {
+        box.tag = key
+        box.removeAllViews()
+        val strip = volumeStripView()
+        strip.vertical = true
+        strip.soundAtBottom = camSideLeft
+        strip.detachFromParent() // shared cached view, see 1.4.42
+        val stripLp = LinearLayout.LayoutParams(
+            camStripPx, LinearLayout.LayoutParams.MATCH_PARENT)
+        fun addStream(stream: Int) {
+            val c = sideExpandedVolumeController(stream)
+            c.pill.leadingAtBottom = camSideLeft
+            c.pill.detachFromParent()
+            box.addView(c.pill, LinearLayout.LayoutParams(
+                dp(logic.ROW_DP), LinearLayout.LayoutParams.MATCH_PARENT))
+        }
+        // Camera edge first: strip, then streams inward.
+        // Camera-right mirrors the whole row.
+        if (camSideLeft) {
+            box.addView(strip, stripLp)
+            streams.forEach(::addStream)
+        } else {
+            streams.reversed().forEach(::addStream)
+            box.addView(strip, stripLp)
+        }
+    } else {
+        (volumeStripView().layoutParams as? LinearLayout.LayoutParams)
+            ?.width = camStripPx
+        volumeStripView().soundAtBottom = camSideLeft
+        for (stream in streams)
+            sideExpandedVolumeController(stream).pill.leadingAtBottom =
+                camSideLeft
+    }
+    box.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+    // Portrait bottom pad, on the inward edge.
+    if (camSideLeft) box.setPadding(0, 0, dp(logic.BOTTOM_PAD_DP), 0)
+    else box.setPadding(dp(logic.BOTTOM_PAD_DP), 0, 0, 0)
+    syncVolumeStrip()
     return box
 }
 

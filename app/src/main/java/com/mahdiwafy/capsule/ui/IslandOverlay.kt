@@ -543,7 +543,7 @@ class IslandOverlay(
     internal var sideCallVolume: VolumeController? = null
     internal var sideVolumeBox: LinearLayout? = null
     // 1.4.40 volume: expanded = all streams (portrait below the
-    // island, landscape in the notch); compact = media (+call).
+    // island, landscape in the sidepill); compact = media (+call).
     internal var volumeExpanded = false
     /** Per-stream pre-mute level for icon-tap restore (1.4.40),
      *  shared by portrait/landscape/panel controllers. */
@@ -551,7 +551,7 @@ class IslandOverlay(
     internal var horizontalVolumeBoxExpanded: LinearLayout? = null
     internal val expandedVolumeControllers = mutableMapOf<Int, VolumeController>()
     internal var volumeStrip: VolumeStripView? = null
-    internal var volumeStripBox: LinearLayout? = null
+    internal val sideExpandedVolumeControllers = mutableMapOf<Int, VolumeController>()
     @Volatile internal var inboxCache: List<InboxEntry> = emptyList()
     @Volatile internal var inboxUnread = 0
     internal val suppressedPeekIds = mutableSetOf<String>()
@@ -843,7 +843,7 @@ class IslandOverlay(
         sideWrap.visibility = View.INVISIBLE
         val sideDetector = GestureDetector(ctx, sideGestures)
         sideTouchView.setOnTouchListener { _, e ->
-            if (geo.landscape && expandedId == VOLUME_ID && !volumeExpanded) {
+            if (geo.landscape && expandedId == VOLUME_ID) {
                 val copy = MotionEvent.obtain(e)
                 sidePill.dispatchTouchEvent(copy); copy.recycle(); true
             } else { sideDetector.onTouchEvent(e); true }
@@ -902,7 +902,7 @@ class IslandOverlay(
         horizontalVolume = null; horizontalCallVolume = null; horizontalVolumeBox = null
         sideVolume = null; sideCallVolume = null; sideVolumeBox = null
         horizontalVolumeBoxExpanded = null; expandedVolumeControllers.clear()
-        volumeStrip = null; volumeStripBox = null
+        volumeStrip = null; sideExpandedVolumeControllers.clear()
         if (!attached) return
         geo = computeGeo(previewMode == CustomizePreview.Mode.LANDSCAPE)
         (compactGap.layoutParams as LinearLayout.LayoutParams).width = geo.camGap

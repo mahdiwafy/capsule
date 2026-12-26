@@ -414,23 +414,22 @@ class VolumeLogicTest {
         // Vertical sliding along the bar never triggers it.
         assertEquals(VolumeLogic.VolumeGesture.NONE,
             VolumeLogic.volumeGesture(true, false, true, 30f, 80f, t))
-        // Expanded in the notch: portrait gesture (up hide,
-        // down collapse), both camera sides.
-        for (left in listOf(true, false)) {
-            assertEquals(VolumeLogic.VolumeGesture.HIDE,
-                VolumeLogic.volumeGesture(true, true, left, 0f, -40f, t))
-            assertEquals(VolumeLogic.VolumeGesture.COLLAPSE,
-                VolumeLogic.volumeGesture(true, true, left, 0f, 40f, t))
-        }
+        // Expanded in the sidepill (1.4.42): rotated gesture —
+        // toward camera hides, away collapses to compact.
+        assertEquals(VolumeLogic.VolumeGesture.HIDE,
+            VolumeLogic.volumeGesture(true, true, true, -40f, 0f, t))
+        assertEquals(VolumeLogic.VolumeGesture.COLLAPSE,
+            VolumeLogic.volumeGesture(true, true, true, 40f, 0f, t))
+        assertEquals(VolumeLogic.VolumeGesture.HIDE,
+            VolumeLogic.volumeGesture(true, true, false, 40f, 0f, t))
+        assertEquals(VolumeLogic.VolumeGesture.COLLAPSE,
+            VolumeLogic.volumeGesture(true, true, false, -40f, 0f, t))
     }
 
     @Test fun cameraStripGeometryLandscapeEqualsPortrait() {
-        // Wafy correction 10:13: strip is NOT rotated in
-        // landscape — one horizontal row, sound left of the
-        // hole, DND right, identical geometry both orientations.
-        // There is no landscape strip variant to diverge: the
-        // same numbers size the portrait card strip and the
-        // landscape notch strip.
+        // Wafy 2026-12-26 10:36: landscape strip is this exact
+        // portrait strip rotated into the sidepill at the side
+        // camera (never the notch) — same numbers, no variant.
         assertEquals(44, VolumeLogic.STRIP_GAP_DP)
         assertEquals(12, VolumeLogic.STRIP_MARGIN_DP)
         // 1.4.41 (Wafy: buttons too long, stretched to the end):

@@ -207,11 +207,18 @@ object VolumeLogic {
                       camSideLeft: Boolean,
                       dx: Float, dy: Float,
                       thresholdPx: Float): VolumeGesture {
-        if (landscape && !expanded) {
+        if (landscape) {
+            // Sidepill, compact and expanded alike (1.4.42):
+            // toward the camera edge hides, away expands /
+            // collapses back to compact.
             if (kotlin.math.abs(dx) < thresholdPx ||
                 kotlin.math.abs(dx) <= kotlin.math.abs(dy)) return VolumeGesture.NONE
             val towardCamera = if (camSideLeft) dx < 0 else dx > 0
-            return if (towardCamera) VolumeGesture.HIDE else VolumeGesture.EXPAND
+            return when {
+                towardCamera -> VolumeGesture.HIDE
+                expanded -> VolumeGesture.COLLAPSE
+                else -> VolumeGesture.EXPAND
+            }
         }
         if (kotlin.math.abs(dy) < thresholdPx ||
             kotlin.math.abs(dy) <= kotlin.math.abs(dx)) return VolumeGesture.NONE
@@ -222,15 +229,14 @@ object VolumeLogic {
         }
     }
 
-    // ---- camera strip (1.4.40, Wafy + correction 10:13) ----
+    // ---- camera strip (1.4.40; landscape corrected 1.4.42) ----
 
-    /** Strip layout is ONE horizontal row in both orientations:
-     *  sound mode left of the punch hole, DND right of it, icon
-     *  + label horizontal and readable. Landscape does NOT
-     *  rotate the strip into a vertical leading/trailing column
-     *  (explicit exception to identical-rotated); the strip sits
-     *  in the notch in landscape while the bar stays at the side
-     *  camera, expanded streams join it in the notch. */
+    /** Strip: sound mode on the leading side of the punch
+     *  hole, DND trailing. Portrait horizontal on top of the
+     *  card; landscape the SAME strip rotated into the
+     *  sidepill at the physical camera (Wafy 2026-12-26 10:36
+     *  — 1.4.40 wrongly put it in the notch). One geometry set,
+     *  identical-rotated like the rest of landscape volume. */
     const val STRIP_GAP_DP = 44
     /** Minimum clear space between a strip button and both the
      *  pill end and the punch-hole gap (1.4.41, Wafy: buttons

@@ -438,41 +438,28 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             expandedHost.isVisible = true
             val topPad = if (g.landscape) dp(12) else g.compactH - dp(4)
             if (expandedId == IslandOverlay.VOLUME_ID) {
-                // Volume card (1.3.5 + 1.4.40): camera strip on
-                // top (sound mode left of the hole, DND right —
-                // horizontal in BOTH orientations, Wafy
-                // correction 10:13), thin slider rows below.
-                // Portrait: compact media (+in-call) in the
-                // island, swipe down expands all streams downward.
-                // Landscape compact: bar at the side camera
-                // (renderSide), strip alone in the notch exactly
-                // like portrait; expanded: all streams join the
-                // strip in the notch. No percent (1.4.38), bar
-                // 10dp, relative sliding, one morph spring.
+                // Volume card (portrait only here; landscape
+                // volume incl. strip+expanded is the sidepill,
+                // renderSide — never the notch, Wafy 2026-12-26
+                // 10:36). Camera strip on top (sound left of the
+                // hole, DND right), thin slider rows below;
+                // swipe down expands all streams downward.
                 val callActive = callActive()
                 val logic = com.mahdiwafy.capsule.core.VolumeLogic
                 val camStrip = g.compactH - dp(4)
-                val box: View
                 val ew = minOf(dp(logic.LENGTH_DP), g.screenW - dp(24))
-                val eh: Int
-                if (g.landscape && !volumeExpanded) {
-                    box = volumeStripBox(camStrip)
-                    eh = camStrip + dp(logic.BOTTOM_PAD_DP)
-                    addTicker { syncVolumeStrip() }
-                } else {
-                    val streams = if (volumeExpanded)
-                        logic.expandedStreams(callActive, assistantStreamAvailable())
-                    else logic.streamsFor(callActive)
-                    box = horizontalVolumeBox(callActive, camStripPx = camStrip)
-                    for (stream in streams) {
-                        val c = expandedVolumeController(stream)
-                        c.refreshFromSystem()
-                        addTicker { c.syncFromSystem() }
-                    }
-                    addTicker { syncVolumeStrip() }
-                    eh = camStrip + dp(logic.ROW_DP) * streams.size +
-                        dp(logic.BOTTOM_PAD_DP)
+                val streams = if (volumeExpanded)
+                    logic.expandedStreams(callActive, assistantStreamAvailable())
+                else logic.streamsFor(callActive)
+                val box: View = horizontalVolumeBox(callActive, camStripPx = camStrip)
+                for (stream in streams) {
+                    val c = expandedVolumeController(stream)
+                    c.refreshFromSystem()
+                    addTicker { c.syncFromSystem() }
                 }
+                addTicker { syncVolumeStrip() }
+                val eh = camStrip + dp(logic.ROW_DP) * streams.size +
+                    dp(logic.BOTTOM_PAD_DP)
                 if (expandedHost.getChildAt(0) !== box) {
                     expandedHost.removeAllViews()
                     box.detachFromParent()

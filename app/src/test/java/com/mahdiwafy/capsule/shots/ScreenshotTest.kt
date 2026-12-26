@@ -330,9 +330,9 @@ class ScreenshotTest {
                 setPadding(0, 0, 0, dp(6))
                 background = com.mahdiwafy.capsule.ui.rounded(
                     Color.BLACK, dp(30).toFloat()) // portrait card radius (1.4.32)
-                // 1.4.40 camera strip: sound mode left of the
-                // hole, DND right, horizontal in both
-                // orientations (never rotated).
+                // Camera strip: sound mode left of the hole,
+                // DND right (landscape: same strip rotated in
+                // the sidepill, 1.4.42).
                 addView(com.mahdiwafy.capsule.ui.VolumeStripView(themed)
                     .apply { soundMode =
                         com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE
@@ -361,13 +361,17 @@ class ScreenshotTest {
         // thickness single / +78dp call, 30dp radius, rotated
         // row insets (icon 22 / track 40..242, no percent since
         // 1.4.38 — track ends 22 from trailing), fatter 10dp bar.
-        // 1.4.40: landscape media icon muted (speaker-slash,
-        // upright); the camera strip itself is not rotated and
-        // sits in the notch, not in this side card.
+        // 1.4.42: strip column at the camera edge of this side
+        // card, rotated with the pill (never the notch).
         fun landscapeCard(call: Boolean): View {
             val box = LinearLayout(themed).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(dp(28), 0, dp(6), 0)
+                setPadding(0, 0, dp(6), 0)
+                addView(com.mahdiwafy.capsule.ui.VolumeStripView(themed).apply {
+                    this.vertical = true; soundAtBottom = true
+                    soundMode = com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.SILENT
+                    dndOn = true
+                }, LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT))
                 background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
                 addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = true, outline = true, rotatedRow = true)
@@ -404,6 +408,116 @@ class ScreenshotTest {
         bmp.captureRoboImage(out("volume-01-panel"), opts)
     }
 
+
+
+    /**
+     * 1.4.42 strip regression proof: portrait compact +
+     * expanded, landscape sidepill compact (camera-left and
+     * camera-right) + expanded — strip at the physical side
+     * camera rotated with the pill, never the notch. Hole
+     * drawn at strip centre. Judge: button proportion, end /
+     * hole margins, icon+label, highlight.
+     */
+    @Test fun qc142() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
+        val density = themed.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density + 0.5f).toInt()
+        fun label(t: String) = android.widget.TextView(themed).apply {
+            text = t; setTextColor(Color.WHITE); textSize = 13f; setPadding(0, dp(14), 0, dp(6))
+        }
+        fun strip(mode: com.mahdiwafy.capsule.core.VolumeLogic.SoundMode, dnd: Boolean,
+                  vertical: Boolean = false, soundAtBottom: Boolean = true) =
+            com.mahdiwafy.capsule.ui.VolumeStripView(themed).apply {
+                soundMode = mode; dndOn = dnd
+                this.vertical = vertical; this.soundAtBottom = soundAtBottom
+            }
+        fun row(icon: Int, level: Int, max: Int, muted: Boolean = false) =
+            com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = false, outline = true,
+                touchPadDp = 4, iconRes = icon).apply {
+                setLevel(level, max, animate = false); isMediaIcon = icon == com.mahdiwafy.capsule.R.drawable.ic_volume
+                this.muted = muted
+            }
+        fun colPill(icon: Int, level: Int, max: Int, leadingAtBottom: Boolean, muted: Boolean = false) =
+            com.mahdiwafy.capsule.ui.VolumePillView(themed, vertical = true, outline = true,
+                touchPadDp = 8, iconRes = icon, rotatedRow = true).apply {
+                setLevel(level, max, animate = false); isMediaIcon = icon == com.mahdiwafy.capsule.R.drawable.ic_volume
+                this.leadingAtBottom = leadingAtBottom; this.muted = muted
+            }
+        val R = com.mahdiwafy.capsule.R.drawable::class.java
+        fun icon(name: String) = R.getField(name).getInt(null)
+        // Portrait card: strip 28 + rows 36 + pad 6, 264 wide, hole overlay.
+        fun portrait(streams: List<Triple<Int, Int, Int>>, mode: com.mahdiwafy.capsule.core.VolumeLogic.SoundMode, dnd: Boolean): View {
+            val box = LinearLayout(themed).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(6))
+                background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
+                addView(strip(mode, dnd), LinearLayout.LayoutParams(dp(264), dp(28)))
+                for ((ic, lv, mx) in streams)
+                    addView(row(ic, lv, mx, lv == 0), LinearLayout.LayoutParams(dp(264), dp(36)))
+            }
+            val frame = FrameLayout(themed)
+            frame.addView(box, FrameLayout.LayoutParams(dp(264), ViewGroup.LayoutParams.WRAP_CONTENT))
+            frame.addView(View(themed).apply {
+                background = com.mahdiwafy.capsule.ui.circle(0xFF2A2A30.toInt())
+            }, FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(4) })
+            return frame
+        }
+        // Landscape sidepill: strip column 28 at camera edge + stream columns 36, 264 long.
+        fun side(camLeft: Boolean, streams: List<Triple<Int, Int, Int>>,
+                 mode: com.mahdiwafy.capsule.core.VolumeLogic.SoundMode, dnd: Boolean): View {
+            val box = LinearLayout(themed).apply {
+                orientation = LinearLayout.HORIZONTAL
+                if (camLeft) setPadding(0, 0, dp(6), 0) else setPadding(dp(6), 0, 0, 0)
+                background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
+                val stripLp = LinearLayout.LayoutParams(dp(28), dp(264))
+                fun addStream(t: Triple<Int, Int, Int>) =
+                    addView(colPill(t.first, t.second, t.third, camLeft, t.second == 0),
+                        LinearLayout.LayoutParams(dp(36), dp(264)))
+                if (camLeft) { addView(strip(mode, dnd, true, true), stripLp); streams.forEach(::addStream) }
+                else { streams.reversed().forEach(::addStream); addView(strip(mode, dnd, true, false), stripLp) }
+            }
+            val frame = FrameLayout(themed)
+            frame.addView(box)
+            frame.addView(View(themed).apply {
+                background = com.mahdiwafy.capsule.ui.circle(0xFF2A2A30.toInt())
+            }, FrameLayout.LayoutParams(dp(20), dp(20),
+                (if (camLeft) android.view.Gravity.START else android.view.Gravity.END) or
+                    android.view.Gravity.CENTER_VERTICAL).apply {
+                if (camLeft) marginStart = dp(4) else marginEnd = dp(4)
+            })
+            return frame
+        }
+        val logic = com.mahdiwafy.capsule.core.VolumeLogic
+        val compact = listOf(Triple(icon("ic_volume"), 6, 15))
+        val expanded = listOf(
+            Triple(icon("ic_volume"), 6, 15), Triple(icon("ic_bell"), 4, 7),
+            Triple(icon("ic_volume"), 0, 7), Triple(icon("ic_alarm"), 5, 7),
+            Triple(icon("ic_spark"), 3, 7))
+        val col = LinearLayout(themed).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF1B2A4A.toInt())
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+        }
+        col.addView(label("1. Portrait compact — Sound + DND off, hole centre"))
+        col.addView(portrait(compact, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.RING, false), LinearLayout.LayoutParams(dp(264), ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(label("2. Portrait expanded — Vibrate + DND on, all streams"))
+        col.addView(portrait(expanded, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE, true), LinearLayout.LayoutParams(dp(264), ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(label("3. Landscape sidepill compact camera-LEFT — strip at side camera, Mute + DND on"))
+        val landRow = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL }
+        landRow.addView(side(true, compact, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.SILENT, true))
+        landRow.addView(side(false, compact, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.RING, false),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(24) })
+        landRow.addView(side(true, expanded, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE, true),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(24) })
+        col.addView(landRow)
+        col.addView(label("4. (middle) camera-RIGHT compact Sound/DND off   5. (right) camera-left EXPANDED sidepill"))
+        col.measure(View.MeasureSpec.makeMeasureSpec(dp(560), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        col.draw(android.graphics.Canvas(bmp))
+        bmp.captureRoboImage(out("qc-142-strip"), opts)
+    }
 
     /**
      * 1.3.4 visual simulation (Robolectric native graphics, real binder
