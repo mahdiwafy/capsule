@@ -213,6 +213,42 @@ class MorphLogicTest {
         assertEquals(69, MorphLogic.sideMorphAxisPx(102, 102, 102, 69, 69))
     }
 
+    @Test fun sideMorphOvershootKeepsAnchoredEdge() {
+        // 1.4.32: spring overshoots past target thickness
+        // (204 -> 216px here). Clamped axis froze at 120, so
+        // visual left = 120-108 = 12, expanding past the
+        // anchored edge (18) toward the screen edge and back —
+        // positioning ghost during settle. Extrapolated axis
+        // keeps left exactly on the anchor through overshoot,
+        // like portrait overshooting only downward.
+        assertEquals(126, MorphLogic.sideMorphAxisPx(216, 102, 204, 69, 120))
+        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 216, 102, 204, 69, 120))
+        // Undershoot on shrink back: same anchor.
+        assertEquals(0, MorphLogic.sideMorphLeftPx(18, 96, 204, 102, 120, 69))
+    }
+
+    @Test fun sideVolumeRadiusAndCrossfadeCurves() {
+        // 1.4.32: landscape volume radius = portrait 30dp card
+        // radius (90px at 3x), interpolating from compact
+        // pillRadius (51px); was pillRadius(width) = 99px
+        // single / 147px call at 3x against portrait 90px.
+        assertEquals(51f, MorphLogic.sideRadiusPx(0f, 51f, 90f), 0.001f)
+        assertEquals(90f, MorphLogic.sideRadiusPx(1f, 51f, 90f), 0.001f)
+        assertEquals(70.5f, MorphLogic.sideRadiusPx(0.5f, 51f, 90f), 0.001f)
+        // Outgoing live host: full at frame one, gone by 0.8,
+        // monotonic — no one-frame vanish, no bitmap duplicate.
+        assertEquals(1f, MorphLogic.sideOutgoingAlpha(0f), 0.001f)
+        assertEquals(0f, MorphLogic.sideOutgoingAlpha(0.8f), 0.001f)
+        assertEquals(0f, MorphLogic.sideOutgoingAlpha(1f), 0.001f)
+        assertTrue(MorphLogic.sideOutgoingAlpha(0.5f) in 0f..1f)
+        // Progress projected over both axes: long compact pill
+        // (length already at target) entering volume still
+        // starts at 0 and tracks thickness growth.
+        assertEquals(0f, MorphLogic.sideMorphT(102, 792, 102, 792, 210, 792), 0.001f)
+        assertEquals(0.5f, MorphLogic.sideMorphT(156, 792, 102, 792, 210, 792), 0.001f)
+        assertEquals(1f, MorphLogic.sideMorphT(210, 792, 102, 792, 210, 792), 0.001f)
+    }
+
     @Test fun expandedCirclesStackBehindPill() {
         // Circle fully inside expanded pill width: centre offset +
         // radius == pill half width, nothing pokes out sideways.

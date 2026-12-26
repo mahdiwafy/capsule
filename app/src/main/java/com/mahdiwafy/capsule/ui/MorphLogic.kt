@@ -223,9 +223,48 @@ object MorphLogic {
     fun sideMorphAxisPx(curWPx: Int, fromWPx: Int, toWPx: Int,
                         axisFromPx: Int, axisToPx: Int): Int {
         if (toWPx == fromWPx) return axisToPx
-        val t = ((curWPx - fromWPx).toFloat() / (toWPx - fromWPx))
-            .coerceIn(0f, 1f)
+        // 1.4.32: do NOT clamp t to 0..1. The spring overshoots
+        // past the target thickness; with t clamped the axis
+        // froze at the target while the width kept growing, so
+        // the pill expanded past BOTH edges — its camera edge
+        // jumped toward the screen edge and back during settle
+        // (positioning ghost Wafy still saw after 1.4.31).
+        // Extrapolating keeps the anchored edge anchored through
+        // overshoot, exactly like portrait volume overshooting
+        // only downward from its fixed top edge.
+        val t = (curWPx - fromWPx).toFloat() / (toWPx - fromWPx)
         return (axisFromPx + (axisToPx - axisFromPx) * t).toInt()
+    }
+
+    /** Sidepill corner radius during a morph (1.4.32): volume
+     *  uses the portrait card radius (30dp) in both
+     *  orientations; before, landscape used pillRadius(width) =
+     *  half the thickness x roundness — 33dp single, 49dp in a
+     *  call against portrait's fixed 30dp. Interpolates with
+     *  morph progress like the portrait radius spring. */
+    fun sideRadiusPx(t: Float, fromRadiusPx: Float, toRadiusPx: Float): Float =
+        fromRadiusPx + (toRadiusPx - fromRadiusPx) * t.coerceIn(0f, 1f)
+
+    /** Outgoing sidepill content alpha (1.4.32): the live
+     *  outgoing host (activity <-> volume) fades out on the
+     *  same curve portrait uses for its outgoing host, instead
+     *  of vanishing in one frame while the incoming fades in
+     *  alone over a black pill. No bitmap snapshot — the live
+     *  host at its own final size/axis, so nothing duplicates. */
+    fun sideOutgoingAlpha(t: Float): Float = 1f - smooth01(0.30f, 0.80f, t)
+
+    /** Morph progress as geometric projection of the spring
+     *  position from->to over BOTH axes (1.4.32), like portrait
+     *  applyContentProgress. Length-only progress jumped when
+     *  the compact pill was already near volume length (long
+     *  hotspot pill) even though thickness had barely moved. */
+    fun sideMorphT(curW: Int, curH: Int, fromW: Int, fromH: Int,
+                   toW: Int, toH: Int): Float {
+        val dw = (toW - fromW).toFloat(); val dh = (toH - fromH).toFloat()
+        val denom = dw * dw + dh * dh
+        if (denom < 1f) return 1f
+        return (((curW - fromW) * dw + (curH - fromH) * dh) / denom)
+            .coerceIn(0f, 1f)
     }
 
     fun sideMorphLeftPx(windowXPx: Int, curWPx: Int, fromWPx: Int,

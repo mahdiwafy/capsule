@@ -9,6 +9,37 @@ import kotlin.math.roundToInt
  * real volume step; percent is display only.
  */
 object VolumeLogic {
+    // Island volume geometry (1.4.32): ONE set of numbers for the
+    // portrait island and the landscape sidepill — landscape is
+    // this exact card rotated, never its own design. Wafy
+    // 2026-12-26: portrait looks good, just extend it downward a
+    // little, and make the bar fatter. So the track went 6 -> 10dp
+    // and each slider row/column 32 -> 36dp; the card grows by
+    // that 4dp per slider (8dp in a call) downward in portrait
+    // and inward in landscape. Length and radius unchanged.
+    const val LENGTH_DP = 264
+    const val ROW_DP = 36
+    const val TRACK_DP = 10
+    const val RADIUS_DP = 30
+    const val BOTTOM_PAD_DP = 6
+    // Inside one slider, from the leading end: icon centre,
+    // track start; from the trailing end: track end inset,
+    // percent edge inset. Portrait left->right; landscape
+    // leading end is the bottom (camera-left) or top
+    // (camera-right). Before 1.4.32 the vertical slider had its
+    // own compressed 14/30/30/14 insets, so its track was
+    // 204dp long against portrait's 170dp and icon/percent were
+    // crammed into the ends — the "not identical" look.
+    const val ICON_CENTER_DP = 22
+    const val TRACK_START_DP = 40
+    const val TRACK_END_INSET_DP = 54
+    const val PERCENT_EDGE_INSET_DP = 14
+    /** Card thickness: camera strip + slider row(s) + pad. */
+    fun thicknessDp(camStripDp: Int, callActive: Boolean): Int =
+        camStripDp + ROW_DP * (if (callActive) 2 else 1) + BOTTOM_PAD_DP
+    /** Drawn track length, identical both orientations. */
+    fun trackLengthDp(): Int = LENGTH_DP - TRACK_START_DP - TRACK_END_INSET_DP
+
     /**
      * Volume slider style, stored as its ordinal under
      * [Prefs.VOLUME_SLIDER_STYLE]: the tools panel with the vertical

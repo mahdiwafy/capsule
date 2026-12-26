@@ -329,24 +329,59 @@ class ScreenshotTest {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, dp(6), 0, dp(6))
                 background = com.mahdiwafy.capsule.ui.rounded(
-                    Color.BLACK, dp(if (call) 24 else 20).toFloat())
+                    Color.BLACK, dp(30).toFloat()) // portrait card radius (1.4.32)
                 addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = false, outline = true, touchPadDp = 4)
                     .apply { setLevel(6, 15, animate = false) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
                 if (call) addView(com.mahdiwafy.capsule.ui.VolumePillView(
                     themed, vertical = false, outline = true, touchPadDp = 4,
                     iconRes = com.mahdiwafy.capsule.R.drawable.ic_phone)
                     .apply { setLevel(8, 11, animate = false) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
             }
             return box
         }
-        col.addView(volumeCard(false), LinearLayout.LayoutParams(dp(264), dp(44)).apply {
+        col.addView(volumeCard(false), LinearLayout.LayoutParams(dp(264), dp(48)).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(20)
         })
-        col.addView(volumeCard(true), LinearLayout.LayoutParams(dp(264), dp(76)).apply {
+        col.addView(volumeCard(true), LinearLayout.LayoutParams(dp(264), dp(84)).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(12)
+        })
+        // 1.4.32: landscape volume = portrait card rotated —
+        // same 264dp length, camera strip (28dp sample) + 42dp
+        // thickness single / +78dp call, 30dp radius, rotated
+        // row insets (icon 22 / track 40..210 / percent edge
+        // 14 from the trailing end), fatter 10dp bar.
+        fun landscapeCard(call: Boolean): View {
+            val box = LinearLayout(themed).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(28), 0, dp(6), 0)
+                background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
+                addView(com.mahdiwafy.capsule.ui.VolumePillView(
+                    themed, vertical = true, outline = true, rotatedRow = true)
+                    .apply { setLevel(6, 15, animate = false) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                if (call) addView(com.mahdiwafy.capsule.ui.VolumePillView(
+                    themed, vertical = true, outline = true,
+                    iconRes = com.mahdiwafy.capsule.R.drawable.ic_phone,
+                    rotatedRow = true)
+                    .apply { setLevel(8, 11, animate = false) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            return box
+        }
+        val landRow = LinearLayout(themed).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            addView(landscapeCard(false), LinearLayout.LayoutParams(dp(70), dp(264)))
+            addView(landscapeCard(true), LinearLayout.LayoutParams(dp(106), dp(264)).apply {
+                marginStart = dp(16)
+            })
+        }
+        col.addView(landRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(20)
         })
         org.junit.Assert.assertEquals(40, vertical.percent)
         frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

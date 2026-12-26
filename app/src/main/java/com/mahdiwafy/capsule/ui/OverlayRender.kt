@@ -466,7 +466,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                     if (callActive) horizontalCallVolumeController().let { c ->
                         c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                     ew = minOf(dp(320), g.screenW - dp(24))
-                    eh = if (callActive) dp(76) else dp(44)
+                    eh = if (callActive) dp(84) else dp(48) // 36dp rows (1.4.32)
                 } else {
                     // 1.3.6: the island grows downward around the
                     // camera — camera strip on top, slider row(s)
@@ -478,8 +478,17 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                         c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
                     if (callActive) horizontalCallVolumeController().let { c ->
                         c.refreshFromSystem(); addTicker { c.syncFromSystem() } }
-                    ew = minOf(dp(264), g.screenW - dp(24))
-                    eh = camStrip + if (callActive) dp(70) else dp(38)
+                    ew = minOf(dp(com.mahdiwafy.capsule.core.VolumeLogic.LENGTH_DP), g.screenW - dp(24))
+                    // 1.4.32: Wafy — portrait volume looks good,
+                    // just extend it downward a little and make
+                    // the bar fatter: row 32 -> 36dp, track
+                    // 6 -> 10dp, so the card is camStrip + 42dp
+                    // (was +38), call camStrip + 78 (was +70).
+                    // Landscape is this pair swapped, growing
+                    // inward by the same 4/8dp.
+                    eh = camStrip + dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP) *
+                        (if (callActive) 2 else 1) +
+                        dp(com.mahdiwafy.capsule.core.VolumeLogic.BOTTOM_PAD_DP)
                 }
                 if (expandedHost.getChildAt(0) !== box) {
                     expandedHost.removeAllViews()
@@ -492,7 +501,8 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 if (compactRow.layoutParams.width <= 0) lockHost(compactRow, g.compactW, g.compactH)
                 // Rounded-rect card radius, never eh/2 (that made
                 // the dual-slider card a fat oval in 1.3.4).
-                animateTo(ew, eh, dp(if (g.landscape) 22 else 30).toFloat())
+                animateTo(ew, eh, dp(if (g.landscape) 22
+                    else com.mahdiwafy.capsule.core.VolumeLogic.RADIUS_DP).toFloat())
                 if (swap) fadeIn(expandedHost, morphOutHost)
             } else if (expandedId == IslandOverlay.TOOLS_ID && input == null) {
                 // Cached panel view: morph starts this frame, no rebuild.

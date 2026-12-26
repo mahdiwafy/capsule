@@ -120,6 +120,29 @@ class VolumeLogicTest {
         assertEquals(0, VolumeLogic.fractionToLevel(0.5f, 0))
     }
 
+    @Test fun islandVolumeGeometryOneSetBothOrientations() {
+        // 1.4.32 (Wafy: portrait volume good, extend downward a
+        // little, bar fatter; landscape identical rotated).
+        // Track 6 -> 10dp, row 32 -> 36dp: with a 28dp camera
+        // strip the card is 264x70dp single (was 264x66), call
+        // 264x106 (was 264x98); landscape swaps the pair.
+        assertEquals(10, VolumeLogic.TRACK_DP)
+        assertEquals(36, VolumeLogic.ROW_DP)
+        assertEquals(264, VolumeLogic.LENGTH_DP)
+        assertEquals(30, VolumeLogic.RADIUS_DP)
+        assertEquals(70, VolumeLogic.thicknessDp(28, callActive = false))
+        assertEquals(106, VolumeLogic.thicknessDp(28, callActive = true))
+        // Inside the slider, portrait insets both ways: icon
+        // centre 22, track 40 -> 264-54, percent edge 14 from
+        // trailing. Track length 170dp portrait AND landscape
+        // (vertical had its own 30/30 insets = 204dp track).
+        assertEquals(22, VolumeLogic.ICON_CENTER_DP)
+        assertEquals(40, VolumeLogic.TRACK_START_DP)
+        assertEquals(54, VolumeLogic.TRACK_END_INSET_DP)
+        assertEquals(14, VolumeLogic.PERCENT_EDGE_INSET_DP)
+        assertEquals(170, VolumeLogic.trackLengthDp())
+    }
+
     @Test fun flickWhileVolumeOpenExtendsNeverToggles() {
         // 1.4.8 landscape jiggle: shake tail retriggered the flick
         // while the pill was open and toggled it closed/open.

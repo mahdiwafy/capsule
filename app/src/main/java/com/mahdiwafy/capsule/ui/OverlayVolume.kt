@@ -76,9 +76,11 @@ internal fun IslandOverlay.horizontalVolumeBox(callActive: Boolean, topPadPx: In
     val box = horizontalVolumeBox ?: LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         addView(horizontalVolumeController().pill,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP)))
         addView(horizontalCallVolumeController().pill,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP)))
     }.also { horizontalVolumeBox = it }
     horizontalCallVolumeController().pill.isVisible = callActive
     box.setPadding(0, topPadPx, 0, dp(6))
@@ -91,6 +93,7 @@ internal fun IslandOverlay.sideVolumeController(): IslandOverlay.VolumeControlle
         stream = android.media.AudioManager.STREAM_MUSIC,
         label = "Media volume", iconRes = R.drawable.ic_volume,
         holdMs = { IslandOverlay.VOLUME_PILL_MS },
+        rotatedRow = true, // portrait row rotated (1.4.32)
     ).also { sideVolume = it }
 internal fun IslandOverlay.sideCallVolumeController(): IslandOverlay.VolumeController =
     sideCallVolume ?: this.VolumeController(
@@ -98,12 +101,14 @@ internal fun IslandOverlay.sideCallVolumeController(): IslandOverlay.VolumeContr
         stream = android.media.AudioManager.STREAM_VOICE_CALL,
         label = "Call volume", iconRes = R.drawable.ic_phone,
         holdMs = { IslandOverlay.VOLUME_PILL_MS },
+        rotatedRow = true,
     ).also { sideCallVolume = it }
 /**
  * Landscape volume = portrait volume rotated (1.4.31): the
  * portrait camera strip (top) becomes the strip on the camera
  * edge side, the slider row(s) sit inward of it at the same
- * 32dp row thickness, media row nearest the strip like portrait
+ * 36dp row thickness (1.4.32 fatter bar), media row nearest
+ * the strip like portrait
  * media above in-call. Camera-right mirrors padding + order.
  */
 internal fun IslandOverlay.sideVolumeBox(

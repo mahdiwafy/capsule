@@ -41,7 +41,15 @@ internal fun IslandOverlay.renderSide() {
         if (wasShowingContent) captureSideGhost()
         sideWrap.animate().cancel(); sideWrap.alpha = 1f
         sideWrap.visibility = View.VISIBLE
-        sideCol.isVisible = false; sideGhost.isVisible = false; sideBadge.isVisible = false
+        // 1.4.32: outgoing activity content stays live and
+        // fades out on portrait's outgoing curve while volume
+        // fades in (it used to vanish in one frame, leaving a
+        // black pill — half the ghost). It keeps its own final
+        // size and compact axis; finishSideFade hides it.
+        sideOutgoing = if (wasShowingContent) sideCol else null
+        sideVolumeTransition = true
+        sideCol.isVisible = wasShowingContent
+        sideGhost.isVisible = false; sideBadge.isVisible = false
         sideQueueNext = null; bindSideBubble()
         // 1.4.31 (Wafy: landscape volume = portrait volume
         // rotated, consistency — no landscape design of its
@@ -55,8 +63,13 @@ internal fun IslandOverlay.renderSide() {
         val camStrip = geo.compactH - dp(4)
         val (w, h) = com.mahdiwafy.capsule.core.PillGeometryLogic
             .volumeSizePx(
-                minOf(dp(264), geo.screenH - dp(24)),
-                camStrip + if (call) dp(70) else dp(38),
+                minOf(dp(com.mahdiwafy.capsule.core.VolumeLogic.LENGTH_DP), geo.screenH - dp(24)),
+                // 1.4.32: same +42/+78dp as portrait (36dp rows,
+                // fatter 10dp bar) — grows inward by the same
+                // 4/8dp portrait grows downward.
+                camStrip + dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP) *
+                    (if (call) 2 else 1) +
+                    dp(com.mahdiwafy.capsule.core.VolumeLogic.BOTTOM_PAD_DP),
                 landscape = true)
         val box = sideVolumeBox(call, camStrip, geo.camSideLeft)
         if (box.parent !== sidePill) {
@@ -86,11 +99,22 @@ internal fun IslandOverlay.renderSide() {
         sideBg.setColor(Color.BLACK)
         sideBg.setStroke(if (prefs.hairlineOutline) dp(1f) else 0,
             if (prefs.hairlineOutline) 0x33FFFFFF else Color.TRANSPARENT)
-        lockSide(w, h); animateSide(w, h)
+        // Incoming alpha starts on the fade curve NOW, before
+        // the first drawn frame (1.4.32): finishSideFade reset
+        // it to 1, so volume content flashed at full opacity
+        // clipped inside the still-compact pill, then dropped
+        // to the curve — a one-frame ghost slice of icon/track.
+        box.alpha = MorphLogic.sideContentAlpha(0f, sideSwapFade)
+        lockSide(w, h)
+        animateSide(w, h, radiusPx = dp(com.mahdiwafy.capsule.core.VolumeLogic.RADIUS_DP).toFloat())
         return
     }
     val wasVolume = sideVolumeBox?.isVisible == true
-    sideVolumeBox?.isVisible = false
+    // 1.4.32: leaving volume, the volume box stays live as the
+    // outgoing host and fades out while the activity fades in
+    // (hidden below if nothing shows / suppressed). It used to
+    // vanish in one frame.
+    if (!wasVolume) sideVolumeBox?.isVisible = false
     sideCol.isVisible = true
     // 1.4.29: while an ongoing item is expanded in the notch,
     // do NOT promote the next ongoing item into the sidepill.
@@ -130,6 +154,20 @@ internal fun IslandOverlay.renderSide() {
     if (sig == sideSig) return
     sideSig = sig
     if (!show || a == null) {
+        // 1.4.32: volume timing out with nothing ongoing
+        // shrinks back into the hole AS volume. Before, the
+        // box hid in one frame and sideCol (stale activity
+        // content) was set visible at the top of renderSide,
+        // so the shrink showed the old activity ghosting
+        // inside a still-thick pill, then it vanished.
+        if (wasVolume) {
+            sideCol.isVisible = false
+            sideOutgoing = sideVolumeBox; sideVolumeTransition = true
+            lastSideT = 0f
+        } else {
+            sideVolumeBox?.isVisible = false
+            sideOutgoing = null; sideVolumeTransition = false
+        }
         sideTickers.clear()
         sidePrivacyDot.isVisible = false
         sideQueueNext = null; bindSideBubble()
@@ -163,7 +201,11 @@ internal fun IslandOverlay.renderSide() {
             // the same spring, instead of vanishing mid-size.
             sideRetracting = true
             sideContentSpring.cancel(); sideMorphOverride = null
-            animateSide(sideCurW, geo.camD + dp(8)) {
+            // From volume, thickness shrinks back to compact
+            // too (portrait volume collapse shrinks both axes);
+            // from activity the thickness already is compact.
+            animateSide(if (wasVolume) geo.compactH else sideCurW,
+                geo.camD + dp(8)) {
                 if (sidePrimary == null || !geo.landscape || expandedId == sidePrimary?.id) {
                     sideWrap.visibility = View.INVISIBLE
                     sideCurH = 0; sideCurW = 0; setSideWindow(1, 1)
@@ -181,6 +223,10 @@ internal fun IslandOverlay.renderSide() {
         return
     }
     sideRetracting = false
+    // 1.4.32: volume -> activity crossfade (see volume entry).
+    sideOutgoing = if (wasVolume) sideVolumeBox else null
+    sideVolumeTransition = wasVolume
+    if (wasVolume) captureSideGhost()
     // Same-size swap (queue switch): snapshot before rebinding in place.
     if (((lastSideShownId != null && lastSideShownId != a.id) || wasVolume) &&
         sideWrap.visibility == View.VISIBLE && sideCol.width > 0) captureSideGhost()
@@ -365,6 +411,8 @@ internal fun IslandOverlay.renderSide() {
         child.layoutParams = lp
     }
     lockSide(w, h)
+    // Incoming alpha on the curve before first frame (1.4.32).
+    if (sideSwapFade) sideCol.alpha = MorphLogic.sideContentAlpha(0f, true)
     animateSide(w, h)
     if (tickers.isNotEmpty() || sideTickers.isNotEmpty()) startTicking() else stopTicking()
 }
@@ -375,7 +423,8 @@ internal fun IslandOverlay.lockSide(w: Int, h: Int) {
     sideCol.pivotX = w / 2f; sideCol.pivotY = h / 2f
 }
 
-internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = null) {
+internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
+                                       onEnd: (() -> Unit)? = null) {
     // 1.4.7 jiggle fix: retargeting the size the spring is
     // already heading to must be a no-op. Before, every periodic
     // refresh during a morph re-ran setSideWindow(target+slack)
@@ -404,6 +453,12 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
         else axisOf(if (sideCurW > 0) sideCurW else geo.compactH)
     sideFromW = if (sideCurW > 0) sideCurW else geo.compactH
     sideAxisToPx = axisOf(w)
+    // 1.4.32 radius endpoints: from wherever the radius
+    // visually is now, to the target (volume 30dp portrait
+    // card radius; activity pillRadius of its thickness).
+    sideFromRadiusPx = if (sideCurRadiusPx > 0f) sideCurRadiusPx
+        else pillRadius(if (sideCurW > 0) sideCurW else geo.compactH)
+    sideToRadiusPx = radiusPx ?: pillRadius(w)
     sideTargetW = w; sideTargetH = h; sideOnEnd = onEnd
     if (sideCurH <= 0) lastSideT = 0f
     sideFromH = if (sideCurH > 0) sideCurH else geo.camD + dp(8); sideToH = h
@@ -448,7 +503,10 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
             sideContentSpring.animateTo(1000f, response = 0.42f, dampingRatio = 0.82f,
                 speed = prefs.animSpeed) { finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null }
         } else {
-            sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f
+            // 1.4.32: also hide any outgoing host (volume box
+            // leaving at the same size) instead of leaving it
+            // visible over the settled pill.
+            finishSideFade()
             sideOnEnd?.invoke(); sideOnEnd = null
         }
         return
@@ -456,6 +514,9 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, onEnd: (() -> Unit)? = nu
     val expanding = h >= sideCurH
     sideContentSpring.cancel(); sideMorphOverride = null
     setSideWindow(max(sideCurW, w) + dp(24), max(sideCurH, h) + dp(36))
+    // Alpha/scale on the curve synchronously, before the first
+    // spring frame draws (1.4.32 first-frame flash).
+    applySideProgress()
     sideSpring.animateTo(
         w.toFloat(), h.toFloat(),
         response = if (expanding) 0.40f else 0.36f,
@@ -482,11 +543,26 @@ internal fun IslandOverlay.applySidePill(w: Int, h: Int) {
         else (sideBoxW - w) / 2
     val top = (sideBoxH - h) / 2
     val contentDx = (left + w / 2 - sideBoxW / 2).toFloat()
-    sideCol.translationX = contentDx
-    sideVolumeBox?.translationX = contentDx
+    sideContentDxPx = contentDx
+    // 1.4.32: the outgoing host stays centred on ITS axis
+    // (compact axis entering volume, volume axis leaving it),
+    // not dragged to the morphing clip centre; the incoming
+    // host rides the clip centre. applySideProgress adds the
+    // volume-transition translate offset on top for incoming.
+    val outgoingDx = (sideAxisFromPx - sideWindowXPx - sideBoxW / 2).toFloat()
+    sideCol.translationX = if (sideOutgoing === sideCol) outgoingDx else contentDx
+    sideVolumeBox?.translationX =
+        if (sideOutgoing === sideVolumeBox) outgoingDx else contentDx
     sideMorphRect.set(left, top, left + w, top + h)
     sidePill.clipBounds = sideMorphRect
-    sideBg.setMorph(sideMorphRect, pillRadius(w), squareTop = false) // shared roundness (1.4.21)
+    // 1.4.32: radius interpolates compact pillRadius -> volume
+    // 30dp (portrait card radius); pillRadius(w) alone gave
+    // 33dp single / 49dp call against portrait's fixed 30dp.
+    val rt = MorphLogic.sideMorphT(w, h, sideFromW, sideFromH, sideTargetW, sideTargetH)
+    sideCurRadiusPx = if (sideToRadiusPx > 0f)
+        MorphLogic.sideRadiusPx(rt, sideFromRadiusPx, sideToRadiusPx)
+        else pillRadius(w)
+    sideBg.setMorph(sideMorphRect, sideCurRadiusPx, squareTop = false)
     sidePill.invalidateOutline()
     sidePill.invalidate()
 }

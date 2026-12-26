@@ -486,6 +486,18 @@ class IslandOverlay(
     internal var sideFromW = 0
     internal var sideAxisFromPx = 0; internal var sideAxisToPx = 0
     internal var sideWindowXPx = 0
+    // 1.4.32: sidepill morph radius endpoints (volume = portrait
+    // 30dp card radius, activity = pillRadius), the live
+    // outgoing host for activity <-> volume crossfade (no
+    // bitmap), whether this morph is a volume transition
+    // (incoming rides portrait's scale/translate curve), and
+    // the clip-centre translation applySidePill computed so
+    // applySideProgress can add the rotated translate offset.
+    internal var sideFromRadiusPx = 0f; internal var sideToRadiusPx = 0f
+    internal var sideCurRadiusPx = 0f
+    internal var sideOutgoing: android.view.View? = null
+    internal var sideVolumeTransition = false
+    internal var sideContentDxPx = 0f
     internal var expandedId: String? = null
     internal var stickyPeekId: String? = null
     /** Horizontal volume pill is dropped below the camera (1.3.4); kept
@@ -1055,8 +1067,9 @@ class IslandOverlay(
         private val label: String,
         iconRes: Int,
         private val holdMs: () -> Long,
+        rotatedRow: Boolean = false,
     ) {
-        val pill = VolumePillView(ctx, vertical, prefs.hairlineOutline, touchPadDp, iconRes)
+        val pill = VolumePillView(ctx, vertical, prefs.hairlineOutline, touchPadDp, iconRes, rotatedRow)
         private val am = ctx.getSystemService(android.media.AudioManager::class.java)
         private var max = 15
         private var level = 0

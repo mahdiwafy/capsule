@@ -44,6 +44,10 @@ class VolumePillView(
     @Suppress("UNUSED_PARAMETER") outline: Boolean,
     touchPadDp: Int = 8,
     iconRes: Int = R.drawable.ic_volume,
+    /** Landscape island slider: the portrait row rotated, with
+     *  the portrait insets (1.4.32). The tools-panel vertical
+     *  pill keeps its own compact insets. */
+    val rotatedRow: Boolean = false,
 ) : View(ctx) {
 
     /** Kept for callers that sized touch room around the old pill. */
@@ -80,7 +84,11 @@ class VolumePillView(
 
     // Cached dp geometry (no dp() math in onDraw).
     private val iconSize = ctx.dp(18)
-    private val trackThick = ctx.dp(6).toFloat()
+    // 1.4.32 (Wafy: "bar nya dibuat lebih gendut"): 6 -> 10dp,
+    // portrait and landscape alike; the row grew 32 -> 36dp to
+    // hold it, which is the small downward extension he asked
+    // for. Panel pill shares the fatter bar too.
+    private val trackThick = ctx.dp(com.mahdiwafy.capsule.core.VolumeLogic.TRACK_DP).toFloat()
     private val trackRadius = trackThick / 2f
     // Horizontal row: icon centre, track ends, percent right edge.
     private val hIconCx = ctx.dp(22).toFloat()
@@ -101,7 +109,11 @@ class VolumePillView(
 
     /** Length of the drawn track: a full-track drag = 0→100%. */
     fun dragSpanPx(): Float = if (vertical) {
-        (height - vTrackStart - vTrackEndInset).coerceAtLeast(1f)
+        // Rotated island slider: same drawn track length (and so
+        // the same relative-drag mapping) as portrait.
+        if (rotatedRow) (height - context.dp(com.mahdiwafy.capsule.core.VolumeLogic.TRACK_START_DP)
+            - context.dp(com.mahdiwafy.capsule.core.VolumeLogic.TRACK_END_INSET_DP)).toFloat().coerceAtLeast(1f)
+        else (height - vTrackStart - vTrackEndInset).coerceAtLeast(1f)
     } else {
         (width - hTrackStart - hTrackEndInset).coerceAtLeast(1f)
     }
@@ -142,8 +154,17 @@ class VolumePillView(
         val iconCy: Float
         if (vertical) {
             val cx = width / 2f
-            val top = vTrackStart
-            val bottom = height - vTrackEndInset
+            // Rotated row (1.4.32): portrait insets along the
+            // pill axis — icon centre 22dp from the leading end,
+            // track 40dp from leading to 54dp from trailing,
+            // percent edge 14dp from trailing. The panel pill
+            // keeps its compact 14/30/30/14.
+            val leadTrack = if (rotatedRow)
+                context.dp(com.mahdiwafy.capsule.core.VolumeLogic.TRACK_START_DP).toFloat() else vTrackStart
+            val trailTrack = if (rotatedRow)
+                context.dp(com.mahdiwafy.capsule.core.VolumeLogic.TRACK_END_INSET_DP).toFloat() else vTrackEndInset
+            val top = if (leadingAtBottom) trailTrack else leadTrack
+            val bottom = height - if (leadingAtBottom) leadTrack else trailTrack
             track.set(cx - trackThick / 2f, top, cx + trackThick / 2f, bottom)
             canvas.drawRoundRect(track, trackRadius, trackRadius, trackPaint)
             if (f > 0f) {
@@ -161,10 +182,20 @@ class VolumePillView(
                 canvas.drawRoundRect(fillRect, trackRadius, trackRadius, fillPaint)
             }
             iconCx = cx
-            iconCy = if (leadingAtBottom) height - vIconCy else vIconCy
+            val iconInset = if (rotatedRow)
+                context.dp(com.mahdiwafy.capsule.core.VolumeLogic.ICON_CENTER_DP).toFloat() else vIconCy
+            iconCy = if (leadingAtBottom) height - iconInset else iconInset
             textPaint.textAlign = Paint.Align.CENTER
-            val pctCy = if (leadingAtBottom) vPctBottomInset
-                else height - vPctBottomInset
+            // Portrait percent is right-aligned 14dp from the
+            // trailing edge, so its centre sits 14 + textWidth/2
+            // from that edge; rotated, the same centre distance
+            // from the trailing end (text stays upright/readable).
+            val pctInset = if (rotatedRow)
+                context.dp(com.mahdiwafy.capsule.core.VolumeLogic.PERCENT_EDGE_INSET_DP).toFloat() +
+                    textPaint.measureText(percentText) / 2f
+                else vPctBottomInset
+            val pctCy = if (leadingAtBottom) pctInset
+                else height - pctInset
             val baseline = pctCy -
                 (textPaint.descent() + textPaint.ascent()) / 2f
             canvas.drawText(percentText, cx, baseline, textPaint)

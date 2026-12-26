@@ -367,18 +367,55 @@ internal fun IslandOverlay.rectOnScreen(v: View): FloatArray {
  *  rotated text at once (duplicate/stretch), and scaleY<1
  *  squeezed the vertical text during every morph. */
 internal fun IslandOverlay.applySideProgress() {
-    val d = sideToH - sideFromH
+    // 1.4.32: progress projected over both axes like portrait
+    // (length-only jumped for a long compact pill entering
+    // volume, whose length barely changes).
     val rawT = sideMorphOverride
-        ?: if (d == 0) 1f else ((sideCurH - sideFromH).toFloat() / d).coerceIn(0f, 1f)
+        ?: MorphLogic.sideMorphT(sideCurW, sideCurH, sideFromW, sideFromH,
+            sideTargetW, sideTargetH)
     val t = max(rawT, lastSideT).also { lastSideT = it }
     if (sideRetracting) {
-        sideCol.alpha = 1f - smooth(0f, 0.72f, t)
-        sideCol.scaleX = 1f; sideCol.scaleY = 1f
+        // Fade whichever host is showing (activity, or volume
+        // timing out with nothing ongoing — 1.4.32).
+        val a = 1f - smooth(0f, 0.72f, t)
+        sideCol.alpha = a; sideCol.scaleX = 1f; sideCol.scaleY = 1f
+        sideVolumeBox?.let { it.alpha = a; it.scaleX = 1f; it.scaleY = 1f }
         return
     }
     val alpha = MorphLogic.sideContentAlpha(t, sideSwapFade)
-    sideCol.alpha = alpha; sideCol.scaleX = 1f; sideCol.scaleY = 1f
-    sideVolumeBox?.let { it.alpha = alpha; it.scaleX = 1f; it.scaleY = 1f }
+    // Incoming host: whichever of sideCol / volume box is not
+    // the outgoing one. Outgoing fades on portrait's outgoing
+    // curve, live at its own size/axis — no bitmap, no
+    // duplicate, and no one-frame vanish (1.4.32).
+    val incoming: View? = if (expandedId == IslandOverlay.VOLUME_ID) sideVolumeBox else sideCol
+    val outgoing = sideOutgoing
+    // Volume transition rides portrait's incoming curve
+    // rotated: scale 0.94 -> 1 about the camera edge and a
+    // 7dp inward offset settling to 0 (portrait: pivot top,
+    // translateY +7 -> 0). Plain activity morphs keep the
+    // 1.4.30 no-scale rule for rotated text.
+    val scale = if (sideVolumeTransition) 0.94f + 0.06f * t else 1f
+    val inward = if (sideVolumeTransition)
+        (1f - t) * dp(7).toFloat() * (if (geo.camSideLeft) 1f else -1f) else 0f
+    for (host in listOfNotNull(sideCol, sideVolumeBox)) {
+        when (host) {
+            outgoing -> {
+                host.alpha = MorphLogic.sideOutgoingAlpha(t)
+                host.scaleX = 1f; host.scaleY = 1f
+            }
+            incoming -> {
+                host.alpha = alpha
+                host.scaleX = scale; host.scaleY = scale
+                if (sideVolumeTransition) {
+                    host.pivotX = if (geo.camSideLeft) 0f
+                        else (host.layoutParams?.width?.takeIf { it > 0 } ?: host.width).toFloat()
+                    host.pivotY = host.height / 2f
+                    host.translationX = sideContentDxPx + inward
+                }
+            }
+            else -> { host.alpha = alpha; host.scaleX = 1f; host.scaleY = 1f }
+        }
+    }
 }
 
 /** Mark a same-size content swap: incoming content fades in
@@ -394,6 +431,11 @@ internal fun IslandOverlay.captureSideGhost() {
 internal fun IslandOverlay.finishSideFade() {
     sideContentSpring.cancel(); sideMorphOverride = null; lastSideT = 0f
     sideSwapFade = false
+    // 1.4.32: outgoing host leaves now (settle / interrupt),
+    // incoming resets to identity. Callers that immediately
+    // start a new swap re-show what they need.
+    sideOutgoing?.let { it.isVisible = false }
+    sideOutgoing = null; sideVolumeTransition = false
     sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f
     sideVolumeBox?.let { it.alpha = 1f; it.scaleX = 1f; it.scaleY = 1f }
     sideGhost.isVisible = false; sideGhost.alpha = 1f
