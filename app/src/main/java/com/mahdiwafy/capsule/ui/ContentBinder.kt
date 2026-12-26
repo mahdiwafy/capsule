@@ -169,7 +169,8 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 // fixed minimum forced the text itself to clip ("Answe").
                 minWidth = dp(88)
                 setPadding(dp(20), 0, dp(20), 0)
-                background = rounded(Colors.GREEN, 999f)
+                // Capsule: radius exactly half the height (1.4.46).
+                background = rounded(Colors.GREEN, size / 2f)
                 // No ripple foreground: its mask covered the label in renders.
                 contentDescription = text
                 tag = "morph-answer"
@@ -235,7 +236,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             a.image != null && !host.hideContent(a) -> {
                 iv.setImageBitmap(a.image)
                 iv.scaleType = ImageView.ScaleType.CENTER_CROP
-                iv.clipRound(if (a.kind == Kind.MEDIA) dp(7).toFloat() else -1f)
+                iv.clipRound(if (a.kind == Kind.MEDIA) size * com.mahdiwafy.capsule.core.CornerRadius.artwork(1f) else -1f)
             }
             a.icon != null && a.tintIcon -> {
                 iv.setImageDrawable(a.icon.copy())
@@ -369,6 +370,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             setImageResource(res); setColorFilter(pal.fg)
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
+            clipToOutline = true // ripple mask (24dp) never leaks past the circle
             contentDescription = cmd.name
             setOnClickListener { host.media(a, cmd) }
         }.also { controls.addView(it, LinearLayout.LayoutParams(sz, sz).apply { marginStart = dp(14); marginEnd = dp(14) }) }
@@ -379,7 +381,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         return box
     }
 
-    private fun actionButton(act: IslandAction, a: IslandActivity?): View = TextView(ctx).apply {
+    private fun actionButton(act: IslandAction, a: IslandActivity?, heightDp: Int = 36): View = TextView(ctx).apply {
         text = act.title
         setTextColor(if (act.style == ActionStyle.NORMAL) pal.fg else Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -391,7 +393,10 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             ActionStyle.NEGATIVE -> Colors.RED
             ActionStyle.NORMAL -> pal.surface
         }
-        background = rounded(bg, dp(20).toFloat())
+        // Bottom row of the expanded card: concentric would be
+        // 34-14=20dp, capped at the pill radius height/2 (1.4.46).
+        background = rounded(bg, dp(com.mahdiwafy.capsule.core.CornerRadius.nestedCapped(34f, 14f, heightDp.toFloat()).toInt()).toFloat())
+        clipToOutline = true
         tag = when (act.style) {
             ActionStyle.POSITIVE -> "morph-answer"
             ActionStyle.NEGATIVE -> "morph-decline"
@@ -409,7 +414,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             text = t; setTextColor(if (highlight) Color.WHITE else pal.fg); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(220)
             gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0)
-            background = rounded(if (highlight) accent else pal.surface, dp(18).toFloat())
+            background = rounded(if (highlight) accent else pal.surface, dp(16).toFloat()) // pill: 32dp chip / 2
             onClick?.let { c -> setOnClickListener { c() } }
         }.also { row.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply { marginEnd = dp(6) }) }
         val list = input.suggestions
@@ -428,7 +433,8 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             setHintTextColor(pal.fg3)
             setTextColor(pal.fg)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            background = rounded(pal.surface, dp(22).toFloat())
+            background = rounded(pal.surface, dp(22).toFloat()) // pill: 44dp row / 2
+            clipToOutline = true
             setPadding(dp(16), 0, dp(16), 0)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
@@ -546,7 +552,10 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             if (fillHeight) gravity = Gravity.CENTER_VERTICAL
-            background = rounded(pal.surface, dp(18).toFloat())
+            // Concentric with the panel card: 34dp outer - 12dp panel
+            // padding = 22dp (was 18, corner gap pinched; 1.4.46).
+            background = rounded(pal.surface, dp(com.mahdiwafy.capsule.core.CornerRadius.panelInfoCard().toInt()).toFloat())
+            clipToOutline = true
             foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             minimumHeight = dp(64)
@@ -599,10 +608,10 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         }
         val acts = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         if (!locked && entries.isNotEmpty()) {
-            acts.addView(actionButton(IslandAction("Clear all", style = ActionStyle.NORMAL, onClick = { host.inboxAction("clear") }), null),
+            acts.addView(actionButton(IslandAction("Clear all", style = ActionStyle.NORMAL, onClick = { host.inboxAction("clear") }), null, heightDp = 40),
                 LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
         }
-        acts.addView(actionButton(IslandAction("See all", onClick = { host.inboxAction("all") }), null), LinearLayout.LayoutParams(0, dp(40), 1f))
+        acts.addView(actionButton(IslandAction("See all", onClick = { host.inboxAction("all") }), null, heightDp = 40), LinearLayout.LayoutParams(0, dp(40), 1f))
         col.addView(acts, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         return col
     }

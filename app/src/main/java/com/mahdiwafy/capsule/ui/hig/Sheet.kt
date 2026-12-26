@@ -104,7 +104,7 @@ object Sheet {
                 hig.dp(24).toFloat(), hig.dp(24).toFloat(), hig.dp(24).toFloat(), hig.dp(24).toFloat(),
                 0f, 0f, 0f, 0f)
         }
-        val root = FrameLayout(a).apply { background = cardBg; addView(column) }
+        val root = FrameLayout(a).apply { background = cardBg; clipToOutline = true; addView(column) }
         dialog.setContentView(root)
         dialog.setCancelable(cancelable)
         dialog.setCanceledOnTouchOutside(cancelable)

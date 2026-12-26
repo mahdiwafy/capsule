@@ -107,7 +107,7 @@ class IslandPreview(
                 listOf("Reply", "Mark read", "Open").forEach { t ->
                     acts.addView(label(t, 13f, Color.WHITE).apply {
                         gravity = Gravity.CENTER; setPadding(dp(14), dp(6), dp(14), dp(6))
-                        background = GradientDrawable().apply { setColor(0xFF2C2C2E.toInt()); cornerRadius = dp(16).toFloat() }
+                        background = GradientDrawable().apply { setColor(0xFF2C2C2E.toInt()); cornerRadius = dp(14).toFloat() } // pill, concentric-capped (1.4.46)
                     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
                 }
                 pill.addView(acts)

@@ -40,6 +40,8 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Window overlay + touch/gesture forwarding | `ui/OverlayTouch.kt` (listener gesture ada di `IslandOverlay.kt`) |
 | Expand/collapse/peek timing, hold notifikasi | `ui/OverlayExpand.kt` |
 | Preview kustomisasi di punch hole asli | `ui/OverlayPreview.kt`, `core/CustomizePreview.kt` |
+| Corner radius konsentris (nested = luar - padding, pill = tinggi/2) |  (murni, 1.4.46) |
+| Corner radius konsentris (nested = luar - padding, pill = tinggi/2) | `core/CornerRadius.kt` (murni, 1.4.46) |
 | Warna/opacity/outline/idle pill | `ui/OverlayLook.kt`, `ui/Theme.kt` |
 | Tools panel, weather/agenda/inbox card, digest, inline input, launch | `ui/OverlayActions.kt` |
 | Background pill/notch (drawable morph) | `ui/OverlayDrawables.kt` |

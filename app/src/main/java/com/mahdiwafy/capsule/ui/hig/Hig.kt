@@ -34,7 +34,9 @@ import com.google.android.material.slider.Slider
  * with Android controls and no Apple assets. Dark/light follow the system
  * through values/ + values-night/; the accent is the same blue everywhere.
  *
- * Tokens: page inset 20dp · section radius 16dp · row min-height 52dp ·
+ * Tokens: page inset 20dp · section radius 16dp (tile 8dp semantic,
+ * row padding 16/11dp is not uniform so exact concentricity on both
+ * axes is impossible - see CornerRadius, 1.4.46) · row min-height 52dp ·
  * row padding 16/11dp · icon tile 30dp radius 8dp · section gap 26dp.
  * Copy rule: short labels; a footer/subtitle is at most one short line.
  */
@@ -351,7 +353,7 @@ class Hig(val ctx: Context) {
         }
         title?.let { box.addView(text(it, Style.BODY, lines = 1).apply { setPadding(0, 0, 0, dp(10)) }) }
         val track = FrameLayout(ctx).apply {
-            background = rounded(fill, 10)
+            background = rounded(fill, 10) // concentric: thumb 8 + 2dp padding
             setPadding(dp(2), dp(2), dp(2), dp(2))
         }
         val thumb = View(ctx).apply {

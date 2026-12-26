@@ -36,7 +36,15 @@ class CatchUpSheet(
 
     val root: View = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = hig.rounded(hig.bg, 12)
+        // Sheet shape like Hig Sheet (1.4.46): 24dp top corners
+        // merging into the bottom edge, children clipped to it.
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(hig.bg)
+            cornerRadii = floatArrayOf(
+                hig.dp(24).toFloat(), hig.dp(24).toFloat(), hig.dp(24).toFloat(), hig.dp(24).toFloat(),
+                0f, 0f, 0f, 0f)
+        }
+        clipToOutline = true
         // Grabber.
         addView(View(ctx).apply { background = hig.rounded(hig.separator, 3); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
             LinearLayout.LayoutParams(hig.dp(36), hig.dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = hig.dp(6) })

@@ -27,14 +27,16 @@ class TabBar(private val hig: Hig, private val items: List<Pair<String, Int>>, p
         private set
 
     init {
-        background = hig.roundedStroke(hig.color(R.color.hig_bar), 34, hig.separator)
+        // Concentric (1.4.46): indicator pill 54dp/2=27 + 5dp padding
+        // = 32dp outer (was 34 outer / 28 inner, gap pinched 1dp).
+        background = hig.roundedStroke(hig.color(R.color.hig_bar), 32, hig.separator)
         elevation = hig.dp(10).toFloat()
         clipToOutline = true
         outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         minimumHeight = hig.dp(66)
         setPadding(hig.dp(5), hig.dp(5), hig.dp(5), hig.dp(5))
 
-        indicator.background = hig.rounded(hig.fill, 28)
+        indicator.background = hig.rounded(hig.fill, 27)
         addView(indicator, LayoutParams(0, hig.dp(54), Gravity.CENTER_VERTICAL))
 
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -43,7 +45,7 @@ class TabBar(private val hig: Hig, private val items: List<Pair<String, Int>>, p
                 minimumHeight = hig.dp(54)
                 background = android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(0x1F808080), null,
-                    hig.rounded(0xFFFFFFFF.toInt(), 28))
+                    hig.rounded(0xFFFFFFFF.toInt(), 27))
                 setOnClickListener { if (selected != i) { select(i); onSelect(i) } }
                 isClickable = true; contentDescription = label
             }
