@@ -201,6 +201,14 @@ package + baris registrasinya.
 - Per-frame morph tidak boleh layout/alokasi: pill dilayout sekali per
   morph, per frame hanya clip/translation/drawable rect.
 - Sensor shake jangan di main thread (1.4.13: background thread + batching).
+- Shake reliable (1.4.36, Wafy >75% shake tidak bekerja): roll flick
+  orientation-agnostic (lateral = sumbu bidang layar tegak lurus gravity;
+  hard-code x/upright-y lama bikin roll mati di landscape), dua sample
+  qualifying di sudut tilt memicu tanpa hold stabil (flick asli snap
+  back), gravity hanya dari sample ~1 g linear kecil (tilt awal menyeret
+  estimasi = sudut terukur menyusut), guard angle-rate + bobbing sumbu
+  gravity + riwayat strong-motion 500 ms untuk jalan/sway/bump/game.
+  Jangan naikkan threshold Normal lagi tanpa trace test lemah/sedang/kuat.
 - Nilai setting lama dari backup versi lama harus aman dibaca (clamp/snap),
   key lama yang sudah tidak dipakai diabaikan saja.
 

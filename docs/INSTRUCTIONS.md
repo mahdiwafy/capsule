@@ -43,7 +43,16 @@ Jangan klaim QC lolos.
   boleh mengunci/menutupi kontrol settings). Flick saat volume
   sudah terbuka hanya memperpanjang timer, tidak men-toggle tutup
   (ekor shake memicu ulang = jiggle landscape 1.4.7); pill diam,
-  hanya fill yang berubah.
+  hanya fill yang berubah. Shake reliable (1.4.36, Wafy >75% shake
+  tidak bekerja): satu flick sideways wajar harus terdeteksi konsisten
+  portrait + dua landscape — roll orientation-agnostic (lateral =
+  sumbu bidang layar tegak lurus gravity, bukan x/upright-y saja),
+  dua sample qualifying di sudut tilt memicu (flick asli snap back,
+  bukan hold stabil), gravity hanya dipelajari dari sample ~1 g
+  linear kecil; guard jalan/bump/tilt lambat/gerak game biasa tetap
+  (angle-rate, bobbing sumbu gravity, riwayat strong-motion).
+  Sensor 50 Hz background thread + batching FIFO, screen-on +
+  unlocked saja, hemat baterai.
 - Hide in landscape default NONAKTIF (opt-in saja).
 - Panel satu halaman, info kiri, slider kanan, tanpa scroll.
 - Animasi Apple cepat di awal lambat di akhir, smooth di A51.

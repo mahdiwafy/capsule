@@ -47,18 +47,27 @@ import kotlin.math.sqrt
  *  - [COOLDOWN_MS] after a trigger, so one flick shows the panel once.
  *
  * Sensitivity presets (reversal peak/reverse/jerk · roll peak/jerk/angle):
- *  1 Hard   10.5/6.0 m/s², 105 m/s³ · 6.5 m/s², 60 m/s³, 36° — deliberate
- *  2 Normal  7.0/4.0 m/s²,  70 m/s³ · 4.8 m/s², 40 m/s³, 28° — easy flick
- *  3 Light   4.8/2.6 m/s²,  50 m/s³ · 3.6 m/s², 28 m/s³, 22° — truly light:
- *            a quick ~25° tilt to one side is enough
+ *  1 Hard    9.5/5.5 m/s²,  90 m/s³ · 5.2 m/s², 52 m/s³, 32° — deliberate
+ *  2 Normal  5.8/3.0 m/s²,  55 m/s³ · 3.4 m/s², 32 m/s³, 22° — easy flick
+ *  3 Light   4.2/2.2 m/s²,  42 m/s³ · 2.9 m/s², 24 m/s³, 18° — truly light
+ *
+ * 1.4.36 reliability (Wafy: >75% of shakes did nothing): the roll path
+ * required gravity along +y, so it was dead in landscape; it also needed
+ * a stable 40 ms hold at the tilted angle, but a real flick snaps back
+ * instead of holding, and the quiet-baseline gate decayed so slowly that
+ * gaming motion blocked candidates long after. Roll is now orientation-
+ * agnostic (lateral = screen-plane axis perpendicular to gravity), two
+ * qualifying samples at the angle fire (no stability demand), thresholds
+ * above are lower, baseline decays faster, cooldown is shorter. Walking /
+ * bump / slow-tilt guards are unchanged in kind and unit-tested.
  */
 class ShakeDetector(sensitivity: Int = 2) {
     var sensitivity: Int = sensitivity.coerceIn(1, 3)
-        set(v) { field = v.coerceIn(1, 3); reset() }
+        set(v) { val nv = v.coerceIn(1, 3); if (nv != field) { field = nv; reset() } }
 
     private data class Preset(
         val peak: Float, val reverse: Float, val jerk: Float,
-        val rollPeak: Float, val rollJerk: Float, val rollAngle: Float,
+        val rollPeak: Float, val rollJerk: Float, val rollAngle: Float, val rollRate: Float,
     )
     // Cached: feed() runs at 50 Hz, so no Preset allocation per sample.
     private val preset: Preset get() = PRESETS[sensitivity]
@@ -71,22 +80,25 @@ class ShakeDetector(sensitivity: Int = 2) {
     private var havePrev = false
     /** EMA of linear magnitude while idle: high while walking/moving. */
     private var baseline = 0f
+    private var lastStrongMotionAt = Long.MIN_VALUE / 2
 
     // Candidate flick state.
     private var candStart = -1L
     private var peakX = 0f; private var peakY = 0f; private var peakZ = 0f
     private var peakMag = 0f
     private var maxJerk = 0f
-    /** When the tilted-at-~1 g hold started (ms); -1 = not holding. */
+    /** When the first qualifying tilted sample landed (ms); -1 = none. */
     private var rollHoldSince = -1L
     private var rollHoldSamples = 0
-    private var prevRollAngle = 0f
+    private var prevRollAngle = -1f
+    private var maxRollRate = 0f
+    private var maxGravityLinear = 0f
 
     private var lastTriggerAt = Long.MIN_VALUE / 2
 
     fun reset() {
         candStart = -1L; peakMag = 0f; maxJerk = 0f; rollHoldSince = -1L; rollHoldSamples = 0
-        haveGravity = false; havePrev = false; baseline = 0f; lastAt = -1L
+        haveGravity = false; havePrev = false; baseline = 0f; lastAt = -1L; lastStrongMotionAt = Long.MIN_VALUE / 2
     }
 
     /** Feed one accelerometer sample (m/s², gravity included). True = flick. */
@@ -100,8 +112,16 @@ class ShakeDetector(sensitivity: Int = 2) {
         // Freeze gravity during a candidate so the flick itself does not
         // drag the estimate (and shrink its own linear acceleration).
         if (candStart < 0L) {
-            val a = dtMs / (dtMs + GRAVITY_TAU_MS)
-            gx += a * (x - gx); gy += a * (y - gy); gz += a * (z - gz)
+            // Only learn gravity from near-1 g, low-linear samples: a
+            // starting tilt otherwise drags the estimate with it and
+            // shrinks its own measured angle below threshold (a main
+            // 1.4.36 miss), and walking bob pollutes it too.
+            val raw0 = sqrt(x * x + y * y + z * z)
+            val lin0 = sqrt((x - gx) * (x - gx) + (y - gy) * (y - gy) + (z - gz) * (z - gz))
+            if (raw0 in (GRAVITY * 0.9f)..(GRAVITY * 1.1f) && lin0 < 2f) {
+                val a = dtMs / (dtMs + GRAVITY_TAU_MS)
+                gx += a * (x - gx); gy += a * (y - gy); gz += a * (z - gz)
+            }
         }
         val lx = x - gx; val ly = y - gy; val lz = z - gz
         val mag = sqrt(lx * lx + ly * ly + lz * lz)
@@ -110,6 +130,7 @@ class ShakeDetector(sensitivity: Int = 2) {
             sqrt(dx * dx + dy * dy + dz * dz) / (dtMs / 1000f)
         } else 0f
         prevLx = lx; prevLy = ly; prevLz = lz; havePrev = true
+        if (mag >= STRONG_MOTION_MAG && candStart >= 0L) lastStrongMotionAt = atMs
 
         if (atMs - lastTriggerAt < COOLDOWN_MS) { candStart = -1L; return false }
         val p = preset
@@ -117,13 +138,17 @@ class ShakeDetector(sensitivity: Int = 2) {
         if (candStart < 0L) {
             // Start a candidate only from a fairly quiet hold (not walking)
             // and only for a mostly-sideways push (not vertical bobbing).
+            // Walking sway dips quiet between steps but had strong
+            // motion <500 ms ago; a real flick starts from a quiet hold.
             if (mag >= minOf(p.peak, p.rollPeak) * START_RATIO && baseline < QUIET_BASELINE &&
+                atMs - lastStrongMotionAt > STRONG_MOTION_QUIET_MS &&
                 isSideways(lx, ly, lz, mag)) {
                 candStart = atMs; peakX = lx; peakY = ly; peakZ = lz; peakMag = mag; maxJerk = jerk
-                rollHoldSince = -1L; rollHoldSamples = 0
+                rollHoldSince = -1L; rollHoldSamples = 0; prevRollAngle = -1f; maxRollRate = 0f; maxGravityLinear = 0f
             } else {
                 baseline += baselineAlpha(dtMs, mag) * (mag - baseline)
             }
+            if (mag >= STRONG_MOTION_MAG) lastStrongMotionAt = atMs
             return false
         }
 
@@ -133,6 +158,13 @@ class ShakeDetector(sensitivity: Int = 2) {
             return false
         }
         if (jerk > maxJerk) maxJerk = jerk
+        // Walking sway bobs along gravity (several m/s²); a pure tilt
+        // only has the small chord component g(1-cos angle) there.
+        val gMag0 = sqrt(gx * gx + gy * gy + gz * gz)
+        if (gMag0 > 0.1f) {
+            val alongG = kotlin.math.abs((lx * gx + ly * gy + lz * gz) / gMag0)
+            if (alongG > maxGravityLinear) maxGravityLinear = alongG
+        }
         if (mag > peakMag) { peakMag = mag; peakX = lx; peakY = ly; peakZ = lz }
 
         // Roll flick: one-sided sideways tilt, no reversal needed. The
@@ -145,34 +177,44 @@ class ShakeDetector(sensitivity: Int = 2) {
         val cosAngle = if (rawMag > 0.1f && gMag > 0.1f)
             ((x * gx + y * gy + z * gz) / (rawMag * gMag)).coerceIn(-1f, 1f) else 1f
         val angleDeg = Math.toDegrees(kotlin.math.acos(cosAngle.toDouble())).toFloat()
-        val lateral = peakMag > 0f && kotlin.math.abs(peakX) >= LATERAL_RATIO * peakMag
-        val uprightStart = gMag > 0.1f && kotlin.math.abs(gy) >= UPRIGHT_RATIO * gMag
-        if (peakMag >= p.rollPeak && maxJerk >= p.rollJerk && lateral && uprightStart &&
-            angleDeg >= p.rollAngle && rawMag in (GRAVITY * 0.85f)..(GRAVITY * 1.15f)) {
-            // Angle must be settling, not sweeping through (walking sway
-            // passes the threshold at speed; a held tilt stays put).
-            // Time-based hold (~40 ms at 50 Hz = 2-3 samples): the old
-            // 3 samples at 25 Hz cost ~120 ms before the panel even
-            // started morphing; 40 ms still rejects a bump's swing.
-            if (rollHoldSince < 0L ||
-                kotlin.math.abs(angleDeg - prevRollAngle) > ROLL_STABLE_DEG) {
-                rollHoldSince = atMs; rollHoldSamples = 1
-            } else rollHoldSamples++
-            prevRollAngle = angleDeg
-            if (rollHoldSamples >= 2 && atMs - rollHoldSince >= ROLL_HOLD_MS &&
+        if (prevRollAngle >= 0f) {
+            val rate = kotlin.math.abs(angleDeg - prevRollAngle) / (dtMs / 1000f)
+            if (rate > maxRollRate) maxRollRate = rate
+        }
+        prevRollAngle = angleDeg
+        // Lateral axis follows orientation: portrait gravity is along y
+        // and a sideways flick peaks in x; landscape gravity is along x
+        // and the same screen-sideways flick peaks in y. The old code
+        // hard-coded x + upright-y, so roll could never fire landscape.
+        val lateralPeak = if (kotlin.math.abs(gy) >= kotlin.math.abs(gx)) peakX else peakY
+        val lateral = peakMag > 0f && kotlin.math.abs(lateralPeak) >= LATERAL_RATIO * peakMag
+        val inScreenPlane = gMag > 0.1f && kotlin.math.abs(gz) <= SCREEN_PLANE_RATIO * gMag
+        if (peakMag >= p.rollPeak && maxJerk >= p.rollJerk && lateral && inScreenPlane &&
+            angleDeg >= p.rollAngle && maxRollRate >= p.rollRate && maxGravityLinear <= GRAVITY * (1f - cosAngle) + MAX_GRAVITY_LINEAR_EXTRA && rawMag in (GRAVITY * 0.85f)..(GRAVITY * 1.15f)) {
+            // Two qualifying samples at the angle fire — a real flick
+            // snaps back, it does not hold still for 40 ms (the old
+            // stable-hold demand was the main miss). A deep overshoot
+            // (angle well past threshold) fires on one sample. Samples
+            // must be consecutive-qualifying: a bump swinging through
+            // with raw magnitude far from 1 g resets the count.
+            if (rollHoldSince < 0L) { rollHoldSince = atMs; rollHoldSamples = 1 }
+            else rollHoldSamples++
+            val deep = angleDeg >= p.rollAngle + DEEP_ROLL_EXTRA_DEG
+            if ((deep || rollHoldSamples >= 2) &&
                 rollHoldSince - candStart <= ROLL_MAX_CAND_AGE_MS) {
                 lastTriggerAt = atMs
                 candStart = -1L; peakMag = 0f; maxJerk = 0f
                 rollHoldSince = -1L; rollHoldSamples = 0
                 return true
             }
-        } else if (angleDeg < p.rollAngle * 0.7f) {
+        } else {
             rollHoldSince = -1L; rollHoldSamples = 0
         }
 
         // Reversal: acceleration now points back along the peak direction.
         val projection = if (peakMag > 0f) (lx * peakX + ly * peakY + lz * peakZ) / peakMag else 0f
-        if (peakMag >= p.peak && projection <= -p.reverse && maxJerk >= p.jerk) {
+        if (peakMag >= p.peak && projection <= -p.reverse && maxJerk >= p.jerk &&
+            atMs - candStart <= REVERSAL_MAX_CAND_AGE_MS) {
             lastTriggerAt = atMs
             candStart = -1L; peakMag = 0f; maxJerk = 0f
             rollHoldSince = -1L; rollHoldSamples = 0
@@ -188,7 +230,7 @@ class ShakeDetector(sensitivity: Int = 2) {
      *  the quiet gate between steps and fake a held tilt. */
     private fun baselineAlpha(dtMs: Long, mag: Float): Float {
         val tau = if (mag > baseline) BASELINE_RISE_TAU_MS else BASELINE_FALL_TAU_MS
-        return dtMs / (dtMs + tau)
+        return minOf(dtMs, 40L) / (minOf(dtMs, 40L) + tau)
     }
 
     /** Peak direction mostly perpendicular to gravity (a sideways flick). */
@@ -201,30 +243,34 @@ class ShakeDetector(sensitivity: Int = 2) {
 
     companion object {
         const val GRAVITY = 9.81f
-        const val WINDOW_MS = 650L
-        const val COOLDOWN_MS = 1_500L
+        const val WINDOW_MS = 800L
+        const val COOLDOWN_MS = 900L
         private const val GRAVITY_TAU_MS = 300f
-        private const val START_RATIO = 0.45f
+        private const val START_RATIO = 0.25f
         private const val QUIET_BASELINE = 2.2f
         private const val BASELINE_RISE_TAU_MS = 200f
-        private const val BASELINE_FALL_TAU_MS = 1_200f
+        private const val BASELINE_FALL_TAU_MS = 700f
         /** Roll hold must begin soon after the candidate starts: a flick
          *  reaches its angle in ~100 ms, walking sway takes ~300 ms. */
-        private const val ROLL_MAX_CAND_AGE_MS = 260L
+        private const val ROLL_MAX_CAND_AGE_MS = 450L
+        /** Reversal must snap back fast; walking sway reverses ~400 ms in. */
+        private const val REVERSAL_MAX_CAND_AGE_MS = 340L
         private const val MAX_GRAVITY_COS = 0.65f
-        /** Peak must be mostly along the phone's lateral (x) axis for a roll. */
+        /** Peak must be mostly along the screen-lateral axis for a roll. */
         private const val LATERAL_RATIO = 0.55f
-        /** Roll only counts from a roughly upright hold (gravity along y). */
-        private const val UPRIGHT_RATIO = 0.5f
-        /** Tilted-at-~1 g hold required before firing (1.3.2: 40 ms). */
-        const val ROLL_HOLD_MS = 40L
+        /** Gravity mostly in the screen plane (not lying flat). */
+        private const val SCREEN_PLANE_RATIO = 0.65f
+        /** Overshoot past the roll angle that fires on one sample. */
+        private const val DEEP_ROLL_EXTRA_DEG = 10f
+        private const val MAX_GRAVITY_LINEAR_EXTRA = 1.2f
+        private const val STRONG_MOTION_MAG = 3.5f
+        private const val STRONG_MOTION_QUIET_MS = 500L
         private val PRESETS = arrayOf(
-            Preset(7f, 4f, 70f, rollPeak = 4.8f, rollJerk = 40f, rollAngle = 28f),
-            Preset(10.5f, 6f, 105f, rollPeak = 6.5f, rollJerk = 60f, rollAngle = 36f),
-            Preset(7f, 4f, 70f, rollPeak = 4.8f, rollJerk = 40f, rollAngle = 28f),
-            Preset(4.8f, 2.6f, 50f, rollPeak = 3.6f, rollJerk = 28f, rollAngle = 22f),
+            Preset(5.8f, 3f, 55f, rollPeak = 3.4f, rollJerk = 32f, rollAngle = 22f, rollRate = 170f),
+            Preset(9.5f, 5.5f, 90f, rollPeak = 5.2f, rollJerk = 52f, rollAngle = 32f, rollRate = 200f),
+            Preset(5.8f, 3f, 55f, rollPeak = 3.4f, rollJerk = 32f, rollAngle = 22f, rollRate = 170f),
+            Preset(4.2f, 2.2f, 42f, rollPeak = 2.9f, rollJerk = 24f, rollAngle = 18f, rollRate = 150f),
         )
-        private const val ROLL_STABLE_DEG = 7f
     }
 }
 

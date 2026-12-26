@@ -221,4 +221,72 @@ class ShakeDetectorTest {
         t = d.rest(t + 2_400)
         assertTrue(d.flick(t, peak = 9f, reverse = 5f))
     }
+
+    // --- 1.4.36 reliability: Wafy reported >75% of shakes did nothing ---
+
+    @Test fun weakSnapBackTiltTriggersOnNormal() {
+        // Real flick: quick ~24° tilt and straight back, no stable hold.
+        // The old stable-40ms-hold + 28° Normal gate missed this.
+        val d = ShakeDetector(2)
+        val t = d.rest(0)
+        assertTrue(d.tilt(t, listOf(-7f, -16f, -24f, -23f, -14f, -4f, 0f)))
+    }
+
+    @Test fun weakTiltTriggersOnLightStrongOnHard() {
+        val light = ShakeDetector(3)
+        assertTrue(light.tilt(light.rest(0), listOf(-6f, -14f, -20f, -19f, -8f, 0f)))
+        val hard = ShakeDetector(1)
+        assertTrue(hard.tilt(hard.rest(0), listOf(-12f, -26f, -38f, -36f, -16f, 0f)))
+    }
+
+    @Test fun mediumReversalFlickTriggersOnNormal() {
+        val d = ShakeDetector(2)
+        val t = d.rest(0)
+        assertTrue(d.flick(t, peak = 6f, reverse = 3.2f))
+    }
+
+    @Test fun landscapeSidewaysTiltTriggers() {
+        // Landscape: gravity along +x, screen-sideways tilt rotates
+        // gravity toward y. The old upright-y roll gate was dead here.
+        for (sens in listOf(2, 3)) {
+            val d = ShakeDetector(sens)
+            var t = 0L
+            repeat(10) { assertFalse(d.feed(g, 0f, 0f, t)); t += 40 }
+            var fired = false
+            for (deg in listOf(7f, 16f, 24f, 23f, 14f, 4f, 0f)) {
+                val rad = Math.toRadians(deg.toDouble())
+                if (d.feed((g * cos(rad)).toFloat(), (g * sin(rad)).toFloat(), 0f, t)) fired = true
+                t += 40
+            }
+            assertTrue("sensitivity $sens", fired)
+        }
+    }
+
+    @Test fun gamingMotionDoesNotTrigger() {
+        // Ordinary game handling: continuous small rolls +-10° with bob,
+        // even on Light, must not fire.
+        val d = ShakeDetector(3)
+        var t = d.rest(0)
+        repeat(200) { i ->
+            val phase = 2 * PI * 0.9 * (i * 0.04)
+            val rad = Math.toRadians(10.0 * sin(phase))
+            val bob = (2.0 * sin(phase * 2.3)).toFloat()
+            assertFalse("gaming sample $i", d.feed(
+                (g * sin(rad)).toFloat(), (g * cos(rad)).toFloat() + bob, 0f, t))
+            t += 40
+        }
+    }
+
+    @Test fun flickAfterGamingMotionStillTriggers() {
+        // Baseline gate must recover quickly after movement stops.
+        val d = ShakeDetector(2)
+        var t = d.rest(0)
+        repeat(75) { i ->
+            val phase = 2 * PI * 1.4 * (i * 0.04)
+            d.feed((3.0 * sin(phase)).toFloat(), g + (2.0 * sin(phase * 1.3)).toFloat(), 0f, t)
+            t += 40
+        }
+        t = d.rest(t, count = 8) // ~320 ms quiet
+        assertTrue(d.tilt(t, listOf(-7f, -16f, -24f, -23f, -14f, -4f, 0f)))
+    }
 }
