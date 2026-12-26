@@ -218,7 +218,7 @@ internal fun IslandOverlay.expandedVolumeController(
             android.media.AudioManager.STREAM_NOTIFICATION ->
                 "Notification volume" to R.drawable.ic_bell
             android.media.AudioManager.STREAM_RING ->
-                "Ringtone volume" to R.drawable.ic_volume
+                "Ringtone volume" to R.drawable.ic_ringtone
             android.media.AudioManager.STREAM_ALARM ->
                 "Alarm volume" to R.drawable.ic_alarm
             else -> "AI assistant volume" to R.drawable.ic_spark
@@ -330,7 +330,7 @@ internal fun IslandOverlay.sideExpandedVolumeController(
             android.media.AudioManager.STREAM_NOTIFICATION ->
                 "Notification volume" to R.drawable.ic_bell
             android.media.AudioManager.STREAM_RING ->
-                "Ringtone volume" to R.drawable.ic_volume
+                "Ringtone volume" to R.drawable.ic_ringtone
             android.media.AudioManager.STREAM_ALARM ->
                 "Alarm volume" to R.drawable.ic_alarm
             else -> "AI assistant volume" to R.drawable.ic_spark

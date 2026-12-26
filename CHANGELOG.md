@@ -1,5 +1,11 @@
 # Changelog
 
+## Capsule 1.4.43 (26 Dec 2026): roomier camera strip, fatter slider, new vibrate logo
+- Wafy from the in-call render: the camera strip sat too tight against the top edge, and the slider could be fatter. Strip extends 10dp further down/inward from the anchored camera edge (28 -> 38dp in the render), buttons get 5dp vertical inset and 18dp icons; slider rows 36 -> 40dp, track 10 -> 13dp. Card 264x84dp single / 264x124dp in-call at a 38dp strip (was 70/106dp), identical rotated portrait/landscape, punch-hole anchor and morph unchanged.
+- Ringtone stream icon is now a phone handset with ringing arcs, distinct from the media speaker (Wafy: they were the same), the plain in-call handset, and the notification bell.
+- Vibrate logo replaced: solid bell with curved vibration arcs, chosen from four rendered variants (`docs/screenshots/app/qc-143-vibrate-variants.png`); the phone+bars glyph did not fit. Mute logo unchanged (Wafy: already good).
+- Visual proof: `docs/screenshots/app/qc-143-strip.png`, `qc-143-incall.png`.
+
 ## Capsule 1.4.42 (26 Dec 2026): strip back to side camera, expand crash + shake death fixed
 
 - Wafy on 1.4.40/41 (2026-12-26 10:36): serious regressions — landscape camera strip appeared in the top notch, expand crashed, shake-to-volume dead again, strip margin only mathematically right.

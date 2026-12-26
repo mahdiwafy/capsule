@@ -126,12 +126,13 @@ class VolumeLogicTest {
         // Track 6 -> 10dp, row 32 -> 36dp: with a 28dp camera
         // strip the card is 264x70dp single (was 264x66), call
         // 264x106 (was 264x98); landscape swaps the pair.
-        assertEquals(10, VolumeLogic.TRACK_DP)
-        assertEquals(36, VolumeLogic.ROW_DP)
+        assertEquals(13, VolumeLogic.TRACK_DP)
+        assertEquals(40, VolumeLogic.ROW_DP)
         assertEquals(264, VolumeLogic.LENGTH_DP)
         assertEquals(30, VolumeLogic.RADIUS_DP)
-        assertEquals(70, VolumeLogic.thicknessDp(28, callActive = false))
-        assertEquals(106, VolumeLogic.thicknessDp(28, callActive = true))
+        assertEquals(38, VolumeLogic.cameraStripDp(32))
+        assertEquals(84, VolumeLogic.thicknessDp(38, callActive = false))
+        assertEquals(124, VolumeLogic.thicknessDp(38, callActive = true))
         // Inside the slider, portrait insets both ways: icon
         // centre 22, track 40 -> 264-22. No percent since 1.4.38
         // (Wafy): the track stretches into the old percent slot

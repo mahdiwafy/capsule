@@ -93,7 +93,7 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         val len = if (vertical) height else width
         val thick = if (vertical) width else height
         val gapHalf = context.dp(VolumeLogic.STRIP_GAP_DP) / 2f
-        val insetY = context.dp(3).toFloat()
+        val insetY = context.dp(5).toFloat()
         val cardDp = (len / resources.displayMetrics.density).roundToInt()
         val btnW = context.dp(VolumeLogic.stripButtonWidthDp(cardDp)).toFloat()
         val slotL = if (left) 0f else len / 2f + gapHalf
@@ -142,7 +142,7 @@ class VolumeStripView(ctx: Context) : View(ctx) {
     private fun drawButton(canvas: Canvas, r: RectF,
                            icon: android.graphics.drawable.Drawable?,
                            label: String) {
-        val iconSize = context.dp(17)
+        val iconSize = context.dp(18)
         val gap = context.dp(6).toFloat()
         val textW = textPaint.measureText(label)
         val total = iconSize + gap + textW

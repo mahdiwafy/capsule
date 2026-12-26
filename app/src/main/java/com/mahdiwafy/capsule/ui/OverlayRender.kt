@@ -446,7 +446,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 // swipe down expands all streams downward.
                 val callActive = callActive()
                 val logic = com.mahdiwafy.capsule.core.VolumeLogic
-                val camStrip = g.compactH - dp(4)
+                val camStrip = g.compactH - dp(4) + dp(logic.STRIP_EXTRA_DP)
                 val ew = minOf(dp(logic.LENGTH_DP), g.screenW - dp(24))
                 val streams = if (volumeExpanded)
                     logic.expandedStreams(callActive, assistantStreamAvailable())

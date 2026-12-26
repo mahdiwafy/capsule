@@ -66,12 +66,13 @@ internal fun IslandOverlay.renderSide() {
         // than portrait, so it read as a separate big pill
         // appearing beside the camera instead of the sidepill
         // itself growing.
-        val camStrip = geo.compactH - dp(4)
+        val camStrip = geo.compactH - dp(4) +
+            dp(com.mahdiwafy.capsule.core.VolumeLogic.STRIP_EXTRA_DP)
         val (w, h) = com.mahdiwafy.capsule.core.PillGeometryLogic
             .volumeSizePx(
                 minOf(dp(com.mahdiwafy.capsule.core.VolumeLogic.LENGTH_DP), geo.screenH - dp(24)),
-                // 1.4.32: same +42/+78dp as portrait (36dp rows,
-                // fatter 10dp bar) — grows inward by the same
+                // 1.4.43: same strip+row growth as portrait (40dp rows,
+                // fatter 13dp bar, strip +10dp) — grows inward by the same
                 // 4/8dp portrait grows downward.
                 camStrip + dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP) *
                     (if (volumeExpanded)

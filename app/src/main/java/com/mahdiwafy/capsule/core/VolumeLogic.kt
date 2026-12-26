@@ -19,8 +19,14 @@ object VolumeLogic {
     // that 4dp per slider (8dp in a call) downward in portrait
     // and inward in landscape. Length and radius unchanged.
     const val LENGTH_DP = 264
-    const val ROW_DP = 36
-    const val TRACK_DP = 10
+    // 1.4.43 (Wafy, from the in-call render): the camera strip
+    // read cramped against the top edge and the slider could be
+    // fatter still. The strip extends 10dp further down (inward
+    // in landscape, away from the anchored camera edge), rows
+    // 36 -> 40dp, track 10 -> 13dp.
+    const val STRIP_EXTRA_DP = 10
+    const val ROW_DP = 40
+    const val TRACK_DP = 13
     const val RADIUS_DP = 30
     const val BOTTOM_PAD_DP = 6
     // Inside one slider, from the leading end: icon centre,
@@ -46,6 +52,12 @@ object VolumeLogic {
      *  (1.4.40; sound mode moved to the camera strip); a drag
      *  starting there still slides. */
     const val ICON_TAP_ZONE_DP = TRACK_START_DP
+    /** Camera-strip thickness from the compact pill height:
+     *  compact - 4dp (the hole row) + the 1.4.43 downward
+     *  extension. Top/camera edge stays anchored; the strip
+     *  grows away from it. */
+    fun cameraStripDp(compactDp: Int): Int =
+        compactDp - 4 + STRIP_EXTRA_DP
     /** Card thickness: camera strip + slider row(s) + pad. */
     fun thicknessDp(camStripDp: Int, callActive: Boolean): Int =
         camStripDp + ROW_DP * (if (callActive) 2 else 1) + BOTTOM_PAD_DP

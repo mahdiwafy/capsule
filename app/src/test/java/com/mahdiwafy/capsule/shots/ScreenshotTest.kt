@@ -418,12 +418,12 @@ class ScreenshotTest {
      * drawn at strip centre. Judge: button proportion, end /
      * hole margins, icon+label, highlight.
      */
-    @Test fun qc142() = qc142Sheet(inCall = false)
+    @Test fun qc143() = qc142Sheet(inCall = false)
 
     /** Same sheet during a call: media + in-call compact, in-call
      *  directly under media expanded (VolumeLogic order), both
      *  camera sides landscape. */
-    @Test fun qc142InCall() = qc142Sheet(inCall = true)
+    @Test fun qc143InCall() = qc142Sheet(inCall = true)
 
     private fun qc142Sheet(inCall: Boolean) {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -453,14 +453,14 @@ class ScreenshotTest {
             }
         val R = com.mahdiwafy.capsule.R.drawable::class.java
         fun icon(name: String) = R.getField(name).getInt(null)
-        // Portrait card: strip 28 + rows 36 + pad 6, 264 wide, hole overlay.
+        // Portrait card: strip 38 + rows 40 + pad 6, 264 wide, hole overlay.
         fun portrait(streams: List<Triple<Int, Int, Int>>, mode: com.mahdiwafy.capsule.core.VolumeLogic.SoundMode, dnd: Boolean): View {
             val box = LinearLayout(themed).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(6))
                 background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
-                addView(strip(mode, dnd), LinearLayout.LayoutParams(dp(264), dp(28)))
+                addView(strip(mode, dnd), LinearLayout.LayoutParams(dp(264), dp(38)))
                 for ((ic, lv, mx) in streams)
-                    addView(row(ic, lv, mx, lv == 0), LinearLayout.LayoutParams(dp(264), dp(36)))
+                    addView(row(ic, lv, mx, lv == 0), LinearLayout.LayoutParams(dp(264), dp(40)))
             }
             val frame = FrameLayout(themed)
             frame.addView(box, FrameLayout.LayoutParams(dp(264), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -469,17 +469,17 @@ class ScreenshotTest {
             }, FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(4) })
             return frame
         }
-        // Landscape sidepill: strip column 28 at camera edge + stream columns 36, 264 long.
+        // Landscape sidepill: strip column 38 at camera edge + stream columns 40, 264 long.
         fun side(camLeft: Boolean, streams: List<Triple<Int, Int, Int>>,
                  mode: com.mahdiwafy.capsule.core.VolumeLogic.SoundMode, dnd: Boolean): View {
             val box = LinearLayout(themed).apply {
                 orientation = LinearLayout.HORIZONTAL
                 if (camLeft) setPadding(0, 0, dp(6), 0) else setPadding(dp(6), 0, 0, 0)
                 background = com.mahdiwafy.capsule.ui.rounded(Color.BLACK, dp(30).toFloat())
-                val stripLp = LinearLayout.LayoutParams(dp(28), dp(264))
+                val stripLp = LinearLayout.LayoutParams(dp(38), dp(264))
                 fun addStream(t: Triple<Int, Int, Int>) =
                     addView(colPill(t.first, t.second, t.third, camLeft, t.second == 0),
-                        LinearLayout.LayoutParams(dp(36), dp(264)))
+                        LinearLayout.LayoutParams(dp(40), dp(264)))
                 if (camLeft) { addView(strip(mode, dnd, true, true), stripLp); streams.forEach(::addStream) }
                 else { streams.reversed().forEach(::addStream); addView(strip(mode, dnd, true, false), stripLp) }
             }
@@ -501,7 +501,7 @@ class ScreenshotTest {
         val expanded = listOf(Triple(icon("ic_volume"), 6, 15)) +
             (if (inCall) listOf(call) else emptyList()) + listOf(
             Triple(icon("ic_bell"), 4, 7),
-            Triple(icon("ic_volume"), 0, 7), Triple(icon("ic_alarm"), 5, 7),
+            Triple(icon("ic_ringtone"), 5, 7), Triple(icon("ic_alarm"), 5, 7),
             Triple(icon("ic_spark"), 3, 7))
         val col = LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF1B2A4A.toInt())
@@ -526,7 +526,7 @@ class ScreenshotTest {
         val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight,
             android.graphics.Bitmap.Config.ARGB_8888)
         col.draw(android.graphics.Canvas(bmp))
-        bmp.captureRoboImage(out(if (inCall) "qc-142-incall" else "qc-142-strip"), opts)
+        bmp.captureRoboImage(out(if (inCall) "qc-143-incall" else "qc-143-strip"), opts)
     }
 
     /**
