@@ -444,9 +444,14 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
     // shows, so volume grows out of the pill position at the
     // camera). To = target axis with the same edge clamp
     // setSideWindow applies.
-    fun axisOf(widthPx: Int) = com.mahdiwafy.capsule.core
-        .PillOrientationLogic.sidePillXPx(
-            geo.camCenterX, widthPx, geo.screenW, dp(6)) + widthPx / 2f
+    // 1.4.34: axis of ANY thickness from the compact pill's
+    // camera edge (sideAnchoredAxisPx), not re-centred on the
+    // hole per width — re-centring clamped volume to 6dp off
+    // the edge while an unclamped compact pill sits further
+    // in, so volume lived a little further out than the
+    // arranged compact position until it closed.
+    fun axisOf(widthPx: Int) = MorphLogic.sideAnchoredAxisPx(
+        sideCompactXPx(), geo.compactH, widthPx, geo.camSideLeft)
     sideAxisFromPx = if (sideCurW > 0 && sideFromW > 0)
         MorphLogic.sideMorphAxisPx(sideCurWF, sideFromW, sideTargetW,
             sideAxisFromPx, sideAxisToPx)
@@ -591,11 +596,22 @@ internal fun IslandOverlay.applySidePill(w: Float, h: Float) {
 /** Lay out + size the side windows ONCE per morph (box = target +
  *  slack, centred on the camera); frames only clip via applySidePill.
  *  At settle animateSide calls this again with the exact target. */
+/** Compact sidepill X: centred on the hole, 6dp edge clamp —
+ *  the one position every other thickness anchors to (1.4.34). */
+internal fun IslandOverlay.sideCompactXPx(): Int =
+    com.mahdiwafy.capsule.core.PillOrientationLogic.sidePillXPx(
+        geo.camCenterX, geo.compactH, geo.screenW, dp(6))
+
 internal fun IslandOverlay.setSideWindow(w: Int, h: Int) {
     if (!sideAttached) return
     sideBoxW = w; sideBoxH = h
-    val x = com.mahdiwafy.capsule.core.PillOrientationLogic
-        .sidePillXPx(geo.camCenterX, w, geo.screenW, dp(6))
+    // 1.4.34: window X anchored to the compact camera edge for
+    // every box width (morph slack box and settle alike), so
+    // the settled volume pill cannot jump to the 6dp clamp
+    // the morph axis no longer uses. Camera-left the box
+    // starts at the compact edge; camera-right it ends there.
+    val x = MorphLogic.sideAnchoredXPx(
+        sideCompactXPx(), geo.compactH, w, geo.camSideLeft)
     sideWindowXPx = x
     val y = (geo.camCenterY - h / 2).coerceIn(0, max(0, geo.screenH - h))
     val pad = sideShadow.pad

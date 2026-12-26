@@ -331,6 +331,98 @@ class MorphLogicTest {
         }
     }
 
+    /** 1.4.34 (Wafy: arranged pill position vs punch hole did
+     *  not persist in landscape volume — pill sat a little
+     *  further out while volume showed, came back up after
+     *  closing; closing/portrait/design already good). Audit
+     *  (S22+-scale px, density 2.625, 6dp = 16px): hole centre
+     *  66px from its edge, compact thickness 89px NOT clamped
+     *  -> compact camera edge 22px, axis 66.5px. Old per-width
+     *  re-centring clamped volume to the 6dp edge: single
+     *  189px X=16 axis 110.5, call 284px X=16 axis 158 — camera
+     *  edge 6px (2.3dp) further out than compact for the whole
+     *  volume display, both directions (camera-right right
+     *  edge 2324 vs compact 2318 on a 2340px screen), returning
+     *  on close; the morph axis interpolation walked it out
+     *  and back. Anchored to the compact edge: single X=22
+     *  axis 116.5, call X=22 axis 164, edge = compact edge
+     *  exactly, growth inward only. When compact IS clamped
+     *  (edge 16px) anchored == old, unchanged. */
+    @Test fun sideVolumeAnchoredToCompactCameraEdge() {
+        // Camera-left, unclamped compact.
+        assertEquals(22, MorphLogic.sideAnchoredXPx(22, 89, 89, true))
+        assertEquals(22, MorphLogic.sideAnchoredXPx(22, 89, 189, true))
+        assertEquals(22, MorphLogic.sideAnchoredXPx(22, 89, 284, true))
+        assertEquals(66.5f, MorphLogic.sideAnchoredAxisPx(22, 89, 89, true), 0.001f)
+        assertEquals(116.5f, MorphLogic.sideAnchoredAxisPx(22, 89, 189, true), 0.001f)
+        assertEquals(164f, MorphLogic.sideAnchoredAxisPx(22, 89, 284, true), 0.001f)
+        // Camera-right mirror: compact X 2229, right edge 2318.
+        assertEquals(2229, MorphLogic.sideAnchoredXPx(2229, 89, 89, false))
+        assertEquals(2129, MorphLogic.sideAnchoredXPx(2229, 89, 189, false))
+        assertEquals(2034, MorphLogic.sideAnchoredXPx(2229, 89, 284, false))
+        assertEquals(2318, MorphLogic.sideAnchoredXPx(2229, 89, 284, false) + 284)
+        // Clamped compact: identical to the old 6dp formula.
+        assertEquals(16, MorphLogic.sideAnchoredXPx(16, 89, 189, true))
+        assertEquals(2340 - 16 - 284,
+            MorphLogic.sideAnchoredXPx(2340 - 16 - 89, 89, 284, false))
+
+        // Frame by frame with the real morph spring (120Hz,
+        // production slack box = max width + 63px, window X
+        // anchored): camera edge == compact edge every frame
+        // and at settle, single + call, open + close + timeout,
+        // both landscape directions. Old endpoints would put
+        // the settled edge 6px out (asserted above by X).
+        data class Case(val fromW: Int, val fromH: Int, val toW: Int, val toH: Int)
+        val cases = listOf(
+            Case(89, 473, 189, 693), Case(189, 693, 89, 473),
+            Case(89, 473, 284, 693), Case(284, 693, 89, 473),
+            Case(189, 693, 89, 60), Case(284, 693, 89, 60),
+            Case(189, 693, 284, 693), Case(284, 693, 189, 693),
+        )
+        for (camLeft in listOf(true, false)) {
+            val compactX = if (camLeft) 22 else 2229
+            val edge = if (camLeft) 22f else 2318f
+            for (c in cases) {
+                val expanding = c.toW.toLong() * c.toH >= c.fromW.toLong() * c.fromH
+                val (resp, zeta) = MorphLogic.morphSpring(expanding)
+                val omega = (2.0 * Math.PI / resp).toFloat()
+                val k = omega * omega; val damp = 2f * zeta * omega
+                var x = c.fromW.toFloat(); var y = c.fromH.toFloat()
+                var vx = 0f; var vy = 0f
+                val axisFrom = MorphLogic.sideAnchoredAxisPx(compactX, 89, c.fromW, camLeft)
+                val axisTo = MorphLogic.sideAnchoredAxisPx(compactX, 89, c.toW, camLeft)
+                val boxW = maxOf(c.fromW, c.toW) + 63
+                val windowX = MorphLogic.sideAnchoredXPx(compactX, 89, boxW, camLeft)
+                var frames = 0; var settledEdge = Float.NaN
+                while (frames < 240) {
+                    val h = (1f / 120f) / 2
+                    repeat(2) {
+                        vx += (-k * (x - c.toW) - damp * vx) * h; x += vx * h
+                        vy += (-k * (y - c.toH) - damp * vy) * h; y += vy * h
+                    }
+                    frames++
+                    val settled = kotlin.math.abs(x - c.toW) <= 0.4f &&
+                        kotlin.math.abs(y - c.toH) <= 0.4f &&
+                        kotlin.math.abs(vx) <= 10f && kotlin.math.abs(vy) <= 10f
+                    if (settled) { x = c.toW.toFloat(); y = c.toH.toFloat() }
+                    val left = windowX + MorphLogic.sideMorphLeftPx(
+                        windowX, x, c.fromW, c.toW, axisFrom, axisTo)
+                    val camEdge = if (camLeft) left else left + x
+                    assertEquals("camEdge camLeft=$camLeft case=$c frame=$frames",
+                        edge, camEdge, 0.01f)
+                    settledEdge = camEdge
+                    if (settled) break
+                }
+                assertEquals(c.toW.toFloat(), x, 0.001f)
+                assertEquals(edge, settledEdge, 0.01f)
+                // Settle window (exact target box) same edge.
+                val settleX = MorphLogic.sideAnchoredXPx(compactX, 89, c.toW, camLeft)
+                assertEquals(edge,
+                    (if (camLeft) settleX else settleX + c.toW).toFloat(), 0.001f)
+            }
+        }
+    }
+
     @Test fun expandedCirclesStackBehindPill() {
         // Circle fully inside expanded pill width: centre offset +
         // radius == pill half width, nothing pokes out sideways.

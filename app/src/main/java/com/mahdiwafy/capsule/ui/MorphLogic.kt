@@ -279,6 +279,40 @@ object MorphLogic {
             .coerceIn(0f, 1f)
     }
 
+    /** Sidepill window X for any thickness (1.4.34, Wafy: the
+     *  pill position against the punch hole he arranged did not
+     *  persist — volume sat a little further out while shown and
+     *  came back up after closing). The compact pill's camera
+     *  edge is the anchor: [compactXPx] is where the compact
+     *  pill (thickness [compactWPx], centred on the hole, 6dp
+     *  edge clamp) actually sits, and every other thickness —
+     *  volume single/call, morph slack box, settle — keeps that
+     *  exact camera edge and grows inward only. Before, each
+     *  width re-derived X from the hole centre with the 6dp
+     *  clamp, so whenever the compact pill was NOT clamped
+     *  (its camera edge further than 6dp from the screen edge,
+     *  e.g. after tuning Height/hole size) the wider volume
+     *  pill clamped to 6dp and its camera edge sat that
+     *  difference further out for the whole time volume showed,
+     *  then returned on close. Camera-right anchors the right
+     *  edge instead. When compact IS clamped this is identical
+     *  to the old formula. */
+    fun sideAnchoredXPx(compactXPx: Int, compactWPx: Int, widthPx: Int,
+                        camSideLeft: Boolean): Int =
+        if (camSideLeft) compactXPx
+        else compactXPx + compactWPx - widthPx
+
+    /** Visual axis for any thickness, from the same compact
+     *  camera-edge anchor as [sideAnchoredXPx] (1.4.34): the
+     *  morph axis endpoints must come from here, never from
+     *  re-centring each width on the hole with its own clamp,
+     *  or the interpolation itself walks the pill outward
+     *  during opening and back during closing. */
+    fun sideAnchoredAxisPx(compactXPx: Int, compactWPx: Int, widthPx: Int,
+                           camSideLeft: Boolean): Float =
+        sideAnchoredXPx(compactXPx, compactWPx, widthPx, camSideLeft) +
+            widthPx / 2f
+
     fun sideMorphLeftPx(windowXPx: Int, curWPx: Float, fromWPx: Int,
                         toWPx: Int, axisFromPx: Float, axisToPx: Float): Float =
         sideMorphAxisPx(curWPx, fromWPx, toWPx, axisFromPx, axisToPx) -
