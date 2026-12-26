@@ -1,5 +1,11 @@
 # Changelog
 
+## Capsule 1.4.44 (27 Dec 2026): shake-to-volume zero downtime
+- Wafy: a watchdog means shake does not persist; even ~2 s recovery is crucial, zero downtime needed. Android has no sensor disconnect callback, so the gap is removed structurally: TWO independent accelerometer listener channels (own thread each) feed one detector, deduplicated by sensor timestamp. A dropped channel or dead thread never stops detection; the surviving channel re-registers its sibling synchronously on its next sample (<=20 ms), and failed registerListener retries immediately on fresh threads in the same call.
+- Registration persists for the whole screen-on period, lockscreen included; only firing is gated on unlocked, so unlock has no registration gap and a missed USER_PRESENT broadcast heals on the next sample via live keyguard re-query. Screen-off still unregisters both channels (battery); SCREEN_ON re-registers synchronously in the receiver.
+- The 1 s watchdog is now only a last-resort safety net for both channels dying together, not the recovery path. No foreground service: the accessibility service is already system-bound/persistent and an FGS would add a permanent notification without closing the one honest remaining gap, process death until the system rebinds the service.
+- Battery: same 50 Hz accelerometer while screen-on (now including lockscreen); the second channel is one extra callback stream on an already-awake sensor, deduplicated before the detector. No wakelock.
+
 ## Capsule 1.4.43 (26 Dec 2026): roomier camera strip, fatter slider, new vibrate logo
 - Wafy from the in-call render: the camera strip sat too tight against the top edge, and the slider could be fatter. Strip extends 10dp further down/inward from the anchored camera edge (28 -> 38dp in the render), buttons get 5dp vertical inset and 18dp icons; slider rows 36 -> 40dp, track 10 -> 13dp. Card 264x84dp single / 264x124dp in-call at a 38dp strip (was 70/106dp), identical rotated portrait/landscape, punch-hole anchor and morph unchanged.
 - Ringtone stream icon is now a phone handset with ringing arcs, distinct from the media speaker (Wafy: they were the same), the plain in-call handset, and the notification bell.
