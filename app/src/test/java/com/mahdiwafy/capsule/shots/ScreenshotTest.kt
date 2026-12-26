@@ -418,7 +418,14 @@ class ScreenshotTest {
      * drawn at strip centre. Judge: button proportion, end /
      * hole margins, icon+label, highlight.
      */
-    @Test fun qc142() {
+    @Test fun qc142() = qc142Sheet(inCall = false)
+
+    /** Same sheet during a call: media + in-call compact, in-call
+     *  directly under media expanded (VolumeLogic order), both
+     *  camera sides landscape. */
+    @Test fun qc142InCall() = qc142Sheet(inCall = true)
+
+    private fun qc142Sheet(inCall: Boolean) {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
         val density = themed.resources.displayMetrics.density
@@ -488,20 +495,23 @@ class ScreenshotTest {
             return frame
         }
         val logic = com.mahdiwafy.capsule.core.VolumeLogic
-        val compact = listOf(Triple(icon("ic_volume"), 6, 15))
-        val expanded = listOf(
-            Triple(icon("ic_volume"), 6, 15), Triple(icon("ic_bell"), 4, 7),
+        val call = Triple(icon("ic_phone"), 8, 11)
+        val compact = listOf(Triple(icon("ic_volume"), 6, 15)) +
+            if (inCall) listOf(call) else emptyList()
+        val expanded = listOf(Triple(icon("ic_volume"), 6, 15)) +
+            (if (inCall) listOf(call) else emptyList()) + listOf(
+            Triple(icon("ic_bell"), 4, 7),
             Triple(icon("ic_volume"), 0, 7), Triple(icon("ic_alarm"), 5, 7),
             Triple(icon("ic_spark"), 3, 7))
         val col = LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF1B2A4A.toInt())
             setPadding(dp(16), dp(8), dp(16), dp(16))
         }
-        col.addView(label("1. Portrait compact — Sound + DND off, hole centre"))
+        col.addView(label(if (inCall) "1. Portrait compact in-call — media + phone, Sound + DND off" else "1. Portrait compact — Sound + DND off, hole centre"))
         col.addView(portrait(compact, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.RING, false), LinearLayout.LayoutParams(dp(264), ViewGroup.LayoutParams.WRAP_CONTENT))
-        col.addView(label("2. Portrait expanded — Vibrate + DND on, all streams"))
+        col.addView(label(if (inCall) "2. Portrait expanded in-call — phone under media, Vibrate + DND on" else "2. Portrait expanded — Vibrate + DND on, all streams"))
         col.addView(portrait(expanded, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE, true), LinearLayout.LayoutParams(dp(264), ViewGroup.LayoutParams.WRAP_CONTENT))
-        col.addView(label("3. Landscape sidepill compact camera-LEFT — strip at side camera, Mute + DND on"))
+        col.addView(label(if (inCall) "3. Landscape sidepill compact in-call camera-LEFT — media + phone, Mute + DND on" else "3. Landscape sidepill compact camera-LEFT — strip at side camera, Mute + DND on"))
         val landRow = LinearLayout(themed).apply { orientation = LinearLayout.HORIZONTAL }
         landRow.addView(side(true, compact, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.SILENT, true))
         landRow.addView(side(false, compact, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.RING, false),
@@ -509,14 +519,14 @@ class ScreenshotTest {
         landRow.addView(side(true, expanded, com.mahdiwafy.capsule.core.VolumeLogic.SoundMode.VIBRATE, true),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(24) })
         col.addView(landRow)
-        col.addView(label("4. (middle) camera-RIGHT compact Sound/DND off   5. (right) camera-left EXPANDED sidepill"))
+        col.addView(label(if (inCall) "4. (middle) camera-RIGHT compact in-call   5. (right) camera-left EXPANDED in-call" else "4. (middle) camera-RIGHT compact Sound/DND off   5. (right) camera-left EXPANDED sidepill"))
         col.measure(View.MeasureSpec.makeMeasureSpec(dp(560), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         col.layout(0, 0, col.measuredWidth, col.measuredHeight)
         val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight,
             android.graphics.Bitmap.Config.ARGB_8888)
         col.draw(android.graphics.Canvas(bmp))
-        bmp.captureRoboImage(out("qc-142-strip"), opts)
+        bmp.captureRoboImage(out(if (inCall) "qc-142-incall" else "qc-142-strip"), opts)
     }
 
     /**
