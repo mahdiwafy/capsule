@@ -419,13 +419,14 @@ class ScreenshotTest {
      * hole margins, icon+label, highlight.
      */
     @Test fun qc143() = qc142Sheet(inCall = false)
+    @Test fun qc147() = qc142Sheet(inCall = false, outName = "qc-147-strip")
 
     /** Same sheet during a call: media + in-call compact, in-call
      *  directly under media expanded (VolumeLogic order), both
      *  camera sides landscape. */
     @Test fun qc143InCall() = qc142Sheet(inCall = true)
 
-    private fun qc142Sheet(inCall: Boolean) {
+    private fun qc142Sheet(inCall: Boolean, outName: String? = null) {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val themed = android.view.ContextThemeWrapper(ctx, com.mahdiwafy.capsule.R.style.Theme_Island_Overlay)
         val density = themed.resources.displayMetrics.density
@@ -526,7 +527,7 @@ class ScreenshotTest {
         val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight,
             android.graphics.Bitmap.Config.ARGB_8888)
         col.draw(android.graphics.Canvas(bmp))
-        bmp.captureRoboImage(out(if (inCall) "qc-143-incall" else "qc-143-strip"), opts)
+        bmp.captureRoboImage(out(outName ?: if (inCall) "qc-143-incall" else "qc-143-strip"), opts)
     }
 
     /**

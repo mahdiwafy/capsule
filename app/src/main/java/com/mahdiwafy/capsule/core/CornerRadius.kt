@@ -44,6 +44,34 @@ object CornerRadius {
     fun panelInfoCard(roundness: Float = 1f): Float =
         nested(expandedCard(roundness), 12f)
 
+    /**
+     * Strip button corner nearest the volume-card corner
+     * (1.4.47, Wafy: the plain pill still read off-rule). The
+     * button sits non-uniformly in the 30dp card corner: 13dp
+     * end margin, 5dp top inset, 28dp tall on the 264dp card.
+     * A uniform concentric radius collapses to the pill either
+     * way - min(30-5, 14) = min(30-13, 14) = 14 - and its arc
+     * centre (27,19) sits off the card centre (30,30), so the
+     * corner gap pinches to 4.6dp against the 5dp top gap. A
+     * true card-centred arc (r = 30-5 = 25) keeps a uniform
+     * 5dp gap but chops the pill end flat where it meets the
+     * button's end edge. Chosen: elliptical outer-top corner,
+     * rx = outer - end margin (30-13 = 17, so the arc centre x
+     * aligns with the card centre x), ry = min(outer - top
+     * inset, height/2) = min(25, 14) = 14. The other three
+     * corners stay exact pill (height/2): they face no card
+     * corner. Minimum corner gap becomes exactly the 5dp top
+     * inset (never pinched), the end stays a smooth pill
+     * tangent, and portrait/landscape share it by rotation.
+     * Returns (rx, ry) in dp.
+     */
+    fun stripButtonOuterCorner(
+        cardRadius: Float, endMargin: Float,
+        topInset: Float, height: Float,
+    ): Pair<Float, Float> =
+        nested(cardRadius, endMargin) to
+            nestedCapped(cardRadius, topInset, height)
+
     /** Artwork semantic radius (~22% of size). */
     fun artwork(size: Float): Float = size * 0.22f
 }

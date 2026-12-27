@@ -31,6 +31,19 @@ class CornerRadiusTest {
         assertEquals(16f, CornerRadius.nestedCapped(30f, 5f, 32f), 0f)
     }
 
+    @Test fun stripButtonOuterCornerIsEllipticalConcentric() {
+        // 264dp card: radius 30, end margin 13, top inset 5,
+        // button 28 tall. rx = 30-13 = 17 (arc centre x aligns
+        // with card centre), ry = min(30-5, 28/2) = 14 pill cap.
+        val (rx, ry) = CornerRadius.stripButtonOuterCorner(30f, 13f, 5f, 28f)
+        assertEquals(17f, rx, 0f)
+        assertEquals(14f, ry, 0f)
+        // Narrower card, margin at the 12dp floor: rx grows.
+        assertEquals(18f, CornerRadius.stripButtonOuterCorner(30f, 12f, 5f, 28f).first, 0f)
+        // Taller button: ry is the concentric 25, uncapped.
+        assertEquals(25f, CornerRadius.stripButtonOuterCorner(30f, 13f, 5f, 60f).second, 0f)
+    }
+
     @Test fun semanticScale() {
         assertEquals(34f, CornerRadius.expandedCard(1f), 0f)
         assertEquals(22f, CornerRadius.panelInfoCard(), 0f)

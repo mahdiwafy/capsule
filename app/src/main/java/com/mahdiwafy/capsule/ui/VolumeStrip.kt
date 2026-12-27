@@ -4,12 +4,14 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.mahdiwafy.capsule.R
+import com.mahdiwafy.capsule.core.CornerRadius
 import com.mahdiwafy.capsule.core.VolumeLogic
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -61,6 +63,8 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         textAlign = Paint.Align.LEFT
     }
     private val rect = RectF()
+    private val path = Path()
+    private val radii = FloatArray(8)
     private val soundIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_volume)
     private val vibrateIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_vibrate)
     private val muteIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_volume_off)
@@ -121,11 +125,35 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         drawStrip(canvas)
     }
 
+    /** Button highlight shape (1.4.47): exact pill everywhere
+     *  except the corner nearest the card corner (outer-top:
+     *  top-left for sound, top-right for DND), which is the
+     *  elliptical concentric corner from CornerRadius - rx =
+     *  card radius - end margin, ry = pill height/2. Drawn in
+     *  portrait-strip coords, so landscape inherits it rotated
+     *  identically. */
+    private fun drawHighlight(canvas: Canvas, left: Boolean) {
+        val density = resources.displayMetrics.density
+        val len = if (vertical) height else width
+        val endMarginDp = (if (left) rect.left else len - rect.right) / density
+        val (rxDp, ryDp) = CornerRadius.stripButtonOuterCorner(
+            VolumeLogic.RADIUS_DP.toFloat(), endMarginDp,
+            rect.top / density, rect.height() / density)
+        val pill = rect.height() / 2f
+        radii.fill(pill)
+        val outer = if (left) 0 else 2 // TL pair / TR pair
+        radii[outer] = rxDp * density
+        radii[outer + 1] = ryDp * density
+        path.reset()
+        path.addRoundRect(rect, radii, Path.Direction.CW)
+        canvas.drawPath(path, bgPaint)
+    }
+
     private fun drawStrip(canvas: Canvas) {
         // Left: sound mode, highlight by mode (Answer-pill style).
         buttonRect(left = true, rect)
         bgPaint.color = VolumeLogic.soundModeHighlight(soundMode)
-        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, bgPaint)
+        drawHighlight(canvas, left = true)
         val sIcon = when (soundMode) {
             VolumeLogic.SoundMode.RING -> soundIcon
             VolumeLogic.SoundMode.VIBRATE -> vibrateIcon
@@ -135,7 +163,7 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         // Right: DND, red active / grey inactive.
         buttonRect(left = false, rect)
         bgPaint.color = VolumeLogic.dndHighlight(dndOn)
-        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, bgPaint)
+        drawHighlight(canvas, left = false)
         drawButton(canvas, rect, moonIcon, "DND")
     }
 
