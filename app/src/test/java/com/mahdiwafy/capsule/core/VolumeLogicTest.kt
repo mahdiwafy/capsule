@@ -433,12 +433,15 @@ class VolumeLogicTest {
         // camera (never the notch) — same numbers, no variant.
         assertEquals(44, VolumeLogic.STRIP_GAP_DP)
         assertEquals(12, VolumeLogic.STRIP_MARGIN_DP)
-        // 1.4.41 (Wafy: buttons too long, stretched to the end):
-        // capped at 84dp, centred in the 110dp half, so 13dp
-        // margin at the pill end and 13dp before the hole gap.
-        assertEquals(84, VolumeLogic.STRIP_BUTTON_MAX_DP)
-        assertEquals(84, VolumeLogic.stripButtonWidthDp(264))
-        assertEquals(13, VolumeLogic.stripButtonMarginDp(264))
+        // 1.4.51 (Wafy: 84x28 read as a stretched ellipse):
+        // capped at 80dp, centred in the 110dp half, so 15dp
+        // margin at the pill end and 15dp before the hole gap;
+        // inset 4dp on the 38dp strip = 30dp button height.
+        assertEquals(80, VolumeLogic.STRIP_BUTTON_MAX_DP)
+        assertEquals(80, VolumeLogic.stripButtonWidthDp(264))
+        assertEquals(15, VolumeLogic.stripButtonMarginDp(264))
+        assertEquals(4, VolumeLogic.STRIP_BUTTON_INSET_DP)
+        assertEquals(30, 38 - 2 * VolumeLogic.STRIP_BUTTON_INSET_DP)
         // Narrower card: margin floor wins over the cap.
         assertEquals(64, VolumeLogic.stripButtonWidthDp(220))
         assertEquals(12, VolumeLogic.stripButtonMarginDp(220))

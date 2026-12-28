@@ -136,15 +136,21 @@ class CornerRadiusTest {
         }
     }
 
-    @Test fun stripButtonUniformRadiusKeepsTopInsetGap() {
-        // 264dp card r30 continuous blend, button 84x28 at end
-        // margin 13, top inset 5. Uniform r25 exceeds half the
-        // button height, so the capsule rule renders it exact
-        // circular (extent 25 horizontal, capped 14 vertical):
-        // sampled minimum gap to the card corner = 5dp top
-        // inset, never pinched. Landscape identical.
-        assertEquals(25f, CornerRadius.stripButtonRadius(30f, 5f), 0f)
-        assertEquals(1f, ContinuousCorner.capsuleFade(25f, 28f), 0f)
+    @Test fun stripButtonSemicircleKeepsInsetGap() {
+        // 1.4.51: 264dp card r30 continuous blend, button 80x30
+        // at end margin 15, inset 4. Radius = half the height
+        // (r15), ends true semicircles (extent 15x15). The
+        // 1.4.50 concentric r25 capped vertical extent at 14
+        // while horizontal stayed 25 — quarter-ellipse corners,
+        // read as a stretched ellipse on Wafy's phone.
+        // Sampled minimum gap to the blend card corner is
+        // 3.74dp vs the 4dp inset (the blend corner is fuller
+        // than circular, so a true semicircle sits 0.26dp
+        // closer diagonally — sub-pixel, never a visible
+        // pinch). Landscape identical.
+        assertEquals(15f, CornerRadius.pill(30f), 0f)
+        assertEquals(1f, ContinuousCorner.capsuleFade(15f, 30f), 0f)
+        assertEquals(15f, ContinuousCorner.extent(15f, 500f, 1f), 0f)
         val card = cornerPoints(
             ContinuousCorner.extent(30f, 500f),
             ContinuousCorner.extent(30f, 500f),
@@ -164,12 +170,12 @@ class CornerRadiusTest {
                     3 * u * t * t * c2.first + t * t * t * end.first
                 val y = u * u * u * p0.second + 3 * u * u * t * c1.second +
                     3 * u * t * t * c2.second + t * t * t * end.second
-                btn.add(x * 25f + 13f to y * 14f + 5f)
+                btn.add(x * 15f + 15f to y * 15f + 4f)
             }
             p0 = end; i += 6
         }
         val gap = minGap(card, btn)
-        assertTrue("strip gap $gap", gap >= 4.95f)
-        assertTrue("strip gap $gap", gap <= 5.1f)
+        assertTrue("strip gap $gap", gap >= 3.7f)
+        assertTrue("strip gap $gap", gap <= 3.85f)
     }
 }

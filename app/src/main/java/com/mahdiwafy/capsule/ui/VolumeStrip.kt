@@ -96,7 +96,7 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         val len = if (vertical) height else width
         val thick = if (vertical) width else height
         val gapHalf = context.dp(VolumeLogic.STRIP_GAP_DP) / 2f
-        val insetY = context.dp(5).toFloat()
+        val insetY = context.dp(VolumeLogic.STRIP_BUTTON_INSET_DP).toFloat()
         val cardDp = (len / resources.displayMetrics.density).roundToInt()
         val btnW = context.dp(VolumeLogic.stripButtonWidthDp(cardDp)).toFloat()
         val slotL = if (left) 0f else len / 2f + gapHalf
@@ -124,17 +124,19 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         drawStrip(canvas)
     }
 
-    /** Button highlight shape (1.4.50): one uniform radius
-     *  on all four corners = card radius - top inset
-     *  (CornerRadius.stripButtonRadius, 25dp). Radius exceeds
-     *  half the button height, so the capsule rule renders
-     *  exact circular (extent 25dp capped 14dp vertical);
-     *  sampled minimum gap to the card corner 5.0dp = the
-     *  top inset, no corner special; landscape identical. */
+    /** Button highlight shape (1.4.51): radius = exactly half
+     *  the button height (30dp -> r15), so both ends are true
+     *  semicircles. 1.4.50 used the concentric r25 = card 30 -
+     *  inset 5, whose extent capped at 14dp vertical while
+     *  staying 25dp horizontal — a quarter-ellipse corner, and
+     *  on Wafy's phone the whole button read as a stretched
+     *  ellipse. A capsule end must never take a radius above
+     *  half its height. Sampled corner gap to the card is
+     *  3.74dp vs the 4dp inset (blend card corner is fuller
+     *  than circular; sub-pixel); landscape identical. */
     private fun drawHighlight(canvas: Canvas) {
         val density = resources.displayMetrics.density
-        val radiusDp = CornerRadius.stripButtonRadius(
-            VolumeLogic.RADIUS_DP.toFloat(), rect.top / density)
+        val radiusDp = CornerRadius.pill(rect.height() / density)
         ContinuousPath.build(path, rect, radiusDp * density)
         canvas.drawPath(path, bgPaint)
     }

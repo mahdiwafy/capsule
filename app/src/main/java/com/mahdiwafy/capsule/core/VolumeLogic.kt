@@ -255,10 +255,18 @@ object VolumeLogic {
      *  stretched to the very end, too long). Buttons are capped
      *  at [STRIP_BUTTON_MAX_DP] — proportional to icon+label —
      *  and centred in their half, so on the 264dp card the real
-     *  margin is 13dp at the end and 13dp before the hole gap
-     *  (was 6dp, button 104dp -> 84dp). */
+     *  margin is 15dp at the end and 15dp before the hole gap.
+     *  1.4.51 (Wafy, phone screenshot): 84x28 read as a stretched
+     *  ellipse; rendered variants (qc-1411-strip-variants) chose
+     *  narrower + a little taller, 80x30 — "Vibrate" (widest
+     *  label, ~71.5dp icon+gap+text) still fits with ~4dp side
+     *  padding, where 76dp left only ~2dp. */
     const val STRIP_MARGIN_DP = 12
-    const val STRIP_BUTTON_MAX_DP = 84
+    const val STRIP_BUTTON_MAX_DP = 80
+    /** Button inset from the strip's camera edge (and the far
+     *  edge): strip 38dp - 2x4 = 30dp button height (1.4.51,
+     *  was 5 -> 28dp). Sampled corner gap 3.74dp. */
+    const val STRIP_BUTTON_INSET_DP = 4
     fun stripButtonWidthDp(cardWidthDp: Int): Int =
         minOf(STRIP_BUTTON_MAX_DP,
             (cardWidthDp - STRIP_GAP_DP) / 2 - 2 * STRIP_MARGIN_DP)

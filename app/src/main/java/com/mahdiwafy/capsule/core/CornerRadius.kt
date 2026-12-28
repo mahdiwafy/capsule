@@ -29,7 +29,7 @@ package com.mahdiwafy.capsule.core
  * Apple's Dynamic Island, and so is every surface whose
  * radius reaches half its short side (tab bar + indicator,
  * pill buttons, chips, input row, badge, volume track,
- * progress/equalizer bars, strip buttons r25 on 28dp).
+ * progress/equalizer bars, strip buttons r15 on 30dp).
  * [ContinuousCorner.capsuleFade] fades the curve and extent
  * to exact circular as radius approaches half the short
  * side (smoothstep from 70%), so morphs never pop.
@@ -37,9 +37,13 @@ package com.mahdiwafy.capsule.core
  * Concentric nesting (1.4.46) holds on nominal radii: inner
  * radius = outer radius - padding; sampled nested gap stays
  * within 1.5% of the padding, diagonal gap = padding exactly.
- * Strip buttons: uniform r25, now exact circular (extent
- * 25dp horizontal capped 14dp vertical), sampled gap to the
- * continuous volume-card corner 5.0dp = the top inset.
+ * Strip buttons (1.4.51): r15 = exactly half the 30dp
+ * height, true semicircular ends. The 1.4.50 concentric
+ * r25 capped its vertical extent at 14dp while keeping
+ * 25dp horizontal — quarter-ellipse corners that read as
+ * a stretched ellipse on the phone; a capsule radius must
+ * never exceed half the short side. Sampled corner gap
+ * to the volume card 3.74dp vs the 4dp button inset.
  * Queue circles, privacy dots and avatars stay exact
  * circles; notch top / sheet bottom square.
  *
@@ -60,18 +64,6 @@ object CornerRadius {
     /** Panel info card: expanded card minus the 12dp panel padding. */
     fun panelInfoCard(roundness: Float = 1f): Float =
         nested(expandedCard(roundness), 12f)
-
-    /**
-     * Strip button radius: one uniform radius on all four
-     * corners = card radius - top inset (30 - 5 = 25dp).
-     * Radius exceeds half the 28dp button height, so the
-     * capsule rule renders it exact circular: extent 25dp
-     * horizontal, capped 14dp vertical; sampled minimum gap
-     * to the card corner is 5.0dp = the top inset, no corner
-     * special. Landscape inherits it by rotation, identical.
-     */
-    fun stripButtonRadius(cardRadius: Float, topInset: Float): Float =
-        nested(cardRadius, topInset)
 
     /** Artwork semantic radius (~22% of size). */
     fun artwork(size: Float): Float = size * 0.22f
