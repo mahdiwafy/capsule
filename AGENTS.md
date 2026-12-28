@@ -40,7 +40,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Window overlay + touch/gesture forwarding | `ui/OverlayTouch.kt` (listener gesture ada di `IslandOverlay.kt`) |
 | Expand/collapse/peek timing, hold notifikasi | `ui/OverlayExpand.kt` |
 | Preview kustomisasi di punch hole asli | `ui/OverlayPreview.kt`, `core/CustomizePreview.kt` |
-| Corner continuous ala Apple (superellipse n=3,428 smoothing 60%, extent 1,6r ter-cap setengah sisi, nested konsentris = luar - padding, strip seragam r25, 1.4.48) | `core/CornerRadius.kt` (murni) + `ui/ContinuousCorner.kt` (path/drawable/Material treatment) |
+| Corner SwiftUI continuous (koefisien Apple 3-Bézier dinormalisasi, extent = radius nominal ter-cap setengah sisi, nested konsentris = luar - padding, strip seragam r25, 1.4.49) | `core/CornerRadius.kt` (murni) + `ui/ContinuousCorner.kt` (path/drawable/Material treatment) |
 | Warna/opacity/outline/idle pill | `ui/OverlayLook.kt`, `ui/Theme.kt` |
 | Tools panel, weather/agenda/inbox card, digest, inline input, launch | `ui/OverlayActions.kt` |
 | Background pill/notch (drawable morph) | `ui/OverlayDrawables.kt` |
@@ -92,7 +92,7 @@ package + baris registrasinya.
 
 ## Invariants (tidak boleh dilanggar; ringkasan INSTRUCTIONS.md)
 
-- Semua permukaan membulat = continuous corner ala Apple (1.4.48): superellipse n=3,428, smoothing 60%, extent 1,6x radius nominal ter-cap setengah sisi, inset diagonal sama dengan lingkaran radius sama; nested konsentris dalam = luar - padding kontinu dua lapis, radius nominal tidak ter-cap pill; strip sound/DND seragam r25 empat sudut (asimetri 1.4.47 pensiun); queue circle/privacy dot/avatar tetap lingkaran persis; notch atas + sheet bawah kotak. Jangan pakai GradientDrawable/drawRoundRect untuk permukaan membulat baru - pakai ContinuousDrawable/ContinuousPath/continuousShape (Material). Detail di INSTRUCTIONS.md.
+- Semua permukaan membulat = SwiftUI RoundedCornerStyle.continuous (1.4.49, Wafy "Gabisa kyk swift UI langsung kahh"): koefisien Apple 3-Bézier per sudut dari reverse-engineering publik (1.528665, 1.08849296, 0.86840694, 0.63149379, 0.07491139, 0.37282383, 0.16905956) dinormalisasi /1,528665 sehingga extent sudut = radius nominal persis (BUKAN 1,6r Figma 1.4.48 yang memakan tepi lurus/kartu kotak/blob/pill gepeng/strip kotak, dan bukan extent 1,528665r mentah); inset diagonal 0,1907r; nested konsentris dalam = luar - padding kontinu dua lapis, celah sampel = padding; strip sound/DND seragam r25 empat sudut (extent 25 ter-cap 14 vertikal, celah 5,06dp); queue circle/privacy dot/avatar tetap lingkaran persis; notch atas + sheet bawah kotak. Jangan pakai GradientDrawable/drawRoundRect untuk permukaan membulat baru - pakai ContinuousDrawable/ContinuousPath/continuousShape (Material). Detail di INSTRUCTIONS.md.
 - Portrait: ongoing + notifikasi di island kamera. Landscape: notch
   atas-tengah (flush tepi atas, bukan pill melayang) **hanya** notifikasi
   aplikasi compact, tap expand di notch; semua ongoing di side island

@@ -12,18 +12,15 @@ import android.graphics.drawable.Drawable
 import com.mahdiwafy.capsule.core.ContinuousCorner
 
 /**
- * Apple-style continuous corners (1.4.48): the one rounded
- * shape for every surface - see core/CornerRadius.kt for the
- * standard (superellipse n=3.428, smoothing 60%, extent
- * 1.6 x radius capped by half side, diagonal inset equal to
- * the circular corner it replaces).
+ * SwiftUI-continuous corners (1.4.49): the one rounded shape
+ * for every surface - see core/CornerRadius.kt for the
+ * standard (Apple's three-cubic continuous corner, extent
+ * exactly the nominal radius capped by half side).
  *
- * Each corner is two cubic Beziers fitted to the superellipse
- * (max deviation 0.05% of the extent, curvature zero at the
- * straight edge). Building a path is pure arithmetic into a
- * caller-owned [Path]: no allocation, so the morph hot path
- * can rebuild per frame exactly as it did with addRoundRect,
- * and callers cache the path whenever the rect is unchanged.
+ * Building a path is pure arithmetic into a caller-owned
+ * [Path]: no allocation, so the morph hot path can rebuild
+ * per frame exactly as it did with addRoundRect, and callers
+ * cache the path whenever the rect is unchanged.
  */
 object ContinuousPath {
     /**
@@ -66,9 +63,9 @@ object ContinuousPath {
 
     /**
      * One corner from edge point A to edge point B around the
-     * rect corner C: two cubics through the diagonal point
-     * C + d(A-C) + d(B-C), controls on the two edge lines, so
-     * curvature is zero where the curve meets each straight.
+     * rect corner C: Apple's three cubics (unit frame (0,1) to
+     * (1,0), x along C->B, y along C->A), scaled by the two
+     * extents so a short axis caps without a flat chop.
      */
     private fun corner(
         path: Path, cx: Float, cy: Float,
@@ -79,26 +76,27 @@ object ContinuousPath {
             path.lineTo(bx, by)
             return
         }
-        val d = ContinuousCorner.DIAGONAL_INSET
-        val c = ContinuousCorner.CONTROL
-        val dx = cx + d * (ax - cx) + d * (bx - cx)
-        val dy = cy + d * (ay - cy) + d * (by - cy)
-        path.cubicTo(
-            ax + c * (cx - ax), ay + c * (cy - ay),
-            cx + 2f * d * (ax - cx), cy + 2f * d * (ay - cy),
-            dx, dy,
-        )
-        path.cubicTo(
-            cx + 2f * d * (bx - cx), cy + 2f * d * (by - cy),
-            bx + c * (cx - bx), by + c * (cy - by),
-            bx, by,
-        )
+        val ux = bx - cx; val uy = by - cy   // x axis, length = extent B
+        val vx = ax - cx; val vy = ay - cy   // y axis, length = extent A
+        val seg = ContinuousCorner.SEGMENTS
+        var i = 0
+        while (i < seg.size) {
+            path.cubicTo(
+                cx + seg[i] * ux + seg[i + 1] * vx,
+                cy + seg[i] * uy + seg[i + 1] * vy,
+                cx + seg[i + 2] * ux + seg[i + 3] * vx,
+                cy + seg[i + 2] * uy + seg[i + 3] * vy,
+                cx + seg[i + 4] * ux + seg[i + 5] * vx,
+                cy + seg[i + 4] * uy + seg[i + 5] * vy,
+            )
+            i += 6
+        }
     }
 }
 
 /**
  * Continuous-corner background drawable replacing
- * GradientDrawable for rounded surfaces (1.4.48). Fill +
+ * GradientDrawable for rounded surfaces (1.4.48, curve 1.4.49). Fill +
  * optional stroke; the path is cached and rebuilt only when
  * bounds or radius change, never per draw. [getOutline]
  * returns the same continuous path so clipToOutline clips
@@ -201,11 +199,17 @@ class ContinuousCornerTreatment :
         val r = cornerSize.getCornerSize(bounds) * interpolation
         val ex = ContinuousCorner.extent(r, bounds.width() / 2f)
         val ey = ContinuousCorner.extent(r, bounds.height() / 2f)
-        val d = ContinuousCorner.DIAGONAL_INSET
-        val c = ContinuousCorner.CONTROL
+        val seg = ContinuousCorner.SEGMENTS
         shapePath.reset(0f, ey, 180f, 180f - angle)
-        shapePath.cubicToPoint(0f, (1f - c) * ey, 0f, 2f * d * ey, d * ex, d * ey)
-        shapePath.cubicToPoint(2f * d * ex, 0f, (1f - c) * ex, 0f, ex, 0f)
+        var i = 0
+        while (i < seg.size) {
+            shapePath.cubicToPoint(
+                seg[i] * ex, seg[i + 1] * ey,
+                seg[i + 2] * ex, seg[i + 3] * ey,
+                seg[i + 4] * ex, seg[i + 5] * ey,
+            )
+            i += 6
+        }
     }
 }
 

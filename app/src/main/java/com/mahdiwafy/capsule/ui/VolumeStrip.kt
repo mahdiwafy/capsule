@@ -124,15 +124,12 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         drawStrip(canvas)
     }
 
-    /** Button highlight shape (1.4.48): one uniform continuous
-     *  radius on all four corners = card radius - top inset
-     *  (CornerRadius.stripButtonRadius, 25dp). The 1.4.47
-     *  asymmetric elliptical outer-top corner is retired:
-     *  with continuous corners on both layers the uniform
-     *  concentric radius keeps the minimum gap to the card
-     *  corner at exactly the 5dp top inset, no corner special.
-     *  Drawn in portrait-strip coords, so landscape inherits
-     *  it rotated identically. */
+    /** Button highlight shape (1.4.49): one uniform SwiftUI-
+     *  continuous radius on all four corners = card radius -
+     *  top inset (CornerRadius.stripButtonRadius, 25dp, extent
+     *  25dp capped 14dp vertical). Sampled minimum gap to the
+     *  card corner 5.06dp >= the 5dp top inset, no corner
+     *  special; landscape inherits it rotated, identical. */
     private fun drawHighlight(canvas: Canvas) {
         val density = resources.displayMetrics.density
         val radiusDp = CornerRadius.stripButtonRadius(
