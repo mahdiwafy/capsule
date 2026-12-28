@@ -344,16 +344,9 @@ object VolumeLogic {
         } else {
             if (width <= 0f) 0f else dx / width
         }
-        // 1.4.52 (Wafy: step terasa tidak diterapkan di swipe
-        // pill): a percent step must govern the swipe itself,
-        // not only the level grid. Before, 1/2/5% on media
-        // (max 15) all collapsed to one level and half-step
-        // rounding made every choice feel exactly like System.
-        // Now each stepPercent of track travel crosses one
-        // step (stepLevels levels, min 1); System keeps the
-        // plain relative mapping.
-        if (stepPercent <= 0)
-            return quantizeFromStart(startLevel, startLevel + delta * max, max, 0)
+        // 1.4.52: a percent step governs the swipe travel
+        // itself (see steppedDragLevel); 1.4.53 makes the
+        // first tick early so the drag never feels dead.
         return steppedDragLevel(startLevel, max, delta, stepPercent)
     }
 
@@ -393,23 +386,41 @@ object VolumeLogic {
         return clampLevel(startLevel + steps * step, max)
     }
 
-    /** Swipe step (1.4.52): [deltaFraction] is finger travel
-     *  as a fraction of the drawn track. One step is crossed
-     *  per stepPercent of travel (truncated toward zero, so
-     *  under one full step of travel never moves and a tap
-     *  stays put), each step moving stepLevels levels (min 1,
-     *  so 1/2/5% on media max 15 tick every 1/2/5% of travel
-     *  by one level instead of collapsing to System feel;
-     *  10% ticks every 10% of travel by 2 levels). Clamped,
-     *  so 0 and max are always reachable by swiping far. */
+    /** First-tick cap (1.4.53): the first step of a drag
+     *  lands after at most this fraction of track travel
+     *  (2% of the 202dp track = ~4dp), whatever the step. */
+    const val FIRST_TICK_MAX_FRACTION = 0.02f
+
+    /** Swipe step (1.4.52, early first tick 1.4.53):
+     *  [deltaFraction] is finger travel as a fraction of the
+     *  drawn track. Ticks are spaced one step apart
+     *  (stepPercent of travel, or one stream level of travel
+     *  for System), each tick moving stepLevels levels
+     *  (min 1) — so the chosen step still governs the swipe
+     *  feel. But the whole tick train is shifted early: the
+     *  first tick lands after min(half a step, 2% of travel)
+     *  instead of a full step. 1.4.52 truncated toward zero,
+     *  so under one full step nothing moved — a 20dp dead
+     *  zone at step 10% on the 202dp track (10dp at 5%,
+     *  20dp for System on a max-5 call stream), then a jump:
+     *  the drag felt dead/hard (Wafy 2026-12-28). Now a
+     *  ~4dp nudge always ticks once, later ticks keep the
+     *  exact step spacing, a tap (zero travel) never moves,
+     *  reverse mirrors, and 0/max stay reachable by swiping
+     *  far (clamped). Curve: docs/screenshots/app/
+     *  qc-1453-volume-swipe-curve.png. */
     fun steppedDragLevel(startLevel: Int, max: Int,
                          deltaFraction: Float, stepPercent: Int): Int {
         if (max <= 0) return 0
-        if (stepPercent <= 0)
-            return quantizeFromStart(startLevel,
-                startLevel + deltaFraction * max, max, 0)
-        val steps = (deltaFraction / (stepPercent / 100f)).toInt()
-        return clampLevel(startLevel + steps * stepLevels(max, stepPercent), max)
+        val spacing = if (stepPercent <= 0) 1f / max
+                      else stepPercent / 100f
+        val firstTick = minOf(spacing / 2f, FIRST_TICK_MAX_FRACTION)
+        val travel = kotlin.math.abs(deltaFraction)
+        if (travel < firstTick) return clampLevel(startLevel, max)
+        val steps = 1 + ((travel - firstTick) / spacing).toInt()
+        val signed = if (deltaFraction < 0f) -steps else steps
+        return clampLevel(
+            startLevel + signed * stepLevels(max, stepPercent), max)
     }
 
     /** One accessibility/tap step of [direction] (+1/-1). */

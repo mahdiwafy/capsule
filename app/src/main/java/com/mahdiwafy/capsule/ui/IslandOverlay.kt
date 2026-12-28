@@ -1191,9 +1191,13 @@ class IslandOverlay(
                         // up within the touch slop = mute/restore
                         // this stream. Anything further was a drag
                         // (or a swipe gesture) and already acted;
-                        // the two never both happen.
+                        // the two never both happen. 1.4.53: the
+                        // early first tick means a few dp of drag
+                        // from the icon already moved the level
+                        // inside the slop — that was a drag, so
+                        // only toggle when the level never moved.
                         if (e.actionMasked == MotionEvent.ACTION_UP && downOnIcon &&
-                            !gestureFired &&
+                            !gestureFired && level == startLevel &&
                             kotlin.math.hypot(e.x - startX, e.y - startY) < dp(12)) {
                             toggleMute()
                         }

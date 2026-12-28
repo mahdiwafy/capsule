@@ -114,7 +114,7 @@ package + baris registrasinya.
   memperpanjang timer.
 - Volume tanpa persen (1.4.38, Wafy): persen dihapus portrait +
   landscape + panel, track memanjang berakhir 22dp dari trailing
-  (= pusat ikon leading), track 202dp identik terotasi. Volume step swipe 1.4.52: persen mengatur jarak swipe (satu step per stepPercent jarak track, truncate; 1/2/5% media tick 1 level tiap 1/2/5% jarak, 10% tick 2 level tiap 10%; System biasa) via VolumeLogic.steppedDragLevel, semua jalur satu VolumeController. Volume step
+  (= pusat ikon leading), track 202dp identik terotasi. Volume step swipe 1.4.52+1.4.53: persen mengatur jarak swipe (tick berjarak satu stepPercent jarak track, System satu level; 1/2/5% media tick 1 level, 10% tick 2 level) TAPI tick pertama dini — min(setengah step, 2% jarak = ~4dp) — karena truncate 1.4.52 bikin dead zone 20,2dp di step 10% dan drag terasa mati/susah (Wafy 2026-12-28 22:51); tap nol diam, jarak antar-tick tetap, kurva qc-1453-volume-swipe-curve.png, via VolumeLogic.steppedDragLevel, semua jalur satu VolumeController; tap ikon mute hanya bila level tidak bergerak selama sentuhan. Volume step
   di Behaviour -> Shake: System (default, 1 stream step) / 1/2/5/10%
   (min 1 level asli; media max 15: 10% = 2 level), quantize delta
   drag dari start + accessibility step, media + in-call, key
