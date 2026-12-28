@@ -1,5 +1,9 @@
 # Changelog
 
+## Capsule 1.4.54 (28 Dec 2026): volume swipe back to smooth relative mapping
+- Wafy (23:02): swiping got even harder after 1.4.53. Root: 1.4.52/53 tied tick spacing to stepPercent of travel — small steps ticked every 1-5% of travel (hypersensitive) and the early first tick jumped levels inside the tap slop.
+- Reverted to pre-1.4.52 mapping: drag relative continuous, full pill length = full sweep, volume step only quantizes resulting level (quantizeFromStart). steppedDragLevel/FIRST_TICK removed. Gesture audit: dismiss/expand swipe, touch target and slop unchanged, no conflict found in slider path.
+
 ## Capsule 1.4.53 (28 Dec 2026): volume swipe early first tick, no dead zone
 - Wafy (22:51): swiping the volume got hard after 1.4.52 — bug? Yes: 1.4.52 truncated toward zero, so under one full step of travel nothing moved. On the 202dp track that is a dead zone of 20.2dp at step 10%, 10.1dp at 5%, then a jump of 2 levels; System on a max-5 call stream had a 20.2dp half-level dead zone too. The drag felt dead, worst at big steps.
 - Simulated drag-vs-level curves for every choice (docs/screenshots/app/qc-1453-volume-swipe-curve.png): truncate vs round-half vs early-tick. Chosen early-tick: tick spacing stays exactly one step (stepPercent of travel, one stream level for System, stepLevels levels per tick), but the tick train shifts early — first tick after min(half a step, 2% of travel) = at most ~4dp for every choice and stream. Small movement is felt immediately (level + haptic), the step still governs spacing, tap (zero travel) never moves, reverse mirrors, 0/max reachable, all paths (portrait pill, sidepill, panel, expanded rows) share the one VolumeController/relativeLevel. Accessibility/tap step unchanged.
