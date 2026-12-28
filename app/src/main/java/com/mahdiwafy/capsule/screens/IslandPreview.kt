@@ -45,7 +45,7 @@ class IslandPreview(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(0xFF3A2F7A.toInt(), 0xFF1B4A8C.toInt(), 0xFF0F7C8C.toInt()),
         )
-        // Continuous corners clip the gradient (1.4.48): 28 top / 12 bottom.
+        // Capsule corners clip the gradient (1.4.50): 28 top / 12 bottom.
         outlineProvider = object : android.view.ViewOutlineProvider() {
             private val path = android.graphics.Path()
             private val rect = android.graphics.RectF()
@@ -114,7 +114,7 @@ class IslandPreview(
                 listOf("Reply", "Mark read", "Open").forEach { t ->
                     acts.addView(label(t, 13f, Color.WHITE).apply {
                         gravity = Gravity.CENTER; setPadding(dp(14), dp(6), dp(14), dp(6))
-                        background = com.mahdiwafy.capsule.ui.ContinuousDrawable(0xFF2C2C2E.toInt(), dp(14).toFloat()) // continuous pill (1.4.48)
+                        background = com.mahdiwafy.capsule.ui.ContinuousDrawable(0xFF2C2C2E.toInt(), dp(14).toFloat()) // capsule pill: exact circular (1.4.50)
                     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
                 }
                 pill.addView(acts)

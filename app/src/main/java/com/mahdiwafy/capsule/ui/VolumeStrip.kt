@@ -124,12 +124,13 @@ class VolumeStripView(ctx: Context) : View(ctx) {
         drawStrip(canvas)
     }
 
-    /** Button highlight shape (1.4.49): one uniform SwiftUI-
-     *  continuous radius on all four corners = card radius -
-     *  top inset (CornerRadius.stripButtonRadius, 25dp, extent
-     *  25dp capped 14dp vertical). Sampled minimum gap to the
-     *  card corner 5.06dp >= the 5dp top inset, no corner
-     *  special; landscape inherits it rotated, identical. */
+    /** Button highlight shape (1.4.50): one uniform radius
+     *  on all four corners = card radius - top inset
+     *  (CornerRadius.stripButtonRadius, 25dp). Radius exceeds
+     *  half the button height, so the capsule rule renders
+     *  exact circular (extent 25dp capped 14dp vertical);
+     *  sampled minimum gap to the card corner 5.0dp = the
+     *  top inset, no corner special; landscape identical. */
     private fun drawHighlight(canvas: Canvas) {
         val density = resources.displayMetrics.density
         val radiusDp = CornerRadius.stripButtonRadius(

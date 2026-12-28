@@ -32,34 +32,61 @@ class CornerRadiusTest {
         assertEquals(9.68f, CornerRadius.artwork(44f), 0.01f)
     }
 
-    // ---- SwiftUI-continuous standard (1.4.49) ----
+    // ---- Corner standard (1.4.50) ----
 
-    @Test fun extentIsNominalRadiusExactly() {
-        assertEquals(1f, ContinuousCorner.EXTENT_FACTOR, 0f)
+    @Test fun extentIsBlendFactor() {
+        assertEquals(1.2f, ContinuousCorner.EXTENT_FACTOR, 0f)
         assertEquals(1.528665f, ContinuousCorner.APPLE_EXTENT_FACTOR, 0f)
-        // Uncapped extent = radius (not 1.6r Figma, 1.4.48).
-        assertEquals(30f, ContinuousCorner.extent(30f, 500f), 0.001f)
-        assertEquals(34f, ContinuousCorner.extent(34f, 500f), 0.001f)
-        // Capped at half the side (pill end / short axis).
-        assertEquals(14f, ContinuousCorner.extent(25f, 14f), 0f)
+        // Uncapped non-capsule extent = 1.2r (not r, 1.4.49;
+        // not 1.529r raw Apple / 1.6r Figma, 1.4.48).
+        assertEquals(36f, ContinuousCorner.extent(30f, 500f), 0.001f)
+        assertEquals(40.8f, ContinuousCorner.extent(34f, 500f), 0.001f)
+        // Capsule fade pulls extent back to exactly r.
+        assertEquals(30f, ContinuousCorner.extent(30f, 500f, fade = 1f), 0.001f)
+        // Capped at half the side (strip button short axis).
+        assertEquals(14f, ContinuousCorner.extent(25f, 14f, fade = 1f), 0f)
         assertEquals(0f, ContinuousCorner.extent(0f, 14f), 0f)
     }
 
-    @Test fun diagonalInsetIsAppleCurveNormalised() {
-        // Apple coefficients normalised to extent = radius:
-        // diagonal point 0.1907r from each edge (fuller than a
-        // circular corner's 0.2929r at the same extent).
+    @Test fun diagonalInsetEqualsCircular() {
+        // The 1.4.49 failure: inset 0.1907r read square. Blend
+        // at extent 1.2r restores circular's 0.2929r exactly.
         for (r in listOf(8f, 16f, 22f, 30f, 34f)) {
-            assertEquals(0.19069379f * r, ContinuousCorner.diagonalInset(r), 0.01f)
+            assertEquals(0.29289322f * r, ContinuousCorner.diagonalInset(r), 0.01f)
         }
-        // Sampled curve passes through the diagonal point.
-        val pts = cornerPoints(30f, 30f)
+        val pts = cornerPoints(
+            ContinuousCorner.extent(30f, 500f),
+            ContinuousCorner.extent(30f, 500f))
         val diag = pts.minByOrNull { kotlin.math.abs(it.first - it.second) }!!
         assertEquals(ContinuousCorner.diagonalInset(30f), diag.first, 0.05f)
         assertEquals(ContinuousCorner.diagonalInset(30f), diag.second, 0.05f)
     }
 
-    /** Apple three-cubic corner points, corner at origin, extents ex/ey. */
+    @Test fun capsuleSurfacesAreExactCircular() {
+        // Pill ends: radius = half the short side -> fade 1,
+        // segments = circular arc, extent factor 1.
+        assertEquals(1f, ContinuousCorner.capsuleFade(18.5f, 37f), 0f) // island pill
+        assertEquals(1f, ContinuousCorner.capsuleFade(27f, 54f), 0f) // tab indicator
+        assertEquals(1f, ContinuousCorner.capsuleFade(25f, 28f), 0f) // strip button
+        assertEquals(1f, ContinuousCorner.capsuleFade(19f, 38f), 0f) // pill button
+        for (i in 0 until 18) {
+            assertEquals(
+                ContinuousCorner.CIRCULAR_SEGMENTS[i],
+                ContinuousCorner.segment(i, 1f), 0f)
+        }
+        // Card surfaces stay continuous (fade 0).
+        assertEquals(0f, ContinuousCorner.capsuleFade(34f, 120f), 0f) // expanded
+        assertEquals(0f, ContinuousCorner.capsuleFade(16f, 90f), 0f) // section
+        assertEquals(0f, ContinuousCorner.capsuleFade(10f, 36f), 0f) // segmented
+        // Fade is monotonic through the morph range.
+        var prev = -1f
+        for (r in 20..37) {
+            val f = ContinuousCorner.capsuleFade(r / 2f, 37f)
+            assertTrue(f >= prev); prev = f
+        }
+    }
+
+    /** Blend three-cubic corner points, corner at origin, extents ex/ey. */
     private fun cornerPoints(ex: Float, ey: Float): List<Pair<Float, Float>> {
         val seg = ContinuousCorner.SEGMENTS
         val pts = mutableListOf<Pair<Float, Float>>()
@@ -92,7 +119,8 @@ class CornerRadiusTest {
 
     @Test fun nestedContinuousGapNeverPinches() {
         // Concentric nominal radii, continuous both layers:
-        // sampled minimum gap = the padding, never pinched.
+        // sampled minimum gap within 1.5% of the padding (never
+        // visibly pinched; 1.4.49 diagonal gap was +14.5%).
         for ((outerR, pad) in listOf(34f to 12f, 32f to 5f, 30f to 5f, 16f to 5f, 10f to 2f)) {
             val outer = cornerPoints(
                 ContinuousCorner.extent(outerR, 500f),
@@ -103,27 +131,45 @@ class CornerRadiusTest {
                 ContinuousCorner.extent(innerR, 500f),
             ).map { (x, y) -> x + pad to y + pad }
             val gap = minGap(outer, inner)
-            assertTrue("r$outerR pad$pad gap $gap", gap >= pad * 0.995f)
+            assertTrue("r$outerR pad$pad gap $gap", gap >= pad * 0.985f)
             assertTrue("r$outerR pad$pad gap $gap", gap <= pad * 1.01f)
         }
     }
 
     @Test fun stripButtonUniformRadiusKeepsTopInsetGap() {
-        // 264dp card r30, button 84x28 at end margin 13, top
-        // inset 5. Uniform SwiftUI-continuous r25 on all four
-        // corners (extent 25 horizontal, capped 14 vertical):
-        // sampled minimum gap to the card corner >= 5dp top
-        // inset, never pinched, button no longer reads square.
+        // 264dp card r30 continuous blend, button 84x28 at end
+        // margin 13, top inset 5. Uniform r25 exceeds half the
+        // button height, so the capsule rule renders it exact
+        // circular (extent 25 horizontal, capped 14 vertical):
+        // sampled minimum gap to the card corner = 5dp top
+        // inset, never pinched. Landscape identical.
         assertEquals(25f, CornerRadius.stripButtonRadius(30f, 5f), 0f)
-        val card = cornerPoints(30f, 30f) +
-            (0..60).map { 30f + it to 0f } + (0..60).map { 0f to 30f + it }
-        val r = CornerRadius.stripButtonRadius(30f, 5f)
-        val btn = cornerPoints(
-            ContinuousCorner.extent(r, 42f), // half button width
-            ContinuousCorner.extent(r, 14f), // half button height
-        ).map { (x, y) -> x + 13f to y + 5f }
+        assertEquals(1f, ContinuousCorner.capsuleFade(25f, 28f), 0f)
+        val card = cornerPoints(
+            ContinuousCorner.extent(30f, 500f),
+            ContinuousCorner.extent(30f, 500f),
+        ) + (0..60).map { 36f + it to 0f } + (0..60).map { 0f to 36f + it }
+        val seg = ContinuousCorner.CIRCULAR_SEGMENTS
+        val btn = mutableListOf<Pair<Float, Float>>()
+        var p0 = 0f to 1f
+        var i = 0
+        while (i < seg.size) {
+            val c1 = seg[i] to seg[i + 1]
+            val c2 = seg[i + 2] to seg[i + 3]
+            val end = seg[i + 4] to seg[i + 5]
+            for (k in 0..100) {
+                if (k == 0 && btn.isNotEmpty()) continue
+                val t = k / 100f; val u = 1f - t
+                val x = u * u * u * p0.first + 3 * u * u * t * c1.first +
+                    3 * u * t * t * c2.first + t * t * t * end.first
+                val y = u * u * u * p0.second + 3 * u * u * t * c1.second +
+                    3 * u * t * t * c2.second + t * t * t * end.second
+                btn.add(x * 25f + 13f to y * 14f + 5f)
+            }
+            p0 = end; i += 6
+        }
         val gap = minGap(card, btn)
         assertTrue("strip gap $gap", gap >= 4.95f)
-        assertTrue("strip gap $gap", gap <= 5.15f)
+        assertTrue("strip gap $gap", gap <= 5.1f)
     }
 }

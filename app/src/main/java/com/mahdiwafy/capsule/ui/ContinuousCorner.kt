@@ -12,10 +12,10 @@ import android.graphics.drawable.Drawable
 import com.mahdiwafy.capsule.core.ContinuousCorner
 
 /**
- * SwiftUI-continuous corners (1.4.49): the one rounded shape
- * for every surface - see core/CornerRadius.kt for the
- * standard (Apple's three-cubic continuous corner, extent
- * exactly the nominal radius capped by half side).
+ * Rounded corners (1.4.50): continuous blend on card/button
+ * surfaces, exact circular on capsule surfaces (island /
+ * sidepill / notch pill ends are full semicircles) - see
+ * core/CornerRadius.kt for the standard and the audit.
  *
  * Building a path is pure arithmetic into a caller-owned
  * [Path]: no allocation, so the morph hot path can rebuild
@@ -40,24 +40,29 @@ object ContinuousPath {
         val w = r.width(); val h = r.height()
         path.reset()
         if (w <= 0f || h <= 0f) return
-        val tlx = ContinuousCorner.extent(topLeft, w / 2f)
-        val tly = ContinuousCorner.extent(topLeft, h / 2f)
-        val trx = ContinuousCorner.extent(topRight, w / 2f)
-        val trY = ContinuousCorner.extent(topRight, h / 2f)
-        val brx = ContinuousCorner.extent(bottomRight, w / 2f)
-        val bry = ContinuousCorner.extent(bottomRight, h / 2f)
-        val blx = ContinuousCorner.extent(bottomLeft, w / 2f)
-        val bly = ContinuousCorner.extent(bottomLeft, h / 2f)
+        val minSide = minOf(w, h)
+        val tlF = ContinuousCorner.capsuleFade(topLeft, minSide)
+        val trF = ContinuousCorner.capsuleFade(topRight, minSide)
+        val brF = ContinuousCorner.capsuleFade(bottomRight, minSide)
+        val blF = ContinuousCorner.capsuleFade(bottomLeft, minSide)
+        val tlx = ContinuousCorner.extent(topLeft, w / 2f, tlF)
+        val tly = ContinuousCorner.extent(topLeft, h / 2f, tlF)
+        val trx = ContinuousCorner.extent(topRight, w / 2f, trF)
+        val trY = ContinuousCorner.extent(topRight, h / 2f, trF)
+        val brx = ContinuousCorner.extent(bottomRight, w / 2f, brF)
+        val bry = ContinuousCorner.extent(bottomRight, h / 2f, brF)
+        val blx = ContinuousCorner.extent(bottomLeft, w / 2f, blF)
+        val bly = ContinuousCorner.extent(bottomLeft, h / 2f, blF)
         // Clockwise from the top edge, after the top-left corner.
         path.moveTo(r.left + tlx, r.top)
         path.lineTo(r.right - trx, r.top)
-        corner(path, r.right, r.top, r.right - trx, r.top, r.right, r.top + trY)
+        corner(path, r.right, r.top, r.right - trx, r.top, r.right, r.top + trY, trF)
         path.lineTo(r.right, r.bottom - bry)
-        corner(path, r.right, r.bottom, r.right, r.bottom - bry, r.right - brx, r.bottom)
+        corner(path, r.right, r.bottom, r.right, r.bottom - bry, r.right - brx, r.bottom, brF)
         path.lineTo(r.left + blx, r.bottom)
-        corner(path, r.left, r.bottom, r.left + blx, r.bottom, r.left, r.bottom - bly)
+        corner(path, r.left, r.bottom, r.left + blx, r.bottom, r.left, r.bottom - bly, blF)
         path.lineTo(r.left, r.top + tly)
-        corner(path, r.left, r.top, r.left, r.top + tly, r.left + tlx, r.top)
+        corner(path, r.left, r.top, r.left, r.top + tly, r.left + tlx, r.top, tlF)
         path.close()
     }
 
@@ -69,7 +74,7 @@ object ContinuousPath {
      */
     private fun corner(
         path: Path, cx: Float, cy: Float,
-        ax: Float, ay: Float, bx: Float, by: Float,
+        ax: Float, ay: Float, bx: Float, by: Float, fade: Float,
     ) {
         if ((ax == cx && ay == cy) || (bx == cx && by == cy)) {
             path.lineTo(cx, cy)
@@ -78,16 +83,21 @@ object ContinuousPath {
         }
         val ux = bx - cx; val uy = by - cy   // x axis, length = extent B
         val vx = ax - cx; val vy = ay - cy   // y axis, length = extent A
-        val seg = ContinuousCorner.SEGMENTS
         var i = 0
-        while (i < seg.size) {
+        while (i < 18) {
+            val s0 = ContinuousCorner.segment(i, fade)
+            val s1 = ContinuousCorner.segment(i + 1, fade)
+            val s2 = ContinuousCorner.segment(i + 2, fade)
+            val s3 = ContinuousCorner.segment(i + 3, fade)
+            val s4 = ContinuousCorner.segment(i + 4, fade)
+            val s5 = ContinuousCorner.segment(i + 5, fade)
             path.cubicTo(
-                cx + seg[i] * ux + seg[i + 1] * vx,
-                cy + seg[i] * uy + seg[i + 1] * vy,
-                cx + seg[i + 2] * ux + seg[i + 3] * vx,
-                cy + seg[i + 2] * uy + seg[i + 3] * vy,
-                cx + seg[i + 4] * ux + seg[i + 5] * vx,
-                cy + seg[i + 4] * uy + seg[i + 5] * vy,
+                cx + s0 * ux + s1 * vx,
+                cy + s0 * uy + s1 * vy,
+                cx + s2 * ux + s3 * vx,
+                cy + s2 * uy + s3 * vy,
+                cx + s4 * ux + s5 * vx,
+                cy + s4 * uy + s5 * vy,
             )
             i += 6
         }
@@ -95,8 +105,8 @@ object ContinuousPath {
 }
 
 /**
- * Continuous-corner background drawable replacing
- * GradientDrawable for rounded surfaces (1.4.48, curve 1.4.49). Fill +
+ * Rounded background drawable replacing
+ * GradientDrawable for rounded surfaces (1.4.48, curve 1.4.50). Fill +
  * optional stroke; the path is cached and rebuilt only when
  * bounds or radius change, never per draw. [getOutline]
  * returns the same continuous path so clipToOutline clips
@@ -181,7 +191,7 @@ class ContinuousDrawable(
 }
 
 /**
- * The same continuous corner for Material components (buttons,
+ * The same corner for Material components (buttons,
  * chips, outlined text fields), via their ShapeAppearanceModel
  * - so no Material surface keeps circular corners either.
  * Local frame (Material convention): corner at the origin,
@@ -197,23 +207,26 @@ class ContinuousCornerTreatment :
         cornerSize: com.google.android.material.shape.CornerSize,
     ) {
         val r = cornerSize.getCornerSize(bounds) * interpolation
-        val ex = ContinuousCorner.extent(r, bounds.width() / 2f)
-        val ey = ContinuousCorner.extent(r, bounds.height() / 2f)
-        val seg = ContinuousCorner.SEGMENTS
+        val fade = ContinuousCorner.capsuleFade(r, minOf(bounds.width(), bounds.height()))
+        val ex = ContinuousCorner.extent(r, bounds.width() / 2f, fade)
+        val ey = ContinuousCorner.extent(r, bounds.height() / 2f, fade)
         shapePath.reset(0f, ey, 180f, 180f - angle)
         var i = 0
-        while (i < seg.size) {
+        while (i < 18) {
             shapePath.cubicToPoint(
-                seg[i] * ex, seg[i + 1] * ey,
-                seg[i + 2] * ex, seg[i + 3] * ey,
-                seg[i + 4] * ex, seg[i + 5] * ey,
+                ContinuousCorner.segment(i, fade) * ex,
+                ContinuousCorner.segment(i + 1, fade) * ey,
+                ContinuousCorner.segment(i + 2, fade) * ex,
+                ContinuousCorner.segment(i + 3, fade) * ey,
+                ContinuousCorner.segment(i + 4, fade) * ex,
+                ContinuousCorner.segment(i + 5, fade) * ey,
             )
             i += 6
         }
     }
 }
 
-/** ShapeAppearanceModel with continuous corners at [radiusPx]. */
+/** ShapeAppearanceModel with Capsule corners at [radiusPx]. */
 fun continuousShape(radiusPx: Float):
     com.google.android.material.shape.ShapeAppearanceModel =
     com.google.android.material.shape.ShapeAppearanceModel.builder()

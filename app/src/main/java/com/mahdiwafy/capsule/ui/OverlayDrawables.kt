@@ -63,7 +63,8 @@ internal class PillBackground : Drawable() {
     /** 1.4.33: float rect for the sidepill morph — the drawn
      *  edges follow the spring sub-pixel instead of stepping
      *  in Int quanta (anchored edge oscillated +-1px).
-     *  1.4.48: continuous corners; the path rebuilds only when
+     *  1.4.50: capsule ends exact circular semicircles,
+     *  expanded card continuous blend; path rebuilds only when
      *  rect/radius actually change (every morph frame, by
      *  design) as pure arithmetic into reused Paths - eight
      *  cubics, no allocation, same cost class as the old
@@ -82,7 +83,7 @@ internal class PillBackground : Drawable() {
         if (!pathDirty) return
         pathDirty = false
         // Notch: square top corners merging into the screen
-        // edge, continuous bottom corners only.
+        // edge, circular bottom corners only.
         ContinuousPath.build(path, rect, radius,
             topLeft = if (topSquare) 0f else radius,
             topRight = if (topSquare) 0f else radius)
@@ -107,7 +108,7 @@ internal class PillBackground : Drawable() {
     }
     override fun getOutline(outline: Outline) {
         // The clip outline must match the drawn shape exactly
-        // (continuous corners, square notch top) or children
+        // (capsule circular, square notch top) or children
         // leak / the notch clips back into a floating pill.
         ContinuousPath.build(outlinePath, rect, radius,
             topLeft = if (topSquare) 0f else radius,
