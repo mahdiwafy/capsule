@@ -269,7 +269,7 @@ class IslandOverlay(
     internal val bubbleBadge = android.widget.TextView(ctx).apply {
         setTextColor(Color.WHITE); textSize = 9.5f; typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER; includeFontPadding = false
-        background = GradientDrawable().apply { setColor(0xFF0A84FF.toInt()); cornerRadius = 999f; setStroke(dp(1.5f), Color.BLACK) }
+        background = ContinuousDrawable(0xFF0A84FF.toInt(), dp(9f).toFloat()).apply { setStroke(dp(1.5f), Color.BLACK) }
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         isVisible = false
     }
@@ -289,7 +289,7 @@ class IslandOverlay(
     internal val sideBadge = android.widget.TextView(ctx).apply {
         setTextColor(Color.WHITE); textSize = 9.5f; typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER; includeFontPadding = false
-        background = GradientDrawable().apply { setColor(0xFF0A84FF.toInt()); cornerRadius = 999f; setStroke(dp(1.5f), Color.BLACK) }
+        background = ContinuousDrawable(0xFF0A84FF.toInt(), dp(9f).toFloat()).apply { setStroke(dp(1.5f), Color.BLACK) }
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         isVisible = false
     }

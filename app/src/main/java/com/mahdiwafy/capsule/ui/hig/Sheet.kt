@@ -1,7 +1,7 @@
 package com.mahdiwafy.capsule.ui.hig
 
 import android.app.Activity
-import android.graphics.drawable.GradientDrawable
+import com.mahdiwafy.capsule.ui.ContinuousDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -98,12 +98,10 @@ object Sheet {
             })
         }
         // Sheet card: grouped-background fill, rounded top corners.
-        val cardBg = GradientDrawable().apply {
-            setColor(hig.bg)
-            cornerRadii = floatArrayOf(
-                hig.dp(24).toFloat(), hig.dp(24).toFloat(), hig.dp(24).toFloat(), hig.dp(24).toFloat(),
-                0f, 0f, 0f, 0f)
-        }
+        // Continuous top corners, square bottom (1.4.48).
+        val cardBg = ContinuousDrawable(
+            hig.bg, hig.dp(24).toFloat(),
+            topRadiusPx = hig.dp(24).toFloat(), bottomRadiusPx = 0f)
         val root = FrameLayout(a).apply { background = cardBg; clipToOutline = true; addView(column) }
         dialog.setContentView(root)
         dialog.setCancelable(cancelable)

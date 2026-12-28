@@ -44,11 +44,19 @@ class IslandPreview(
         background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(0xFF3A2F7A.toInt(), 0xFF1B4A8C.toInt(), 0xFF0F7C8C.toInt()),
-        ).apply {
-            cornerRadii = floatArrayOf(
-                dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(),
-                dp(12).toFloat(), dp(12).toFloat(), dp(12).toFloat(), dp(12).toFloat(),
-            )
+        )
+        // Continuous corners clip the gradient (1.4.48): 28 top / 12 bottom.
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            private val path = android.graphics.Path()
+            private val rect = android.graphics.RectF()
+            override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+                com.mahdiwafy.capsule.ui.ContinuousPath.build(
+                    path, rect, dp(28).toFloat(),
+                    topLeft = dp(28).toFloat(), topRight = dp(28).toFloat(),
+                    bottomRight = dp(12).toFloat(), bottomLeft = dp(12).toFloat())
+                outline.setPath(path)
+            }
         }
         clipToOutline = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -61,12 +69,11 @@ class IslandPreview(
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
-    private fun islandBg(radiusPx: Float): GradientDrawable {
+    private fun islandBg(radiusPx: Float): com.mahdiwafy.capsule.ui.ContinuousDrawable {
         val p = Themes.byId(prefs.theme)
-        val d = GradientDrawable()
         val alpha = (255 * prefs.opacity * p.bgAlpha).roundToInt().coerceIn(40, 255)
-        d.setColor((alpha shl 24) or (p.bg and 0x00FFFFFF))
-        d.cornerRadius = radiusPx
+        val d = com.mahdiwafy.capsule.ui.ContinuousDrawable(
+            (alpha shl 24) or (p.bg and 0x00FFFFFF), radiusPx)
         when {
             prefs.outline -> d.setStroke(dp(2), 0x99FFFFFF.toInt())
             prefs.hairlineOutline -> d.setStroke(max(1, dpF(1f)), 0x33FFFFFF)
@@ -92,7 +99,7 @@ class IslandPreview(
             demo -> {
                 pill.orientation = LinearLayout.VERTICAL
                 pill.setPadding(dp(16), dp(14), dp(16), dp(14))
-                pill.background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(26).toFloat() }
+                pill.background = com.mahdiwafy.capsule.ui.ContinuousDrawable(Color.BLACK, dp(26).toFloat())
                 val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 head.addView(label("P", 15f, Color.WHITE, true).apply {
                     gravity = Gravity.CENTER
@@ -107,7 +114,7 @@ class IslandPreview(
                 listOf("Reply", "Mark read", "Open").forEach { t ->
                     acts.addView(label(t, 13f, Color.WHITE).apply {
                         gravity = Gravity.CENTER; setPadding(dp(14), dp(6), dp(14), dp(6))
-                        background = GradientDrawable().apply { setColor(0xFF2C2C2E.toInt()); cornerRadius = dp(14).toFloat() } // pill, concentric-capped (1.4.46)
+                        background = com.mahdiwafy.capsule.ui.ContinuousDrawable(0xFF2C2C2E.toInt(), dp(14).toFloat()) // continuous pill (1.4.48)
                     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
                 }
                 pill.addView(acts)

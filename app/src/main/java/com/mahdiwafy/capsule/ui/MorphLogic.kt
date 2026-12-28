@@ -129,13 +129,9 @@ object MorphLogic {
         running && kotlin.math.abs(targetW - newW) <= tolPx &&
             kotlin.math.abs(targetH - newH) <= tolPx
 
-    /** Notch corner radii (1.4.6): top corners square so the shape
-     *  merges into the screen's top edge, bottom corners rounded.
-     *  Order matches Path.addRoundRect: TL, TR, BR, BL (x,y each). */
-    fun notchRadiiPx(bottomRadiusPx: Float): FloatArray {
-        val r = bottomRadiusPx.coerceAtLeast(0f)
-        return floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
-    }
+    // Notch shape (1.4.6, continuous 1.4.48): square top
+    // corners merging into the screen edge, continuous bottom
+    // corners - built by ContinuousPath in PillBackground.
 
     /** Clamp a content-sized width into resolved [pillBoundsPx]. */
     fun clampPillWidthPx(wPx: Int, minPx: Int, maxPx: Int): Int =

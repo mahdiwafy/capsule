@@ -369,8 +369,8 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         fun btn(res: Int, cmd: MediaCmd, sz: Int) = ImageView(ctx).apply {
             setImageResource(res); setColorFilter(pal.fg)
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
-            clipToOutline = true // ripple mask (24dp) never leaks past the circle
+            background = rippleContinuous(sz / 2f)
+            clipRound(-1f) // exact circle: media transport buttons
             contentDescription = cmd.name
             setOnClickListener { host.media(a, cmd) }
         }.also { controls.addView(it, LinearLayout.LayoutParams(sz, sz).apply { marginStart = dp(14); marginEnd = dp(14) }) }
@@ -393,16 +393,17 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             ActionStyle.NEGATIVE -> Colors.RED
             ActionStyle.NORMAL -> pal.surface
         }
-        // Bottom row of the expanded card: concentric would be
-        // 34-14=20dp, capped at the pill radius height/2 (1.4.46).
-        background = rounded(bg, dp(com.mahdiwafy.capsule.core.CornerRadius.nestedCapped(34f, 14f, heightDp.toFloat()).toInt()).toFloat())
+        // Bottom row of the expanded card: continuous
+        // concentric 34-14=20dp nominal (1.4.48; extent caps
+        // at half height, no pill cap, no flat chop).
+        background = rounded(bg, dp(com.mahdiwafy.capsule.core.CornerRadius.nested(34f, 14f).toInt()).toFloat())
         clipToOutline = true
         tag = when (act.style) {
             ActionStyle.POSITIVE -> "morph-answer"
             ActionStyle.NEGATIVE -> "morph-decline"
             ActionStyle.NORMAL -> null
         }
-        foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
+        foreground = rippleContinuous(dp(20).toFloat())
         setOnClickListener { if (a != null) host.perform(a, act) else act.onClick?.invoke() }
     }
 
@@ -552,11 +553,11 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             if (fillHeight) gravity = Gravity.CENTER_VERTICAL
-            // Concentric with the panel card: 34dp outer - 12dp panel
-            // padding = 22dp (was 18, corner gap pinched; 1.4.46).
+            // Continuous concentric with the panel card:
+            // 34dp outer - 12dp panel padding = 22dp (1.4.48).
             background = rounded(pal.surface, dp(com.mahdiwafy.capsule.core.CornerRadius.panelInfoCard().toInt()).toFloat())
             clipToOutline = true
-            foreground = ContextCompat.getDrawable(ctx, R.drawable.ripple_round)
+            foreground = rippleContinuous(dp(22).toFloat())
             setPadding(dp(12), dp(10), dp(12), dp(10))
             minimumHeight = dp(64)
             isClickable = true

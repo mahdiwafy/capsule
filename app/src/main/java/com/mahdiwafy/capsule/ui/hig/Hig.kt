@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
+import com.mahdiwafy.capsule.ui.ContinuousDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
@@ -134,16 +134,16 @@ class Hig(val ctx: Context) {
         includeFontPadding = true
     }
 
-    fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radiusDp).toFloat() }
+    /** Continuous corners (1.4.48) - the one settings shape. */
+    fun rounded(color: Int, radiusDp: Int) = ContinuousDrawable(color, dp(radiusDp).toFloat())
 
     fun roundedStroke(color: Int, radiusDp: Int, strokeColor: Int, strokeDp: Float = 0.5f) =
-        GradientDrawable().apply {
-            setColor(color); cornerRadius = dp(radiusDp).toFloat()
+        ContinuousDrawable(color, dp(radiusDp).toFloat()).apply {
             setStroke(maxOf(1, dp(strokeDp)), strokeColor)
         }
 
     private fun ripple(content: Drawable?, radiusDp: Int = 0): Drawable {
-        val mask = GradientDrawable().apply { setColor(0xFFFFFFFF.toInt()); cornerRadius = dp(radiusDp).toFloat() }
+        val mask = ContinuousDrawable(0xFFFFFFFF.toInt(), dp(radiusDp).toFloat())
         return RippleDrawable(ColorStateList.valueOf(0x1F808080), content, mask)
     }
 

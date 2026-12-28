@@ -40,7 +40,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Window overlay + touch/gesture forwarding | `ui/OverlayTouch.kt` (listener gesture ada di `IslandOverlay.kt`) |
 | Expand/collapse/peek timing, hold notifikasi | `ui/OverlayExpand.kt` |
 | Preview kustomisasi di punch hole asli | `ui/OverlayPreview.kt`, `core/CustomizePreview.kt` |
-| Corner radius konsentris (nested = luar - padding, pill = tinggi/2; strip button sudut luar-atas elips rx=30-margin, ry=pill, 1.4.47) | `core/CornerRadius.kt` (murni, 1.4.46) |
+| Corner continuous ala Apple (superellipse n=3,428 smoothing 60%, extent 1,6r ter-cap setengah sisi, nested konsentris = luar - padding, strip seragam r25, 1.4.48) | `core/CornerRadius.kt` (murni) + `ui/ContinuousCorner.kt` (path/drawable/Material treatment) |
 | Warna/opacity/outline/idle pill | `ui/OverlayLook.kt`, `ui/Theme.kt` |
 | Tools panel, weather/agenda/inbox card, digest, inline input, launch | `ui/OverlayActions.kt` |
 | Background pill/notch (drawable morph) | `ui/OverlayDrawables.kt` |
@@ -92,6 +92,7 @@ package + baris registrasinya.
 
 ## Invariants (tidak boleh dilanggar; ringkasan INSTRUCTIONS.md)
 
+- Semua permukaan membulat = continuous corner ala Apple (1.4.48): superellipse n=3,428, smoothing 60%, extent 1,6x radius nominal ter-cap setengah sisi, inset diagonal sama dengan lingkaran radius sama; nested konsentris dalam = luar - padding kontinu dua lapis, radius nominal tidak ter-cap pill; strip sound/DND seragam r25 empat sudut (asimetri 1.4.47 pensiun); queue circle/privacy dot/avatar tetap lingkaran persis; notch atas + sheet bawah kotak. Jangan pakai GradientDrawable/drawRoundRect untuk permukaan membulat baru - pakai ContinuousDrawable/ContinuousPath/continuousShape (Material). Detail di INSTRUCTIONS.md.
 - Portrait: ongoing + notifikasi di island kamera. Landscape: notch
   atas-tengah (flush tepi atas, bukan pill melayang) **hanya** notifikasi
   aplikasi compact, tap expand di notch; semua ongoing di side island

@@ -86,6 +86,7 @@ class VolumePillView(
     }
     private val track = RectF()
     private val fillRect = RectF()
+    private val path = android.graphics.Path()
 
     // Cached dp geometry (no dp() math in onDraw).
     private val iconSize = ctx.dp(18)
@@ -176,7 +177,7 @@ class VolumePillView(
             val top = if (leadingAtBottom) trailTrack else leadTrack
             val bottom = height - if (leadingAtBottom) leadTrack else trailTrack
             track.set(cx - trackThick / 2f, top, cx + trackThick / 2f, bottom)
-            canvas.drawRoundRect(track, trackRadius, trackRadius, trackPaint)
+            ContinuousPath.build(path, track, trackRadius); canvas.drawPath(path, trackPaint)
             if (f > 0f) {
                 // Fill grows from the leading end; at least a round
                 // cap long so a low level reads as a dot.
@@ -189,7 +190,7 @@ class VolumePillView(
                         .coerceAtLeast(top + trackThick)
                     fillRect.set(track.left, top, track.right, fillBottom)
                 }
-                canvas.drawRoundRect(fillRect, trackRadius, trackRadius, fillPaint)
+                ContinuousPath.build(path, fillRect, trackRadius); canvas.drawPath(path, fillPaint)
             }
             iconCx = cx
             val iconInset = if (rotatedRow)
@@ -200,12 +201,12 @@ class VolumePillView(
             val left = hTrackStart
             val right = width - hTrackEndInset
             track.set(left, cy - trackThick / 2f, right, cy + trackThick / 2f)
-            canvas.drawRoundRect(track, trackRadius, trackRadius, trackPaint)
+            ContinuousPath.build(path, track, trackRadius); canvas.drawPath(path, trackPaint)
             if (f > 0f) {
                 val fillRight = (left + (right - left) * f)
                     .coerceAtLeast(left + trackThick)
                 fillRect.set(left, track.top, fillRight, track.bottom)
-                canvas.drawRoundRect(fillRect, trackRadius, trackRadius, fillPaint)
+                ContinuousPath.build(path, fillRect, trackRadius); canvas.drawPath(path, fillPaint)
             }
             iconCx = hIconCx; iconCy = cy
         }

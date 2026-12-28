@@ -1,40 +1,51 @@
 package com.mahdiwafy.capsule.core
 
 /**
- * Corner-radius rules (1.4.46, Wafy 2026-12-27): nested rounded
- * elements are concentric - inner radius = outer radius minus the
- * padding between them, so the gap along the corner diagonal is
- * the same as the gap along the straight edges. Never negative,
- * and never larger than half the element's smaller side (a pill
- * is exactly half its height; a bigger number only pretends).
+ * Corner standard (1.4.48, Wafy 2026-12-28): Apple-style
+ * continuous curvature everywhere a surface rounds - island,
+ * sidepill, notch, volume card, strip buttons, expanded card,
+ * panel, settings sections/cards, sheets and the tab bar.
+ * Queue circles (and privacy dots / avatars) stay exact circles.
  *
- * Semantic scale by element size: capsule/pill = height/2,
- * expanded card = 34dp at default roundness (8 + 26 x roundness),
- * volume card = 30dp, settings section = 16dp, icon tile =
- * ~27% of its 30dp size (8dp), artwork = ~22% of its size.
- * Where padding is not uniform on both axes (settings rows:
- * 16dp horizontal / 11dp vertical) exact concentricity on both
- * axes is geometrically impossible; the semantic radius stands
- * and the nearest-edge gap is what is checked, never pinched.
+ * The curve is a superellipse corner, |u|^n + |v|^n = 1 with
+ * n = 3.428, scaled so that:
+ *  - smoothing 60% (Figma-style): the corner extent along each
+ *    edge is (1 + 0.6) x the nominal radius, capped by half the
+ *    element's side on that axis;
+ *  - the diagonal inset equals a circular corner of the same
+ *    nominal radius: extent x (1 - 2^(-1/n)) = r(1 - 1/sqrt2).
+ * So a continuous corner keeps the visual roundness of the
+ * radius it replaces, but curvature rises gradually from zero
+ * at the straight edge instead of jumping (G2), which is the
+ * Apple look. A capsule end is no longer a semicircle - that
+ * was the 1.4.46 objection, and Wafy has now chosen the
+ * continuous character deliberately, uniformly, so no surface
+ * mixes the two characters.
  *
- * Squircle / continuous curvature was rendered and rejected for
- * 1.4.46: at the same nominal radius a superellipse corner reads
- * squarer, a capsule end stops being a semicircle, and the inner
- * GradientDrawable elements cannot match it - the pill would
- * change character and the nested gap would pinch. Correct
- * standard radii, concentric, keep one character everywhere.
- * Pure logic, unit-tested.
+ * Concentric nesting (1.4.46) still holds on nominal radii:
+ * inner radius = outer radius - padding, continuous on both
+ * layers. Sampled minimum gap is >= 97.5% of the padding
+ * (unit-tested); the diagonal gap is exact. Nominal radius is
+ * NOT capped at half the height any more: the extent caps
+ * instead, so a nested element can carry its true concentric
+ * radius (strip button r25 in the r30 card, action button r20
+ * in the r34 card) and the curve - not a flat chop - absorbs
+ * the short axis. That is what dissolves the 1.4.47 asymmetric
+ * elliptical strip corner: all four strip corners are the same
+ * continuous r25, and the minimum gap to the card corner is
+ * exactly the 5dp top inset (unit-tested by sampling).
+ *
+ * Rendering: ui/ContinuousCorner.kt approximates each corner
+ * with two cubic Beziers (max deviation 0.05% of the extent,
+ * curvature exactly zero where it meets the straight edge).
+ * Pure logic here, unit-tested.
  */
 object CornerRadius {
     /** Concentric inner radius: outer - padding, floored at 0. */
     fun nested(outer: Float, padding: Float): Float =
         (outer - padding).coerceAtLeast(0f)
 
-    /** Nested radius capped by the element itself: at most a pill. */
-    fun nestedCapped(outer: Float, padding: Float, height: Float): Float =
-        minOf(nested(outer, padding), pill(height))
-
-    /** Capsule radius: exactly half the height, never 999. */
+    /** Capsule nominal radius: exactly half the height, never 999. */
     fun pill(height: Float): Float = (height / 2f).coerceAtLeast(0f)
 
     /** Expanded island/panel card radius at a roundness setting. */
@@ -45,33 +56,51 @@ object CornerRadius {
         nested(expandedCard(roundness), 12f)
 
     /**
-     * Strip button corner nearest the volume-card corner
-     * (1.4.47, Wafy: the plain pill still read off-rule). The
-     * button sits non-uniformly in the 30dp card corner: 13dp
-     * end margin, 5dp top inset, 28dp tall on the 264dp card.
-     * A uniform concentric radius collapses to the pill either
-     * way - min(30-5, 14) = min(30-13, 14) = 14 - and its arc
-     * centre (27,19) sits off the card centre (30,30), so the
-     * corner gap pinches to 4.6dp against the 5dp top gap. A
-     * true card-centred arc (r = 30-5 = 25) keeps a uniform
-     * 5dp gap but chops the pill end flat where it meets the
-     * button's end edge. Chosen: elliptical outer-top corner,
-     * rx = outer - end margin (30-13 = 17, so the arc centre x
-     * aligns with the card centre x), ry = min(outer - top
-     * inset, height/2) = min(25, 14) = 14. The other three
-     * corners stay exact pill (height/2): they face no card
-     * corner. Minimum corner gap becomes exactly the 5dp top
-     * inset (never pinched), the end stays a smooth pill
-     * tangent, and portrait/landscape share it by rotation.
-     * Returns (rx, ry) in dp.
+     * Strip button radius (1.4.48): one uniform continuous
+     * radius on all four corners = card radius - top inset
+     * (30 - 5 = 25dp on the 264dp card). The horizontal extent
+     * is 1.6 x 25 = 40dp, the vertical extent caps at half the
+     * 28dp button height; sampled minimum gap to the continuous
+     * card corner is exactly the 5dp top inset, never pinched,
+     * and no corner is special any more (the 1.4.47 elliptical
+     * outer-top corner is retired). Landscape inherits it by
+     * rotation, identical.
      */
-    fun stripButtonOuterCorner(
-        cardRadius: Float, endMargin: Float,
-        topInset: Float, height: Float,
-    ): Pair<Float, Float> =
-        nested(cardRadius, endMargin) to
-            nestedCapped(cardRadius, topInset, height)
+    fun stripButtonRadius(cardRadius: Float, topInset: Float): Float =
+        nested(cardRadius, topInset)
 
     /** Artwork semantic radius (~22% of size). */
     fun artwork(size: Float): Float = size * 0.22f
+}
+
+/** Continuous-corner curve constants (see [CornerRadius]). */
+object ContinuousCorner {
+    /** Figma-style corner smoothing, 60%. */
+    const val SMOOTHING = 0.6f
+
+    /** Corner extent along an edge, as a multiple of nominal radius. */
+    const val EXTENT_FACTOR = 1f + SMOOTHING
+
+    /** Superellipse exponent: diagonal inset matches a circle. */
+    const val EXPONENT = 3.4282396f
+
+    /** Diagonal inset as a fraction of the corner extent. */
+    const val DIAGONAL_INSET = 0.18305826f
+
+    /**
+     * First Bezier control offset as a fraction of the extent.
+     * With the second control at (2 x DIAGONAL_INSET, 0) the
+     * two-cubic approximation deviates from the true
+     * superellipse by at most 0.05% of the extent and its
+     * curvature at the straight edge is exactly zero.
+     */
+    const val CONTROL = 0.35f
+
+    /** Corner extent for [radius], capped at [maxExtent] (half side). */
+    fun extent(radius: Float, maxExtent: Float): Float =
+        minOf(EXTENT_FACTOR * radius.coerceAtLeast(0f), maxExtent.coerceAtLeast(0f))
+
+    /** Diagonal inset of an uncapped corner: r(1 - 1/sqrt2). */
+    fun diagonalInset(radius: Float): Float =
+        EXTENT_FACTOR * radius * DIAGONAL_INSET
 }

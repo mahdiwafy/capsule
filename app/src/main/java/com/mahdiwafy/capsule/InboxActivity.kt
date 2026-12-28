@@ -61,7 +61,7 @@ class InboxActivity : AppCompatActivity() {
         count = TextView(this).apply { alpha = 0.7f; setPadding(0, dp(2), 0, dp(10)) }
         root.addView(count)
 
-        val til = TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "Search"; setBoxCornerRadii(dp(12).toFloat(), dp(12).toFloat(), dp(12).toFloat(), dp(12).toFloat()) }
+        val til = TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "Search"; shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(dp(12).toFloat()) }
         val et = TextInputEditText(til.context)
         til.addView(et); root.addView(til)
         et.addTextChangedListener(object : TextWatcher {
@@ -85,6 +85,7 @@ class InboxActivity : AppCompatActivity() {
                     arrayOf(checked, intArrayOf()),
                     intArrayOf(0xFFFFFFFF.toInt(), getColor(R.color.hig_label))))
                 chipStrokeWidth = 0f; isCheckedIconVisible = false
+                shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(dp(16).toFloat())
                 setOnClickListener { filter = f; reload() }
             })
         }
@@ -92,10 +93,10 @@ class InboxActivity : AppCompatActivity() {
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Mark Read"; cornerRadius = dp(19); setOnClickListener { InboxStore.markAllRead(this@InboxActivity) }
+            text = "Mark Read"; shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(dp(19).toFloat()); setOnClickListener { InboxStore.markAllRead(this@InboxActivity) }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Clear"; cornerRadius = dp(19)
+            text = "Clear"; shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(dp(19).toFloat())
             setOnClickListener {
                 Sheet.show(this@InboxActivity, "Clear Inbox?", "Saved notifications will be deleted.",
                     actions = listOf(Sheet.Action("Clear", Sheet.Kind.DESTRUCTIVE) {

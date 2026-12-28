@@ -138,13 +138,6 @@ class MorphLogicTest {
         // Ringing may exceed the user maximum so Answer fits, to cap.
         assertEquals(850, MorphLogic.notchWidthPx(540, 780, 850, 900, ringing = true))
         assertEquals(900, MorphLogic.notchWidthPx(540, 780, 1200, 900, ringing = true))
-        // Notch radii: square top corners (merge into screen edge),
-        // rounded bottom corners — never a floating pill.
-        val radii = MorphLogic.notchRadiiPx(57f)
-        assertEquals(0f, radii[0], 0.001f); assertEquals(0f, radii[1], 0.001f)
-        assertEquals(0f, radii[2], 0.001f); assertEquals(0f, radii[3], 0.001f)
-        assertEquals(57f, radii[4], 0.001f); assertEquals(57f, radii[5], 0.001f)
-        assertEquals(57f, radii[6], 0.001f); assertEquals(57f, radii[7], 0.001f)
     }
 
     @Test fun morphRetargetSameSizeIsNoOp() {

@@ -23,20 +23,32 @@ import kotlin.math.sin
 fun Context.dp(v: Float): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 fun Context.dp(v: Int): Int = dp(v.toFloat())
 
-fun rounded(color: Int, radius: Float) = GradientDrawable().apply {
-    setColor(color); cornerRadius = radius
-}
+/** Continuous-corner background (1.4.48); [radius] is nominal px. */
+fun rounded(color: Int, radius: Float) = ContinuousDrawable(color, radius)
+
+/** Ripple masked to the continuous shape (replaces ripple_round.xml). */
+fun rippleContinuous(radius: Float) = android.graphics.drawable.RippleDrawable(
+    android.content.res.ColorStateList.valueOf(0x33FFFFFF), null,
+    ContinuousDrawable(0xFFFFFFFF.toInt(), radius))
 
 fun circle(color: Int) = GradientDrawable().apply {
     shape = GradientDrawable.OVAL; setColor(color)
 }
 
-/** Clip a view to a rounded rect (or circle when radius < 0). */
+/** Clip a view to a continuous-corner rect (exact circle when
+ *  radius < 0: avatars, queue). The outline path is reused -
+ *  no allocation per outline query. */
 fun View.clipRound(radius: Float) {
     outlineProvider = object : ViewOutlineProvider() {
+        private val path = android.graphics.Path()
+        private val rect = RectF()
         override fun getOutline(view: View, outline: Outline) {
             if (radius < 0) outline.setOval(0, 0, view.width, view.height)
-            else outline.setRoundRect(0, 0, view.width, view.height, radius)
+            else {
+                rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+                ContinuousPath.build(path, rect, radius)
+                outline.setPath(path)
+            }
         }
     }
     clipToOutline = true
@@ -225,6 +237,7 @@ class LineProgress(ctx: Context) : View(ctx) {
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
+    private val path = android.graphics.Path()
     var color: Int = Color.WHITE
         set(v) { field = v; fg.color = v; bg.color = Color.WHITE; bg.alpha = 40; invalidate() }
     var progress: Float = 0f
@@ -235,9 +248,9 @@ class LineProgress(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         val h = height.toFloat()
         r.set(0f, 0f, width.toFloat(), h)
-        canvas.drawRoundRect(r, h / 2, h / 2, bg)
+        ContinuousPath.build(path, r, h / 2); canvas.drawPath(path, bg)
         r.set(0f, 0f, width * progress.coerceIn(0f, 1f), h)
-        canvas.drawRoundRect(r, h / 2, h / 2, fg)
+        ContinuousPath.build(path, r, h / 2); canvas.drawPath(path, fg)
     }
 }
 
@@ -245,6 +258,7 @@ class LineProgress(ctx: Context) : View(ctx) {
 class EqualizerView(ctx: Context) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
+    private val path = android.graphics.Path()
     private var t = 0f
     private var lastDrawMs = 0L
     private val anim = ValueAnimator.ofFloat(0f, (2 * PI).toFloat()).apply {
@@ -274,7 +288,7 @@ class EqualizerView(ctx: Context) : View(ctx) {
             val h = height * f
             val x = i * bw * 2
             rect.set(x, (height - h) / 2, x + bw, (height + h) / 2)
-            canvas.drawRoundRect(rect, bw / 2, bw / 2, paint)
+            ContinuousPath.build(path, rect, bw / 2); canvas.drawPath(path, paint)
         }
     }
 }

@@ -142,7 +142,7 @@ class IslandTab(private val a: AppCompatActivity, private val hig: Hig) : Tab {
     }
 
     private fun pinNote() {
-        val til = com.google.android.material.textfield.TextInputLayout(a, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "e.g. Gate B12 · Boarding 18:40" }
+        val til = com.google.android.material.textfield.TextInputLayout(a, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "e.g. Gate B12 · Boarding 18:40"; shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(hig.dp(12).toFloat()) }
         val et = com.google.android.material.textfield.TextInputEditText(til.context).apply { setText(prefs.note) }
         til.addView(et)
         Sheet.show(a, "Pinned Note", content = til, actions = listOf(
