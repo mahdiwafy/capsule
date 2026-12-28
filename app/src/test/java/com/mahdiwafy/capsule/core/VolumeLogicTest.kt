@@ -250,6 +250,36 @@ class VolumeLogicTest {
             dx = 3f, dy = 0f, width = 200f, height = 48f, stepPercent = 0))
     }
 
+    @Test fun dragFillFractionIsContinuousPerFrame() {
+        // 1.4.55 (Wafy: tidak smooth, patah-patah): simulate a
+        // 60-frame drag across the 202dp track, media max 15
+        // from level 7. The visual fraction must move a little
+        // every frame (never jump a whole 1/15 level step),
+        // while the audible level stays quantized.
+        var prev = VolumeLogic.relativeFraction(7, 15, false, 0f, 0f, 202f, 48f)
+        assertEquals(7f / 15f, prev, 0.0001f)
+        for (frame in 1..60) {
+            val dx = 202f * 8f / 15f * frame / 60f // ends exactly at max
+            val f = VolumeLogic.relativeFraction(7, 15, false, dx, 0f, 202f, 48f)
+            assertTrue("frame $frame moved", f > prev)
+            assertTrue("frame $frame step ${f - prev} under one level",
+                f - prev < 1f / 15f)
+            prev = f
+        }
+        assertEquals(1f, prev, 0.0001f)
+        // Half a level of travel: fill already halfway there,
+        // audio level not yet ticked (step grid untouched).
+        val half = VolumeLogic.relativeFraction(7, 15, false, 202f / 30f, 0f, 202f, 48f)
+        assertEquals(7.5f / 15f, half, 0.001f)
+        // Vertical both camera sides mirror portrait; clamps.
+        assertEquals(half, VolumeLogic.relativeFraction(
+            7, 15, true, 0f, -202f / 30f, 48f, 202f, true), 0.001f)
+        assertEquals(half, VolumeLogic.relativeFraction(
+            7, 15, true, 0f, 202f / 30f, 48f, 202f, false), 0.001f)
+        assertEquals(0f, VolumeLogic.relativeFraction(7, 15, false, -999f, 0f, 202f, 48f))
+        assertEquals(0f, VolumeLogic.relativeFraction(7, 0, false, 50f, 0f, 202f, 48f))
+    }
+
     @Test fun volumeStepTapStep() {
         assertEquals(80, VolumeLogic.steppedLevel(70, 100, 1, 10))
         assertEquals(60, VolumeLogic.steppedLevel(70, 100, -1, 10))

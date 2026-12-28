@@ -131,7 +131,27 @@ class VolumePillView(
         (width - hTrackStart - hTrackEndInset).coerceAtLeast(1f)
     }
 
-    /** Set the level; [animate] glides the fill (hardware keys), a drag sets it directly. */
+    /**
+     * Draw the fill at a continuous [fraction] (1.4.55): during
+     * a drag the fill tracks the finger per frame instead of
+     * jumping between the stream's discrete levels. No
+     * animator — the finger is the animation. Invalidates only
+     * when the drawn position actually moves.
+     */
+    fun setFraction(fraction: Float) {
+        val target = fraction.coerceIn(0f, 1f)
+        targetFraction = target
+        fillAnimator?.cancel(); fillAnimator = null
+        if (kotlin.math.abs(target - shownFraction) < 0.0005f) {
+            shownFraction = target
+            return
+        }
+        shownFraction = target
+        invalidate()
+    }
+
+    /** Set the level; [animate] glides the fill (hardware keys
+     *  and drag release settling onto the quantized level). */
     fun setLevel(level: Int, max: Int, animate: Boolean) {
         val target = VolumeLogic.levelToFraction(level, max)
         if (!animate && target == shownFraction && fillAnimator?.isRunning != true) {

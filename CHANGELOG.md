@@ -1,5 +1,9 @@
 # Changelog
 
+## Capsule 1.4.55 (28 Dec 2026): continuous volume fill while dragging
+- Wafy: swipe volume masih tidak smooth, patah-patah. Root: the fill was drawn straight from the discrete stream level, so on media (max 15) it could only sit at 16 positions and jumped ~13dp of track per level however smoothly the finger moved.
+- Fill now follows the finger continuously per frame (VolumeLogic.relativeFraction + VolumePillView.setFraction, unbuffered touch dispatch); only the audible level is quantized to the step grid, and on release the fill glides (settle) onto that level. setStreamVolume/read-back/haptic fire only on a real level change, so MOVE stays cheap. All paths share the one VolumeController: pill, sidepill, panel, expanded rows.
+
 ## Capsule 1.4.54 (28 Dec 2026): volume swipe back to smooth relative mapping
 - Wafy (23:02): swiping got even harder after 1.4.53. Root: 1.4.52/53 tied tick spacing to stepPercent of travel — small steps ticked every 1-5% of travel (hypersensitive) and the early first tick jumped levels inside the tap slop.
 - Reverted to pre-1.4.52 mapping: drag relative continuous, full pill length = full sweep, volume step only quantizes resulting level (quantizeFromStart). steppedDragLevel/FIRST_TICK removed. Gesture audit: dismiss/expand swipe, touch target and slop unchanged, no conflict found in slider path.

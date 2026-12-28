@@ -1145,6 +1145,10 @@ class IslandOverlay(
                             pill.iconTapZonePx())
                         handler.removeCallbacks(collapseRunnable)
                         collapseDeadlineUptime = 0L
+                        // 1.4.55: deliver MOVE unbuffered so the
+                        // fill tracks the finger per frame instead
+                        // of in batched bursts (patah-patah).
+                        v.requestUnbufferedDispatch(e)
                         true // tap alone changes nothing (relative sliding)
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -1170,6 +1174,15 @@ class IslandOverlay(
                             }
                         }
                         val span = pill.dragSpanPx()
+                        // 1.4.55: fill follows the finger
+                        // continuously; only the audio level
+                        // below is quantized to the step grid.
+                        pill.setFraction(
+                            com.mahdiwafy.capsule.core.VolumeLogic.relativeFraction(
+                                startLevel, max, pill.vertical,
+                                dx = e.x - startX, dy = e.y - startY,
+                                width = span, height = span,
+                                verticalLeadingAtBottom = pill.leadingAtBottom))
                         val target = com.mahdiwafy.capsule.core.VolumeLogic.relativeLevel(
                             startLevel, max, pill.vertical,
                             dx = e.x - startX, dy = e.y - startY,
@@ -1183,7 +1196,8 @@ class IslandOverlay(
                         if (com.mahdiwafy.capsule.core.VolumeLogic
                                 .manualMoveCancelsRestore(startLevel, target, min))
                             volumeRestoreLevels.remove(stream)
-                        applyLevel(target, fromUser = true, animateFill = false)
+                        applyLevel(target, fromUser = true, animateFill = false,
+                            dragVisual = true)
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1203,6 +1217,9 @@ class IslandOverlay(
                         }
                         downOnIcon = false
                         dragging = false
+                        // 1.4.55: settle the continuous fill onto
+                        // the quantized level the finger left.
+                        if (!gestureFired) pill.setLevel(level, max, animate = true)
                         if (!gestureFired && expandedId == activeId)
                             scheduleCollapse(holdMs())
                         true
@@ -1276,8 +1293,14 @@ class IslandOverlay(
                     ". Tap the icon to mute"
         }
 
-        private fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean) {
+        private fun applyLevel(newLevel: Int, fromUser: Boolean, animateFill: Boolean,
+                               dragVisual: Boolean = false) {
             val clamped = com.mahdiwafy.capsule.core.VolumeLogic.clampLevel(newLevel, max)
+            // During a drag the fill is already drawn at the
+            // finger's continuous fraction (1.4.55); same level
+            // means no setStreamVolume, no haptic, no redraw
+            // from here — those only fire on a real level change,
+            // so MOVE stays cheap and jank-free.
             if (clamped == level && !animateFill) return
             if (clamped != level) {
                 level = clamped
@@ -1297,7 +1320,9 @@ class IslandOverlay(
                 }
             }
             pill.muted = level <= min
-            pill.setLevel(level, max, animateFill)
+            // Dragging: keep the finger's continuous fill; the
+            // settle on release glides it to this level.
+            if (!dragVisual) pill.setLevel(level, max, animateFill)
             describe()
         }
     }

@@ -114,7 +114,7 @@ package + baris registrasinya.
   memperpanjang timer.
 - Volume tanpa persen (1.4.38, Wafy): persen dihapus portrait +
   landscape + panel, track memanjang berakhir 22dp dari trailing
-  (= pusat ikon leading), track 202dp identik terotasi. Volume step swipe 1.4.54: mapping relatif mulus pra-1.4.52, step hanya kuantisasi level hasil, bukan jarak swipe (1.4.52/53 steppedDragLevel dihapus, Wafy: tambah susah). Volume step
+  (= pusat ikon leading), track 202dp identik terotasi. Volume fill kontinu 1.4.55: fill ikut jari per frame (relativeFraction), level audio saja kuantisasi, settle glide saat lepas; fill diskret per level = patah-patah, jangan ulangi. Volume step swipe 1.4.54: mapping relatif mulus pra-1.4.52, step hanya kuantisasi level hasil, bukan jarak swipe (1.4.52/53 steppedDragLevel dihapus, Wafy: tambah susah). Volume step
   di Behaviour -> Shake: System (default, 1 stream step) / 1/2/5/10%
   (min 1 level asli; media max 15: 10% = 2 level), quantize delta
   drag dari start + accessibility step, media + in-call, key

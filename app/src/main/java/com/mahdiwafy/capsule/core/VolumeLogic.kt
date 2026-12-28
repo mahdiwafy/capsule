@@ -329,11 +329,19 @@ object VolumeLogic {
      * [width]/[height] the drawn pill's travel length in px, so sliding
      * the full pill length is a full 0..max sweep. Clamped to 0..max.
      */
-    fun relativeLevel(startLevel: Int, max: Int, vertical: Boolean,
-                      dx: Float, dy: Float, width: Float, height: Float,
-                      verticalLeadingAtBottom: Boolean = true,
-                      stepPercent: Int = 0): Int {
-        if (max <= 0) return 0
+    /**
+     * Continuous visual fraction for a relative drag (1.4.55,
+     * Wafy: swipe tidak smooth, patah-patah). The fill follows
+     * the finger every frame; only the audible level is
+     * quantized. Before this the fill was drawn straight from
+     * the discrete level, so on media (max 15) it could only
+     * ever sit at 16 positions and jumped ~13dp of track per
+     * level no matter how smoothly the finger moved.
+     */
+    fun relativeFraction(startLevel: Int, max: Int, vertical: Boolean,
+                         dx: Float, dy: Float, width: Float, height: Float,
+                         verticalLeadingAtBottom: Boolean = true): Float {
+        if (max <= 0) return 0f
         // Drag toward the trailing end raises the level, like
         // portrait drag right: up when leading is at the bottom
         // (camera-left), down when leading is at the top
@@ -344,17 +352,22 @@ object VolumeLogic {
         } else {
             if (width <= 0f) 0f else dx / width
         }
+        return (levelToFraction(startLevel, max) + delta).coerceIn(0f, 1f)
+    }
+
+    fun relativeLevel(startLevel: Int, max: Int, vertical: Boolean,
+                      dx: Float, dy: Float, width: Float, height: Float,
+                      verticalLeadingAtBottom: Boolean = true,
+                      stepPercent: Int = 0): Int {
+        if (max <= 0) return 0
         // 1.4.54 (Wafy: swipe tambah susah setelah 1.4.53):
-        // back to the pre-1.4.52 smooth relative mapping —
-        // level follows finger travel continuously (full pill
-        // length = full sweep) and the step only quantizes
-        // the resulting level. 1.4.52/53 tied tick spacing
-        // to stepPercent of travel: small steps ticked every
-        // 1-5% of travel (hypersensitive, full sweep in a
-        // nudge) and the early first tick jumped levels
-        // inside the tap slop, so the swipe felt harder,
-        // not easier.
-        return quantizeFromStart(startLevel, startLevel + delta * max, max, stepPercent)
+        // smooth relative mapping — full pill length = full
+        // sweep, step only quantizes the resulting level.
+        // 1.4.55: that quantization now applies to the audio
+        // level only; the drawn fill uses relativeFraction.
+        val raw = relativeFraction(startLevel, max, vertical, dx, dy,
+            width, height, verticalLeadingAtBottom) * max
+        return quantizeFromStart(startLevel, raw, max, stepPercent)
     }
 
     // ---- volume step (1.4.38, Wafy: step bisa diatur) ----
