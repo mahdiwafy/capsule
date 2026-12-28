@@ -344,7 +344,17 @@ object VolumeLogic {
         } else {
             if (width <= 0f) 0f else dx / width
         }
-        return quantizeFromStart(startLevel, startLevel + delta * max, max, stepPercent)
+        // 1.4.52 (Wafy: step terasa tidak diterapkan di swipe
+        // pill): a percent step must govern the swipe itself,
+        // not only the level grid. Before, 1/2/5% on media
+        // (max 15) all collapsed to one level and half-step
+        // rounding made every choice feel exactly like System.
+        // Now each stepPercent of track travel crosses one
+        // step (stepLevels levels, min 1); System keeps the
+        // plain relative mapping.
+        if (stepPercent <= 0)
+            return quantizeFromStart(startLevel, startLevel + delta * max, max, 0)
+        return steppedDragLevel(startLevel, max, delta, stepPercent)
     }
 
     // ---- volume step (1.4.38, Wafy: step bisa diatur) ----
@@ -381,6 +391,25 @@ object VolumeLogic {
         val step = stepLevels(max, stepPercent)
         val steps = ((rawLevel - startLevel) / step).roundToInt()
         return clampLevel(startLevel + steps * step, max)
+    }
+
+    /** Swipe step (1.4.52): [deltaFraction] is finger travel
+     *  as a fraction of the drawn track. One step is crossed
+     *  per stepPercent of travel (truncated toward zero, so
+     *  under one full step of travel never moves and a tap
+     *  stays put), each step moving stepLevels levels (min 1,
+     *  so 1/2/5% on media max 15 tick every 1/2/5% of travel
+     *  by one level instead of collapsing to System feel;
+     *  10% ticks every 10% of travel by 2 levels). Clamped,
+     *  so 0 and max are always reachable by swiping far. */
+    fun steppedDragLevel(startLevel: Int, max: Int,
+                         deltaFraction: Float, stepPercent: Int): Int {
+        if (max <= 0) return 0
+        if (stepPercent <= 0)
+            return quantizeFromStart(startLevel,
+                startLevel + deltaFraction * max, max, 0)
+        val steps = (deltaFraction / (stepPercent / 100f)).toInt()
+        return clampLevel(startLevel + steps * stepLevels(max, stepPercent), max)
     }
 
     /** One accessibility/tap step of [direction] (+1/-1). */

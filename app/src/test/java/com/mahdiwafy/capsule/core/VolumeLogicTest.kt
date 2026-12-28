@@ -215,19 +215,64 @@ class VolumeLogicTest {
         assertEquals(70, VolumeLogic.relativeLevel(70, 100, false,
             dx = 8f, dy = 0f, width = 200f, height = 48f, stepPercent = 10))
         // Landscape camera-left (leading bottom): drag up = raise.
-        assertEquals(80, VolumeLogic.relativeLevel(70, 100, true,
+        // 1.4.52: one step per stepPercent of travel, so 17px
+        // (8.4% of span) crosses no 10% step yet; 21px does.
+        assertEquals(70, VolumeLogic.relativeLevel(70, 100, true,
             dx = 0f, dy = -17f, width = 48f, height = 202f,
+            verticalLeadingAtBottom = true, stepPercent = 10))
+        assertEquals(80, VolumeLogic.relativeLevel(70, 100, true,
+            dx = 0f, dy = -21f, width = 48f, height = 202f,
             verticalLeadingAtBottom = true, stepPercent = 10))
         // Landscape camera-right (leading top): drag down = raise.
         assertEquals(80, VolumeLogic.relativeLevel(70, 100, true,
-            dx = 0f, dy = 17f, width = 48f, height = 202f,
+            dx = 0f, dy = 21f, width = 48f, height = 202f,
             verticalLeadingAtBottom = false, stepPercent = 10))
-        // Media max 15 step 10% = 2 levels: start 10, raw ~13 -> 14.
+        // Media max 15 step 10% = 2 levels per 10% travel:
+        // start 10, 20% travel -> 14; 9% travel -> stays.
         assertEquals(14, VolumeLogic.relativeLevel(10, 15, false,
             dx = 40.4f, dy = 0f, width = 202f, height = 48f, stepPercent = 10))
+        assertEquals(10, VolumeLogic.relativeLevel(10, 15, false,
+            dx = 18f, dy = 0f, width = 202f, height = 48f, stepPercent = 10))
         // Tap (zero delta) never moves, any step.
         assertEquals(70, VolumeLogic.relativeLevel(70, 100, false,
             0f, 0f, 200f, 48f, stepPercent = 10))
+    }
+
+    @Test fun volumeStepSwipeTravelPerStepAllChoices() {
+        // 1.4.52 audit: every percent choice must change the
+        // swipe feel on a coarse stream. Media max 15, start 7,
+        // span 200px: travel just under the step = no move,
+        // just over = one step (1 level for 1/2/5%, 2 for 10%).
+        for ((step, underPx, overPx, landed) in listOf(
+            listOf(1, 1, 3, 8), listOf(2, 3, 5, 8),
+            listOf(5, 9, 11, 8), listOf(10, 19, 21, 9))) {
+            assertEquals(7, VolumeLogic.relativeLevel(7, 15, false,
+                dx = underPx.toFloat(), dy = 0f, width = 200f,
+                height = 48f, stepPercent = step))
+            assertEquals(landed, VolumeLogic.relativeLevel(7, 15, false,
+                dx = overPx.toFloat(), dy = 0f, width = 200f,
+                height = 48f, stepPercent = step))
+            // Reverse swipe mirrors it.
+            assertEquals(7 - (landed - 7),
+                VolumeLogic.relativeLevel(7, 15, false,
+                    dx = -overPx.toFloat(), dy = 0f, width = 200f,
+                    height = 48f, stepPercent = step))
+        }
+        // Ends reachable by swiping far, any step; System plain.
+        assertEquals(15, VolumeLogic.steppedDragLevel(13, 15, 0.5f, 10))
+        assertEquals(0, VolumeLogic.steppedDragLevel(2, 15, -0.5f, 10))
+        assertEquals(15, VolumeLogic.steppedDragLevel(7, 15, 1f, 1))
+        assertEquals(0, VolumeLogic.steppedDragLevel(7, 15, -1f, 5))
+        assertEquals(8, VolumeLogic.steppedDragLevel(7, 15, 0.09f, 0))
+        // Panel vertical (leading top, drag down raises) and
+        // expanded rows share relativeLevel via VolumeController;
+        // vertical travel obeys the same step spacing.
+        assertEquals(8, VolumeLogic.relativeLevel(7, 15, true,
+            dx = 0f, dy = 11f, width = 48f, height = 200f,
+            verticalLeadingAtBottom = false, stepPercent = 5))
+        assertEquals(7, VolumeLogic.relativeLevel(7, 15, true,
+            dx = 0f, dy = 9f, width = 48f, height = 200f,
+            verticalLeadingAtBottom = false, stepPercent = 5))
     }
 
     @Test fun volumeStepTapStep() {

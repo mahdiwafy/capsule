@@ -114,7 +114,7 @@ package + baris registrasinya.
   memperpanjang timer.
 - Volume tanpa persen (1.4.38, Wafy): persen dihapus portrait +
   landscape + panel, track memanjang berakhir 22dp dari trailing
-  (= pusat ikon leading), track 202dp identik terotasi. Volume step
+  (= pusat ikon leading), track 202dp identik terotasi. Volume step swipe 1.4.52: persen mengatur jarak swipe (satu step per stepPercent jarak track, truncate; 1/2/5% media tick 1 level tiap 1/2/5% jarak, 10% tick 2 level tiap 10%; System biasa) via VolumeLogic.steppedDragLevel, semua jalur satu VolumeController. Volume step
   di Behaviour -> Shake: System (default, 1 stream step) / 1/2/5/10%
   (min 1 level asli; media max 15: 10% = 2 level), quantize delta
   drag dari start + accessibility step, media + in-call, key
