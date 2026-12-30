@@ -514,6 +514,9 @@ class IslandOverlay(
     // from the target-sized touch window into box coords).
     internal var sideLayoutSig = ""
     internal var sideNoDip = false
+    // 1.4.57: end-aligned content tracks the morphing pill
+    // ends during a swap/retarget of a showing pill.
+    internal var sideEndTrack = false
     internal var sideBoxGeoKey = ""
     internal var sideTouchXPx = 0
     internal var sideTouchYPx = 0
@@ -866,7 +869,7 @@ class IslandOverlay(
                 // fixed draw box; shift into sidePill box coords.
                 copy.offsetLocation(
                     (sideTouchXPx - sideWindowXPx).toFloat(),
-                    (sideTouchYPx - (geo.camCenterY - sideBoxH / 2)).toFloat())
+                    (sideTouchYPx - (sideCentreYPx() - sideBoxH / 2)).toFloat())
                 sidePill.dispatchTouchEvent(copy); copy.recycle(); true
             } else { sideDetector.onTouchEvent(e); true }
         }

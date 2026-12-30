@@ -319,16 +319,18 @@ class PillGeometryLogicTest {
         // Unclamped camera (axis already on the hole): unchanged.
         assertEquals(500 - thickness / 2, PillGeometryLogic.sideQueueCircleXPx(
             500, thickness, screenW, margin))
-        // 1.4.56 production margin is 0: pill axis = circle
-        // axis = hole axis exactly, both directions, even when
-        // the hole is nearer than thickness/2 to the edge.
+        // 1.4.57 production margin is 0 = portrait flush
+        // clamp: pill axis = circle axis = portrait axis
+        // (edge 0, axis thickness/2 when the hole is nearer
+        // than thickness/2), both directions.
         for (camX in listOf(60, screenW - 60, 28, screenW - 28)) {
             val pillX0 = PillOrientationLogic.sidePillXPx(
                 camX, thickness, screenW, 0)
             val circleX0 = PillGeometryLogic.sideQueueCircleXPx(
                 camX, thickness, screenW, 0)
             assertEquals(pillX0, circleX0)
-            assertEquals(camX, circleX0 + thickness / 2)
+            assertEquals(if (camX < screenW / 2) thickness / 2
+                else screenW - thickness / 2, circleX0 + thickness / 2)
         }
     }
 

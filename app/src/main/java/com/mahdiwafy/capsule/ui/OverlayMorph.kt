@@ -450,6 +450,12 @@ internal fun IslandOverlay.finishSideFade() {
     // start a new swap re-show what they need.
     sideOutgoing?.let { it.isVisible = false }
     sideOutgoing = null; sideVolumeTransition = false
+    // 1.4.57: end-tracking ends with the morph (dy is 0 at
+    // settle; clear anyway so an interrupted morph cannot
+    // leave content offset in the next appearance).
+    sideEndTrack = false
+    sideTop.getChildAt(0)?.translationY = 0f
+    sideBottom.getChildAt(0)?.translationY = 0f
     sideCol.alpha = 1f; sideCol.scaleX = 1f; sideCol.scaleY = 1f
     sideVolumeBox?.let { it.alpha = 1f; it.scaleX = 1f; it.scaleY = 1f }
     sideGhost.isVisible = false; sideGhost.alpha = 1f

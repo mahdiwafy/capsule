@@ -201,8 +201,52 @@ object MorphLogic {
     fun sideContentAlpha(t: Float, swapping: Boolean,
                          sameActivity: Boolean): Float =
         if (sameActivity) 1f
-        else if (swapping) smooth01(0.10f, 0.80f, t)
+        // 1.4.57: swap floor 0.45, never vanish. The old
+        // smooth01(0.10,0.80) put incoming content at alpha
+        // 0 for the first tenth of every swap (same-size
+        // queue switch = 0.42s blink to an empty pill) —
+        // intermittent jiggle Wafy still saw after 1.4.56.
+        // Content is already swapped (no ghost duplicate to
+        // mask, 1.4.30) and end-tracking keeps its ends on
+        // the morphing pill ends, so a shallow dip is all
+        // the masking a swap needs.
+        else if (swapping) 0.45f + 0.55f * smooth01(0f, 0.80f, t)
         else 0.25f + 0.75f * smooth01(0.20f, 0.85f, t)
+
+    /** 1.4.57 fixed session box, sized ONCE at the largest
+     *  morph this geometry can produce (expanded-volume
+     *  thickness / longest pill length, + slack), even.
+     *  1.4.56's grow-only box still grew mid-session the
+     *  first time a morph exceeded every previous one
+     *  (first expanded volume, first longest activity,
+     *  rotation flip): window moved synchronously while
+     *  the relayout landed next frame = one frame of pill
+     *  drawn offset — jiggle that happened sometimes, not
+     *  always (Wafy 2026-12-30 13:20). A box that never
+     *  changes size while showing cannot do that; only
+     *  the touch window follows the target. */
+    fun sideSessionBoxPx(maxThicknessPx: Int, maxLengthPx: Int,
+                         slackWPx: Int, slackHPx: Int): Pair<Int, Int> {
+        fun even(v: Int) = (v.coerceAtLeast(1)).let { if (it % 2 == 0) it else it + 1 }
+        return even(maxThicknessPx + slackWPx) to even(maxLengthPx + slackHPx)
+    }
+
+    /** 1.4.57 end-tracking: while a showing pill swaps /
+     *  retargets to a different length, end-aligned content
+     *  is laid out at the FINAL length immediately, so its
+     *  ends snapped to the final pill ends on frame one
+     *  (clipped slice when growing, floating inside when
+     *  shrinking) while the clip was still morphing.
+     *  Translating each end's content by half the length
+     *  delta keeps ink on the morphing pill end every
+     *  frame; delta -> 0 at settle, no snap. Top end
+     *  moves down when the pill is still shorter than
+     *  target, bottom end up, mirrored when longer. */
+    fun sideEndTrackDyPx(targetLengthPx: Int, curLengthPx: Float,
+                         outerTop: Boolean): Float {
+        val half = (targetLengthPx - curLengthPx) / 2f
+        return if (outerTop) half else -half
+    }
 
     /** 1.4.56 length hysteresis: a same-activity update whose
      *  needed length is within [hysteresisPx] of the current

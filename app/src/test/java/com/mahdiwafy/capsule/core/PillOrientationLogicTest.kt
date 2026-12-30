@@ -139,14 +139,22 @@ class PillOrientationLogicTest {
         assertEquals(2340 - 126 - 18, PillOrientationLogic.sidePillXPx(2340 - 60, 126, 2340, 18))
         // Centred when there is room.
         assertEquals(500 - 63, PillOrientationLogic.sidePillXPx(500, 126, 2340, 18))
-        // 1.4.56: margin 0 = no clamp, axis exactly on the hole
-        // like portrait — even flush/negative when the hole is
-        // nearer than thickness/2 to the edge (audit geometry:
-        // hole 17dp, thickness 34dp at density 2 = 34/68px).
+        // 1.4.57: margin 0 = portrait flush clamp. Portrait
+        // top=max(0,camCy-thickness/2): hole 14dp (28px @2x),
+        // thickness 34dp (68px) -> edge 0, axis 34, hole 6px
+        // toward the edge from the axis. 1.4.56 gave X=-6
+        // (axis on hole, edge cut off) — not portrait.
         assertEquals(0, PillOrientationLogic.sidePillXPx(34, 68, 1704, 0))
-        assertEquals(-6, PillOrientationLogic.sidePillXPx(28, 68, 1704, 0))
-        assertEquals(1704 - 28,
-            PillOrientationLogic.sidePillXPx(1704 - 28, 68, 1704, 0) + 34)
+        assertEquals(0, PillOrientationLogic.sidePillXPx(28, 68, 1704, 0))
+        assertEquals(1704 - 68,
+            PillOrientationLogic.sidePillXPx(1704 - 28, 68, 1704, 0))
+        // S22+ audit x3: hole centre 60, thickness 126 ->
+        // portrait edge 0 axis 63; landscape identical both
+        // directions (pre-1.4.56 clamp edge 18 axis 81;
+        // 1.4.56 edge -3 axis 60).
+        assertEquals(0, PillOrientationLogic.sidePillXPx(60, 126, 2340, 0))
+        assertEquals(2340 - 126,
+            PillOrientationLogic.sidePillXPx(2340 - 60, 126, 2340, 0))
         // Odd thickness rounds to at most 0.5px off-axis.
         assertEquals(500 - 44, PillOrientationLogic.sidePillXPx(500, 89, 2340, 0))
     }

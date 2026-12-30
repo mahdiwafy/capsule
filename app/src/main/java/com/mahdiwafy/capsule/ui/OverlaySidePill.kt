@@ -44,8 +44,16 @@ internal fun IslandOverlay.renderSide() {
         // instead of snapping it over the morph.
         val wasWrapVisible = sideWrap.visibility == View.VISIBLE
         val wasShowingContent = wasWrapVisible && sideCol.isVisible
+        // 1.4.57: volume -> volume (compact <-> expanded,
+        // call stream appears) is a resize of the SAME box,
+        // not a swap: no ghost capture, no alpha dip to 0,
+        // no scale/inward offset — those made the expanded
+        // toggle blink/jiggle intermittently. Alpha pinned
+        // like a same-activity retarget; only the morph runs.
+        val volumeResize = wasWrapVisible && sideVolumeBox?.isVisible == true
         finishSideFade()
-        if (wasShowingContent) captureSideGhost()
+        if (volumeResize) { sideNoDip = true }
+        else if (wasShowingContent) captureSideGhost()
         sideWrap.animate().cancel(); sideWrap.alpha = 1f
         sideWrap.visibility = View.VISIBLE
         // 1.4.32: outgoing activity content stays live and
@@ -53,8 +61,8 @@ internal fun IslandOverlay.renderSide() {
         // fades in (it used to vanish in one frame, leaving a
         // black pill — half the ghost). It keeps its own final
         // size and compact axis; finishSideFade hides it.
-        sideOutgoing = if (wasShowingContent) sideCol else null
-        sideVolumeTransition = true
+        sideOutgoing = if (wasShowingContent && !volumeResize) sideCol else null
+        sideVolumeTransition = !volumeResize
         sideCol.isVisible = wasShowingContent
         sideGhost.isVisible = false; sideBadge.isVisible = false
         sideQueueNext = null; bindSideBubble()
@@ -123,7 +131,7 @@ internal fun IslandOverlay.renderSide() {
         // it to 1, so volume content flashed at full opacity
         // clipped inside the still-compact pill, then dropped
         // to the curve — a one-frame ghost slice of icon/track.
-        box.alpha = MorphLogic.sideContentAlpha(0f, sideSwapFade)
+        box.alpha = if (volumeResize) 1f else MorphLogic.sideContentAlpha(0f, sideSwapFade)
         // Returning from a faded-out sidepill: grow back out
         // of the hole pill instead of popping in full-size.
         if (!wasWrapVisible) {
@@ -281,14 +289,34 @@ internal fun IslandOverlay.renderSide() {
     // 1.4.56: same activity already showing (structure/length
     // change past hysteresis) retargets with alpha pinned at
     // 1 — appearance/swap/volume are the only alpha users.
-    sideNoDip = lastSideShownId == a.id && !wasVolume &&
-        sideWrap.visibility == View.VISIBLE && !returningFromSuppressed
+    // 1.4.57: reappearing DURING the retract shrink (pill
+    // still visible, alpha still high) is also no-dip —
+    // lastSideShownId was cleared at retract start, so the
+    // old check fell into the appearance curve and alpha
+    // dropped from ~0.9 to ~0.3 in one frame.
+    val reappearing = sideRetracting &&
+        sideWrap.visibility == View.VISIBLE && !wasVolume
+    sideNoDip = ((lastSideShownId == a.id && !returningFromSuppressed) ||
+        reappearing) && !wasVolume &&
+        sideWrap.visibility == View.VISIBLE
     if (sideNoDip) { sideSwapFade = false; sideCol.alpha = 1f }
+    // 1.4.57: a showing pill swapping/retargeting length
+    // end-tracks its content (applySidePill); appearance
+    // from idle and volume transitions keep clip reveal.
+    sideEndTrack = !wasVolume && !returningFromSuppressed &&
+        sideWrap.visibility == View.VISIBLE &&
+        (lastSideShownId != null || reappearing)
+    if (!sideEndTrack) {
+        sideTop.getChildAt(0)?.translationY = 0f
+        sideBottom.getChildAt(0)?.translationY = 0f
+    }
     lastSideShownId = a.id
     sideWrap.visibility = View.VISIBLE
     sideWrap.animate().cancel()
     if (returningFromSuppressed) {
-        sideWrap.alpha = 0f
+        // 1.4.57: fade back from the CURRENT alpha — resetting
+        // to 0 first dipped when the notch collapsed quickly
+        // after expanding (wrap still half-visible).
         sideWrap.animate().alpha(1f)
             .setDuration((160 / prefs.animSpeed).roundToInt().toLong()).start()
     } else sideWrap.alpha = 1f
@@ -761,6 +789,15 @@ internal fun IslandOverlay.applySidePill(w: Float, h: Float) {
         val boxH = box.layoutParams?.height?.takeIf { it > 0 } ?: sideBoxH
         box.translationY = (sideBoxH - boxH) / 2f - (sideBoxH - boxH) / 2
     }
+    // 1.4.57: end-tracking (see MorphLogic.sideEndTrackDyPx)
+    // — content ends ride the morphing pill ends instead of
+    // snapping to the final length on the swap frame.
+    if (sideEndTrack) {
+        sideTop.getChildAt(0)?.translationY =
+            MorphLogic.sideEndTrackDyPx(sideTargetH, h, outerTop = true)
+        sideBottom.getChildAt(0)?.translationY =
+            MorphLogic.sideEndTrackDyPx(sideTargetH, h, outerTop = false)
+    }
     // 1.4.56: no Int clipBounds rect — it rounded the float
     // morph edges while the background/outline kept them
     // exact (hairline shimmer + 0.5px settle snap). The
@@ -785,47 +822,73 @@ internal fun IslandOverlay.applySidePill(w: Float, h: Float) {
 /** Lay out + size the side windows ONCE per morph (box = target +
  *  slack, centred on the camera); frames only clip via applySidePill.
  *  At settle animateSide calls this again with the exact target. */
-/** Compact sidepill X: centred exactly on the hole (1.4.56,
- *  no 6dp edge clamp — portrait has none, island = sidepill
- *  rotated) — the one position every other thickness anchors
- *  to (1.4.34), so content and queue circle share the hole
- *  axis. May be negative when the hole is nearer than
- *  thickness/2 to the edge; the pill then sits flush like
- *  portrait's top. */
+/** Compact sidepill X: portrait position rotated exactly
+ *  (1.4.57). Portrait edge inset = max(0, camCy -
+ *  compactH/2) + offsetY (flush clamp + user offset, in
+ *  setWindow); landscape is that same inset from the
+ *  camera edge: flush-clamped centred X (sidePillXPx
+ *  margin 0) plus the rotated user offset. 1.4.56 dropped
+ *  the 6dp clamp AND the flush clamp AND never applied
+ *  offsetX/Y sideways, so the sidepill sat cut off at
+ *  X<0 / without Wafy's arranged offset while portrait
+ *  sat flush+offset — "posisi tidak sesuai portrait".
+ *  Every other thickness anchors to this edge (1.4.34);
+ *  content and queue circle share this axis. */
+internal fun IslandOverlay.sideOffsetPx(): Pair<Int, Int> =
+    com.mahdiwafy.capsule.core.PillOrientationLogic.rotateOffset(
+        com.mahdiwafy.capsule.core.PillOrientationLogic.of(
+            geo.landscape, geo.camSideLeft),
+        dp(prefs.offsetX), dp(prefs.offsetY))
+
 internal fun IslandOverlay.sideCompactXPx(): Int =
     com.mahdiwafy.capsule.core.PillOrientationLogic.sidePillXPx(
-        geo.camCenterX, geo.compactH, geo.screenW, 0)
+        geo.camCenterX, geo.compactH, geo.screenW, 0) + sideOffsetPx().first
+
+/** Pill centre along its length: hole centre plus the
+ *  rotated offsetX (portrait centre = hole + offsetX). */
+internal fun IslandOverlay.sideCentreYPx(): Int =
+    geo.camCenterY + sideOffsetPx().second
 
 internal fun IslandOverlay.setSideWindow(w: Int, h: Int,
                                          touchW: Int = w, touchH: Int = h) {
     if (!sideAttached) return
-    // 1.4.56 fixed session box: draw window/box only grow
-    // while showing (needed = target + morph slack at morph
-    // start, exact target at settle) and NEVER shrink at
-    // settle — the old settle resize relayouted content to a
-    // new box centre and snapped 0.5-1px. Only the touch
-    // window follows the target size. Box resets when the
-    // pill hides (1x1) or geometry/orientation changes.
-    val geoKey = "${geo.camSideLeft}|${geo.compactH}|${geo.screenW}|${geo.screenH}|${geo.camCenterX}|${geo.camCenterY}"
-    if (w <= 1 && h <= 1) {
-        sideBoxW = 1; sideBoxH = 1; sideBoxGeoKey = geoKey
-    } else {
-        if (geoKey != sideBoxGeoKey) {
-            sideBoxW = 0; sideBoxH = 0; sideBoxGeoKey = geoKey
-        }
-        sideBoxW = MorphLogic.sideBoxPx(sideBoxW, w)
-        sideBoxH = MorphLogic.sideBoxPx(sideBoxH, h)
-    }
+    // 1.4.57 fixed session box at the geometry's maximum
+    // morph (MorphLogic.sideSessionBoxPx): the draw
+    // window/box NEVER resize while showing or hidden —
+    // 1.4.56's grow-only box still grew on the first morph
+    // bigger than all previous ones (first expanded
+    // volume / longest activity / rotation flip), moving
+    // the window a frame before the relayout landed: the
+    // intermittent jiggle. Only the touch window follows
+    // the target (1x1 when hidden). The needed-size max()
+    // is a never-clip safety net for pref changes the
+    // geoKey does not cover.
+    val geoKey = "${geo.camSideLeft}|${geo.compactH}|${geo.screenW}|${geo.screenH}|${geo.camCenterX}|${geo.camCenterY}|${prefs.offsetX}|${prefs.offsetY}|${prefs.pillMaxWidthDp}"
+    sideBoxGeoKey = geoKey
+    val camStrip = geo.compactH - dp(4) +
+        dp(com.mahdiwafy.capsule.core.VolumeLogic.STRIP_EXTRA_DP)
+    val maxThickness = camStrip +
+        dp(com.mahdiwafy.capsule.core.VolumeLogic.ROW_DP) * 6 +
+        dp(com.mahdiwafy.capsule.core.VolumeLogic.BOTTOM_PAD_DP)
+    val lengthCap = (geo.screenH - dp(16) - (geo.compactH + dp(8)))
+        .coerceAtLeast(dp(60))
+    val maxLength = minOf(lengthCap, maxOf(dp(prefs.pillMaxWidthDp),
+        minOf(dp(com.mahdiwafy.capsule.core.VolumeLogic.LENGTH_DP),
+            geo.screenH - dp(24))))
+    val (fixedW, fixedH) = MorphLogic.sideSessionBoxPx(
+        maxThickness, maxLength, dp(24), dp(36))
+    sideBoxW = MorphLogic.sideBoxPx(fixedW, w)
+    sideBoxH = MorphLogic.sideBoxPx(fixedH, h)
     val boxW = sideBoxW; val boxH = sideBoxH
-    // 1.4.34: window X anchored to the compact camera edge for
-    // every box width (morph slack box and settle alike).
-    // 1.4.56: compact edge is the hole-centred edge (no clamp);
-    // X/Y may go negative (box taller than the screen, hole
-    // near the edge) — centre stays exact, no coerce snap.
+    // 1.4.34: window X anchored to the compact camera edge
+    // (portrait-parity flush+offset edge, 1.4.57) for the
+    // fixed box; Y centres the box on the pill centre
+    // (hole + rotated offsetX). Box may extend past the
+    // screen edges — centre stays exact, no coerce snap.
     val x = MorphLogic.sideAnchoredXPx(
         sideCompactXPx(), geo.compactH, boxW, geo.camSideLeft)
     sideWindowXPx = x
-    val y = geo.camCenterY - boxH / 2
+    val y = sideCentreYPx() - boxH / 2
     val pad = sideShadow.pad
     val boxChanged = sideApplied[0] != x || sideApplied[1] != y ||
         sideApplied[2] != boxW || sideApplied[3] != boxH
@@ -846,7 +909,7 @@ internal fun IslandOverlay.setSideWindow(w: Int, h: Int,
         // anchored like the pill; it alone resizes at settle.
         val tx = MorphLogic.sideAnchoredXPx(
             sideCompactXPx(), geo.compactH, touchW, geo.camSideLeft)
-        val ty = (geo.camCenterY - touchH / 2f).roundToInt()
+        val ty = (sideCentreYPx() - touchH / 2f).roundToInt()
         sideTouchXPx = tx; sideTouchYPx = ty
         sideTouchParams.width = touchW; sideTouchParams.height = touchH
         sideTouchParams.x = tx; sideTouchParams.y = ty
@@ -913,18 +976,18 @@ internal fun IslandOverlay.bindSideBubble() {
 internal fun IslandOverlay.positionSideBubble() {
     if (!sideBubbleAttached || sideQueueNext == null) return
     val size = com.mahdiwafy.capsule.core.PillGeometryLogic.circleDiameterPx(geo.compactH) // ongoing circle = thickness (1.4.21)
-    sideBubbleBelow = geo.camCenterY < geo.screenH / 2
-    // 1.4.56: circle axis = pill axis = hole axis (edge clamp
-    // removed; 1.4.26 aligned circle to the clamped pill, now
-    // neither is clamped). Gap = portrait's 6dp.
-    val bx = com.mahdiwafy.capsule.core.PillGeometryLogic.sideQueueCircleXPx(
-        geo.camCenterX, geo.compactH, geo.screenW, 0)
+    sideBubbleBelow = sideCentreYPx() < geo.screenH / 2
+    // 1.4.57: circle axis = pill axis exactly (flush clamp
+    // + rotated offset included, via sideCompactXPx) —
+    // 1.4.26 aligned circle to pill, 1.4.56 to the hole,
+    // now both to the portrait-parity pill. Gap 6dp.
+    val bx = sideCompactXPx()
     val gap = dp(com.mahdiwafy.capsule.core.PillGeometryLogic.QUEUE_CIRCLE_GAP_DP)
     // Per-frame float Y from the spring length: the circle
     // rides the morphing pill end at a constant gap instead
     // of sitting still then jumping at settle.
     val by = MorphLogic.sideQueueCircleYPx(
-        geo.camCenterY, sideCurHF.coerceAtLeast(1f), size, gap,
+        sideCentreYPx(), sideCurHF.coerceAtLeast(1f), size, gap,
         sideBubbleBelow, geo.screenH)
     sideBubbleCircle.translationY = by
     sideBubbleShadow.translationY = by - sideBubbleShadow.pad

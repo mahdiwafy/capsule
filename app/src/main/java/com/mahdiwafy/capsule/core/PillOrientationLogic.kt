@@ -146,24 +146,25 @@ object PillOrientationLogic {
                           layoutHeightPx: Int): Int =
         layoutInsetPx - maxOf(0, (visualExtentPx - layoutHeightPx) / 2)
 
-    /** Side pill window X: centred on the camera. 1.4.56: the
-     *  caller passes margin 0 — the 6dp edge clamp shifted
-     *  pill+content+queue circle 6dp inward off the hole axis
-     *  whenever the hole sat closer than thickness/2 + 6dp to
-     *  the edge, while portrait has no clamp (hole dead centre
-     *  of the thickness, pill may sit flush). Island =
-     *  sidepill rotated means the landscape axis is the hole
-     *  axis exactly; a negative X (hole nearer than
-     *  thickness/2) is allowed, like portrait's flush top.
-     *  Centre rounds instead of truncating pillWPx/2, so an
-     *  odd thickness is at most 0.5px off the hole, never 1. */
+    /** Side pill window X: centred on the camera, clamped
+     *  EXACTLY like portrait (1.4.57). Portrait top is
+     *  max(0, camCy - compactH/2) + offsetY: flush at the
+     *  edge when the hole is nearer than thickness/2, hole
+     *  then sits off the pill axis toward the edge — never
+     *  negative/off-screen. 1.4.56 removed the old 6dp
+     *  landscape clamp by removing clamping entirely, so
+     *  the sidepill sat at X<0 (axis on the hole, edge cut
+     *  off) while portrait sat flush (edge 0, axis
+     *  thickness/2): Wafy 2026-12-30 "posisi tidak sesuai
+     *  portrait". Margin 0 now means the portrait flush
+     *  clamp coerceIn(0, screenW-pillW); the caller adds
+     *  the rotated user offset (rotateOffset) on top, like
+     *  portrait adds offsetY to its top. Centre rounds
+     *  instead of truncating pillWPx/2, so an odd thickness
+     *  is at most 0.5px off, never 1. */
     fun sidePillXPx(camCenterXPx: Int, pillWPx: Int, screenWPx: Int, marginPx: Int): Int {
         val centred = kotlin.math.round(camCenterXPx - pillWPx / 2f).toInt()
-        // margin <= 0 = no clamp at all (1.4.56): even the
-        // on-screen clamp would shift the axis off the hole
-        // when the hole is nearer than thickness/2 to an edge.
-        return if (marginPx <= 0) centred
-        else centred.coerceIn(marginPx,
-            maxOf(marginPx, screenWPx - pillWPx - marginPx))
+        val m = maxOf(0, marginPx)
+        return centred.coerceIn(m, maxOf(m, screenWPx - pillWPx - m))
     }
 }

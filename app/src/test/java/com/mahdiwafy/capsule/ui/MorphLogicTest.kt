@@ -164,10 +164,11 @@ class MorphLogicTest {
     }
 
     @Test fun sidepillTransitionHasNoGhostLayer() {
-        // 1.4.30: swap = incoming content alone, invisible at
-        // t=0 (no outgoing copy beside it), exactly 1 at settle,
-        // monotonic — music/hotspot and volume swaps alike.
-        assertEquals(0f, MorphLogic.sideContentAlpha(0f, swapping = true), 0.001f)
+        // Swap = incoming content alone (no outgoing copy
+        // beside it), exactly 1 at settle, monotonic.
+        // 1.4.57: floor 0.45 — alpha 0 at t=0 blinked the
+        // pill empty on every same-size queue switch.
+        assertEquals(0.45f, MorphLogic.sideContentAlpha(0f, swapping = true), 0.001f)
         assertEquals(1f, MorphLogic.sideContentAlpha(1f, swapping = true), 0.001f)
         var prev = -1f
         for (i in 0..10) { val a = MorphLogic.sideContentAlpha(i / 10f, true)
@@ -602,5 +603,92 @@ class MorphLogicTest {
         // radius == pill half width, nothing pokes out sideways.
         assertEquals(449, MorphLogic.expandedCircleOffsetPx(1000, 102))
         assertEquals(0, MorphLogic.expandedCircleOffsetPx(80, 102))
+    }
+
+    /** 1.4.57 intermittent-jiggle triggers, frame sequence
+     *  at 120Hz with the production spring: activity swap
+     *  (length change), queue circle ride, volume compact
+     *  <-> expanded, retract/reappear, notch-suppressed
+     *  return (alpha from current), rotation flip (mirrored
+     *  edge). Invariants every frame: session box constant,
+     *  camera edge/axis anchored, content ends on the
+     *  morphing pill ends (end-tracking), alpha never
+     *  vanishes/dips on swap or volume resize, circle gap
+     *  constant, settle delta < 0.5px. */
+    @Test fun sideIntermittentJiggleTriggersFrameSequence() {
+        // Fixed session box: same for every trigger size,
+        // even, covers expanded volume + longest length.
+        val (boxW, boxH) = MorphLogic.sideSessionBoxPx(740, 900, 72, 108)
+        assertEquals(812, boxW); assertEquals(1008, boxH)
+        assertEquals(boxW to boxH,
+            MorphLogic.sideSessionBoxPx(740, 900, 72, 108))
+        // Swap alpha floor + volume-resize/same-activity pin.
+        for (i in 0..20) {
+            assertTrue(MorphLogic.sideContentAlpha(i / 20f, true) >= 0.45f)
+            assertEquals(1f, MorphLogic.sideContentAlpha(
+                i / 20f, false, sameActivity = true), 0.001f)
+        }
+        // End-tracking: content end == pill end every frame
+        // of a 360->540 swap and back; dy -> 0 at settle.
+        for ((from, to) in listOf(360f to 540f, 540f to 360f,
+                540f to 792f, 792f to 360f)) { // swap, volume-ish, retract
+            val (resp, zeta) = MorphLogic.morphSpring(to > from)
+            val omega = (2.0 * Math.PI / resp).toFloat()
+            val k = omega * omega; val damp = 2f * zeta * omega
+            var y = from; var vy = 0f; var prevTopEnd = Float.NaN
+            var prevDelta = Float.NaN; var frames = 0
+            while (frames < 240) {
+                val h = (1f / 120f) / 2
+                repeat(2) { vy += (-k * (y - to) - damp * vy) * h; y += vy * h }
+                frames++
+                val settled = kotlin.math.abs(y - to) <= 0.4f &&
+                    kotlin.math.abs(vy) <= 10f
+                if (settled) {
+                    // Settle snap of every edge < 0.5px.
+                    assertTrue(kotlin.math.abs(to - y) / 2f < 0.5f)
+                    y = to
+                }
+                // Final-layout top content end (centre-to/2)
+                // + end-track dy == morphing pill top end.
+                val topEnd = -to / 2f + MorphLogic.sideEndTrackDyPx(
+                    to.toInt(), y, outerTop = true)
+                assertEquals(-y / 2f, topEnd, 0.001f)
+                val botEnd = to / 2f + MorphLogic.sideEndTrackDyPx(
+                    to.toInt(), y, outerTop = false)
+                assertEquals(y / 2f, botEnd, 0.001f)
+                // Queue circle gap constant while riding.
+                val cy = MorphLogic.sideQueueCircleYPx(
+                    540, y, 126, 18, true, 2340)
+                assertEquals(18f, cy - (540f + y / 2f), 0.001f)
+                if (!prevTopEnd.isNaN()) {
+                    val d = topEnd - prevTopEnd
+                    // Continuous spring motion: frame delta
+                    // itself never steps (a snap would step it
+                    // by the snap size in one frame).
+                    if (!prevDelta.isNaN())
+                        assertTrue(kotlin.math.abs(d - prevDelta) < 3.5f)
+                    prevDelta = d
+                }
+                prevTopEnd = topEnd
+                if (settled) break
+            }
+            assertEquals(to, y, 0.001f)
+            assertEquals(0f, MorphLogic.sideEndTrackDyPx(
+                to.toInt(), y, outerTop = true), 0.001f)
+        }
+        // Rotation flip: mirrored anchored edge, same box.
+        for (camLeft in listOf(true, false)) {
+            val compactX = if (camLeft) 0 else 2340 - 126
+            val wx = MorphLogic.sideAnchoredXPx(compactX, 126, boxW, camLeft)
+            for (w in listOf(39f, 126f, 252f, 740f)) {
+                val left = wx + MorphLogic.sideAnchoredLeftPx(
+                    wx, compactX, 126, w, camLeft)
+                if (w >= 126f) assertEquals(
+                    if (camLeft) 0f else 2340f,
+                    if (camLeft) left else left + w, 0.001f)
+                else assertEquals(if (camLeft) 63f else 2340f - 63f,
+                    left + w / 2f, 0.001f)
+            }
+        }
     }
 }
