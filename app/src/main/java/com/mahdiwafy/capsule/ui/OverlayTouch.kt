@@ -182,6 +182,40 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
             }
         }
     }
+    // 1.4.59 (Wafy): swipe DOWN on the expanded card opens the app in
+    // Samsung pop-up view. Tracked raw before dispatch (buttons inside the
+    // card consume touches), portrait + notch alike. Volume expanded keeps
+    // swipe-down = stream list; panels/tools/input excluded.
+    if (!hover && mode == IslandOverlay.Mode.EXPANDED && input == null &&
+        expandedId != null && !IslandOverlay.isPanel(expandedId)) {
+        val act = expandedId?.let { IslandRepository.get(it) }
+            ?.takeIf { it.packageName != ctx.packageName }
+        if (act != null) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    popupSwipeStartX = e.rawX; popupSwipeStartY = e.rawY; popupSwipeFired = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (popupSwipeFired) return true
+                    val dx = e.rawX - popupSwipeStartX
+                    val dy = e.rawY - popupSwipeStartY
+                    if (com.mahdiwafy.capsule.core.PopupLogic.isPopupSwipe(dx, dy, dp(48).toFloat())) {
+                        popupSwipeFired = true
+                        haptic(Haptics.Moment.EXPAND_SNAP)
+                        launchPopUp(act)
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (popupSwipeFired) {
+                        popupSwipeFired = false
+                        endNotificationTouch()
+                        return true
+                    }
+                }
+            }
+        }
+    }
     root.getLocationOnScreen(rootLoc)
     val ev = MotionEvent.obtain(e)
     ev.offsetLocation(e.rawX - e.x - rootLoc[0], e.rawY - e.y - rootLoc[1])

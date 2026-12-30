@@ -333,3 +333,5 @@ package + baris registrasinya.
 
 - End margin (1.4.27): only fixed content may shrink the effective end margin in a short slot; ellipsizable message/generic text truncates in its slot and never drives the margin to 0 (WhatsApp vanished at slider 6dp while Discord chrono was fine).
 - Ellipsized trailing text (1.4.28): Android ellipsize slack + rata ujung puts all slack on the camera side, shifting the first word (long Telegram). Truncated text is ellipsized character-wise to fill the slot (ContentBinder.ellipsizeTrailingToSlot) anchored START at the camera margin, ellipsis at the end margin, island + sidepill; short text keeps end alignment.
+
+- Pop-up view (1.4.59, Wafy 2026-12-30): swipe down saat expanded (bukan tap) membuka app terkait Samsung pop-up view/freeform, bounds 85%x70%, contentIntent dulu; volume/panel/tools/input dikecualikan.

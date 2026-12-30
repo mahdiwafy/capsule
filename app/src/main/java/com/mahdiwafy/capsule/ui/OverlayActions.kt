@@ -330,6 +330,51 @@ internal fun IslandOverlay.sendPending(pi: PendingIntent): Boolean = try {
     false
 }
 
+/**
+ * 1.4.59 (Wafy): swipe down on the expanded card opens the app in Samsung
+ * pop-up view (freeform). ActivityOptions bundle carries launch bounds +
+ * windowingMode=5 (freeform) written by AOSP key, so no hidden-API call is
+ * needed; One UI honours it as pop-up view. ContentIntent first (deep link
+ * into the chat/call), package launch intent as fallback, plain launch last.
+ */
+internal fun IslandOverlay.launchPopUp(a: com.mahdiwafy.capsule.core.IslandActivity) {
+    val dm = ctx.resources.displayMetrics
+    val b = com.mahdiwafy.capsule.core.PopupLogic.bounds(dm.widthPixels, dm.heightPixels)
+    val rect = android.graphics.Rect(b[0], b[1], b[2], b[3])
+    fun options(): android.os.Bundle {
+        val opts = ActivityOptions.makeBasic()
+        opts.setLaunchBounds(rect)
+        val bundle = opts.toBundle()
+        bundle.putInt(com.mahdiwafy.capsule.core.PopupLogic.KEY_WINDOWING_MODE,
+            com.mahdiwafy.capsule.core.PopupLogic.WINDOWING_MODE_FREEFORM)
+        bundle.putParcelable(com.mahdiwafy.capsule.core.PopupLogic.KEY_LAUNCH_BOUNDS, rect)
+        if (Build.VERSION.SDK_INT >= 34) {
+            @Suppress("DEPRECATION")
+            bundle.putInt("android.pendingIntent.backgroundActivityStartMode",
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+        }
+        return bundle
+    }
+    var sent = false
+    a.contentIntent?.let { pi ->
+        sent = try { pi.send(ctx, 0, null, null, null, null, options()); true }
+        catch (_: Exception) { false }
+    }
+    if (!sent) {
+        sent = try {
+            val i = ctx.packageManager.getLaunchIntentForPackage(a.packageName)
+            if (i == null) false else {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                ctx.startActivity(i, options()); true
+            }
+        } catch (_: Exception) { false }
+    }
+    if (!sent) launch(a.contentIntent, a.packageName)
+    if (mode == IslandOverlay.Mode.EXPANDED) collapse()
+    if (a.kind == com.mahdiwafy.capsule.core.Kind.MESSAGE ||
+        a.kind == com.mahdiwafy.capsule.core.Kind.GENERIC) IslandRepository.remove(a.id)
+}
+
 internal fun IslandOverlay.launch(pi: PendingIntent?, pkg: String) {
     if (pi != null && sendPending(pi)) return
     try {

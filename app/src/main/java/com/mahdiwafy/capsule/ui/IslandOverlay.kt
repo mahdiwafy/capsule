@@ -1371,6 +1371,9 @@ class IslandOverlay(
     internal var poniSwipeStartY = 0f
     internal var poniSwipeFired = false
     internal var poniTouchOutsideVisual = false
+    internal var popupSwipeStartX = 0f
+    internal var popupSwipeStartY = 0f
+    internal var popupSwipeFired = false
     internal var poniVelocity: VelocityTracker? = null
 
     internal val gestures = object : GestureDetector.SimpleOnGestureListener() {
