@@ -61,7 +61,14 @@ object NotificationParser {
         // notifications can be group summaries and/or carry a media session, and with heads-up
         // banners disabled the island is the only incoming-call pop-up left.
         val looksLikeCall = cat == Notification.CATEGORY_CALL || callType != 0 || n.fullScreenIntent != null
-        if (!looksLikeCall && (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
+        // 1.4.60: a message group summary must not be dropped — some apps/
+        // skins only deliver the summary, children grouped away, and the
+        // message never showed. Peek dedupe stops summary+child double-pop.
+        val earlyStyle = try {
+            NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+        } catch (e: Exception) { null }
+        if (!looksLikeCall && (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0 &&
+            MessageLogic.dropGroupSummary(cat, earlyStyle != null)) return null
         // Music is handled through MediaSessions (richer + controllable).
         if (!looksLikeCall && ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null
 
@@ -220,12 +227,9 @@ object NotificationParser {
         }
 
         // ---- Messages -------------------------------------------------------------------------
-        val style = try {
-            NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
-        } catch (e: Exception) {
-            null
-        }
-        if (!ongoing && (cat == Notification.CATEGORY_MESSAGE || style != null)) {
+        val style = earlyStyle
+        // 1.4.60: email counts as message; ongoing-flagged chat still counts.
+        if (MessageLogic.isMessage(cat, style != null)) {
             if (!prefs.fMessages) return null
             var t: CharSequence? = title
             var body: CharSequence? = text

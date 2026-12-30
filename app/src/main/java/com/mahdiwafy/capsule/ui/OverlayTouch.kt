@@ -189,17 +189,21 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
     if (!hover && mode == IslandOverlay.Mode.EXPANDED && input == null &&
         expandedId != null && !IslandOverlay.isPanel(expandedId)) {
         val act = expandedId?.let { IslandRepository.get(it) }
-            ?.takeIf { it.packageName != ctx.packageName }
+            ?.takeIf { it.packageName != ctx.packageName &&
+                com.mahdiwafy.capsule.core.PopupLogic.isPopupKind(it.kind) }
         if (act != null) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     popupSwipeStartX = e.rawX; popupSwipeStartY = e.rawY; popupSwipeFired = false
+                    popupVelocity?.clear() ?: run { popupVelocity = VelocityTracker.obtain() }
+                    popupVelocity?.addMovement(e)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (popupSwipeFired) return true
+                    popupVelocity?.addMovement(e)
                     val dx = e.rawX - popupSwipeStartX
                     val dy = e.rawY - popupSwipeStartY
-                    if (com.mahdiwafy.capsule.core.PopupLogic.isPopupSwipe(dx, dy, dp(48).toFloat())) {
+                    if (com.mahdiwafy.capsule.core.PopupLogic.isPopupSwipe(dx, dy, dp(28).toFloat())) {
                         popupSwipeFired = true
                         haptic(Haptics.Moment.EXPAND_SNAP)
                         launchPopUp(act)
@@ -207,6 +211,20 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // Short fast pull that ended before 28dp still counts.
+                    if (!popupSwipeFired && e.actionMasked == MotionEvent.ACTION_UP) {
+                        popupVelocity?.addMovement(e)
+                        popupVelocity?.computeCurrentVelocity(1000)
+                        val dx = e.rawX - popupSwipeStartX
+                        val dy = e.rawY - popupSwipeStartY
+                        if (com.mahdiwafy.capsule.core.PopupLogic.isPopupFling(
+                                dx, dy, popupVelocity?.yVelocity ?: 0f, dp(14).toFloat())) {
+                            popupSwipeFired = true
+                            haptic(Haptics.Moment.EXPAND_SNAP)
+                            launchPopUp(act)
+                        }
+                    }
+                    popupVelocity?.recycle(); popupVelocity = null
                     if (popupSwipeFired) {
                         popupSwipeFired = false
                         endNotificationTouch()

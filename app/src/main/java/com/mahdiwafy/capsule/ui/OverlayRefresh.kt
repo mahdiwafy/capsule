@@ -28,9 +28,14 @@ internal fun IslandOverlay.refresh(force: Boolean = false) {
     // higher-priority activity legitimately takes over, or it goes away.
     if (preferredId == null) {
         val shown = visible.firstOrNull { it.id == shownPrimaryId }
-        val takeover = visible.any { it.id !in previousIds && it.id != shownPrimaryId &&
-            ((it.kind == Kind.CALL && it.incoming) || (it.peek && it.kind == Kind.MESSAGE) ||
-                (shown != null && com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) > com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(shown.kind, shown.incoming, shown.priority))) }
+        val takeover = visible.any { it.id != shownPrimaryId &&
+            // 1.4.60: a follow-up in the same chat reuses the notification
+            // id, so "brand-new id" never fired and the sticky shown
+            // activity (music/timer/system) kept the island; a fresh
+            // message peek (updatedAt moves only on changed peek) takes over.
+            ((it.peek && it.kind == Kind.MESSAGE && it.updatedAt > (shown?.updatedAt ?: 0L)) ||
+                (it.id !in previousIds && ((it.kind == Kind.CALL && it.incoming) || (it.peek && it.kind == Kind.MESSAGE) ||
+                (shown != null && com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) > com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(shown.kind, shown.incoming, shown.priority))))) }
         if (shown != null && !takeover) preferredId = shown.id
     }
     // The user's ongoing choice survives periodic updates from the others (a recorder

@@ -18,7 +18,9 @@ enum class Kind(val basePriority: Int) {
     MEDIA(60),        // now playing (any app with a MediaSession)
     LIVE(55),         // live scores & Android 16 "Live Updates" (promoted ongoing notifications)
     PROGRESS(50),     // downloads, uploads, food delivery, cab ETA (progress notifications)
-    MESSAGE(85),      // incoming chat/SMS/email previews: a fresh peek outranks ongoing activities
+    MESSAGE(95),      // incoming chat/SMS/email previews (1.4.60: was 85, below SYSTEM 90 —
+                      // charging/payment stole the island from messages; now only ringing
+                      // CALL 100 outranks a message, active call is effective 45)
                       // (it expires seconds later, then the ongoing one returns to the front)
     TOOL(25),         // island tools: flashlight
     NOTE(20),         // a note the user pinned to the island

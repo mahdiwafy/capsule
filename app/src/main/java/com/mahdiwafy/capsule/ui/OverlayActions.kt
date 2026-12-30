@@ -355,19 +355,32 @@ internal fun IslandOverlay.launchPopUp(a: com.mahdiwafy.capsule.core.IslandActiv
         }
         return bundle
     }
+    // 1.4.60 (Wafy: worked only 1 of several tries, pop-up small): sending
+    // the contentIntent first reuses the app's existing fullscreen task,
+    // which silently ignores windowingMode/bounds. Launch the package as
+    // a NEW freeform task first (MULTIPLE_TASK + LAUNCH_ADJACENT is the
+    // documented separate-window recipe), then send the contentIntent
+    // into that task for the deep link (chat/call) once it exists.
     var sent = false
-    a.contentIntent?.let { pi ->
-        sent = try { pi.send(ctx, 0, null, null, null, null, options()); true }
+    sent = try {
+        val i = ctx.packageManager.getLaunchIntentForPackage(a.packageName)
+        if (i == null) false else {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+            ctx.startActivity(i, options()); true
+        }
+    } catch (_: Exception) { false }
+    val pi = a.contentIntent
+    if (sent && pi != null) {
+        handler.postDelayed({
+            try { pi.send(ctx, 0, null, null, null, null, options()) } catch (_: Exception) {}
+        }, 450L)
+    } else if (!sent && pi != null) {
+        val fill = Intent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        sent = try { pi.send(ctx, 0, fill, null, null, null, options()); true }
         catch (_: Exception) { false }
-    }
-    if (!sent) {
-        sent = try {
-            val i = ctx.packageManager.getLaunchIntentForPackage(a.packageName)
-            if (i == null) false else {
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-                ctx.startActivity(i, options()); true
-            }
-        } catch (_: Exception) { false }
     }
     if (!sent) launch(a.contentIntent, a.packageName)
     if (mode == IslandOverlay.Mode.EXPANDED) collapse()

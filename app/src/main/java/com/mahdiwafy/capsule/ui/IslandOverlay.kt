@@ -1374,6 +1374,7 @@ class IslandOverlay(
     internal var popupSwipeStartX = 0f
     internal var popupSwipeStartY = 0f
     internal var popupSwipeFired = false
+    internal var popupVelocity: android.view.VelocityTracker? = null
     internal var poniVelocity: VelocityTracker? = null
 
     internal val gestures = object : GestureDetector.SimpleOnGestureListener() {
