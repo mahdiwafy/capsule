@@ -11,21 +11,24 @@ import android.media.session.MediaController
  * activity wins the main pill when several are running (the runner-up goes to the bubble).
  */
 enum class Kind(val basePriority: Int) {
-    CALL(100),        // incoming / ongoing calls (phone, WhatsApp, Telegram...)
-    SYSTEM(90),       // short system events: charging, silent mode, bluetooth, timer done
-    NAVIGATION(80),   // turn-by-turn directions
-    TIMER(70),        // timers, stopwatches, anything with a running chronometer
-    MEDIA(60),        // now playing (any app with a MediaSession)
-    LIVE(55),         // live scores & Android 16 "Live Updates" (promoted ongoing notifications)
-    PROGRESS(50),     // downloads, uploads, food delivery, cab ETA (progress notifications)
-    MESSAGE(95),      // incoming chat/SMS/email previews (1.4.60: was 85, below SYSTEM 90 —
-                      // charging/payment stole the island from messages; now only ringing
-                      // CALL 100 outranks a message, active call is effective 45)
-                      // (it expires seconds later, then the ongoing one returns to the front)
-    TOOL(25),         // island tools: flashlight
-    NOTE(20),         // a note the user pinned to the island
-    GENERIC(10),      // any other notification (opt-in)
-    PERSISTENT(5),    // always-on system status (hotspot/tethering, VPN): lowest, yields to everything
+    // Ladder: PriorityLogic (Wafy 2026-12-30). Ringing CALL 100 >
+    // MESSAGE 95 > SYSTEM 90 > NAVIGATION 80 > charging 75 (a SYSTEM
+    // activity with an explicit priority, see SystemEventMonitor) >
+    // TIMER 70 > MEDIA 60 > LIVE 55 > PROGRESS 50 > volume 48 (a
+    // transient panel, not a Kind) > active call effective 45 >
+    // TOOL 25 > NOTE 20 > GENERIC 10 > PERSISTENT 5.
+    CALL(PriorityLogic.RINGING),        // ringing; answered drops to ACTIVE_CALL
+    MESSAGE(PriorityLogic.MESSAGE),     // incoming chat/SMS/email previews (expires seconds later)
+    SYSTEM(PriorityLogic.SYSTEM_IMPORTANT), // important system: payment, timer done — NOT charging
+    NAVIGATION(PriorityLogic.NAVIGATION),   // turn-by-turn directions
+    TIMER(PriorityLogic.TIMER),        // timers, stopwatches, anything with a running chronometer
+    MEDIA(PriorityLogic.MEDIA),        // now playing (any app with a MediaSession)
+    LIVE(PriorityLogic.LIVE),         // live scores & Android 16 "Live Updates" (promoted ongoing)
+    PROGRESS(PriorityLogic.PROGRESS),     // downloads, uploads, food delivery, cab ETA
+    TOOL(PriorityLogic.TOOL),         // island tools (flashlight overrides to 88: a system state)
+    NOTE(PriorityLogic.NOTE),         // a note the user pinned to the island
+    GENERIC(PriorityLogic.GENERIC),      // any other notification (opt-in)
+    PERSISTENT(PriorityLogic.PERSISTENT),    // always-on status (hotspot/VPN): lowest, yields to everything
 }
 
 enum class ActionStyle { NORMAL, POSITIVE, NEGATIVE }

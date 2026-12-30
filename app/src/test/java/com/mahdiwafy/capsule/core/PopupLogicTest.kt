@@ -25,12 +25,15 @@ class PopupLogicTest {
         assertFalse(PopupLogic.isPopupFling(60f, 20f, 1400f, 14f))
         assertFalse(PopupLogic.isPopupFling(0f, 8f, 1400f, 14f))
     }
-    @Test fun boundsCentred94x72() {
+    @Test fun boundsCentred60x46() {
+        // Wafy 15:05: width 60% only, height proportional (46%).
         val b = PopupLogic.bounds(1080, 2400)
-        assertEquals(1015, b[2] - b[0]); assertEquals(1728, b[3] - b[1])
-        assertEquals(32, b[0]); assertEquals(336, b[1])
-        // landscape stays inside the display too
+        assertEquals(648, b[2] - b[0]); assertEquals(1104, b[3] - b[1])
+        assertEquals(216, b[0]); assertEquals(648, b[1])
+        // centred: equal margins both sides, landscape too
+        assertEquals(b[0], 1080 - b[2]); assertEquals(b[1], 2400 - b[3])
         val l = PopupLogic.bounds(2400, 1080)
-        assertTrue(l[0] >= 0 && l[1] >= 0 && l[2] <= 2400 && l[3] <= 1080)
+        assertEquals(1440, l[2] - l[0]); assertEquals(496, l[3] - l[1])
+        assertEquals(l[0], 2400 - l[2]); assertEquals(l[1], 1080 - l[3])
     }
 }

@@ -27,8 +27,8 @@ object CallPeekLogic {
      * returning when the message finishes. 45 = ordinary ongoing: below message/system/timer/media/live/progress, swipeable in queue, never disappears while answered (1.4.1).
      */
     fun effectivePriority(kind: Kind, incoming: Boolean, base: Int): Int = when {
-        kind == Kind.CALL && incoming -> 100
-        kind == Kind.CALL -> 45
+        kind == Kind.CALL && incoming -> PriorityLogic.RINGING
+        kind == Kind.CALL -> PriorityLogic.ACTIVE_CALL
         else -> base
     }
 
@@ -148,4 +148,31 @@ object CallPeekLogic {
      *  notification surfaces coexist (1.4.6). */
     fun sidepillSuppressedWhileExpanded(expandedKind: Kind?, incoming: Boolean): Boolean =
         expandedKind != null && inIslandQueue(expandedKind, incoming)
+
+    /**
+     * Auto-expand audit (1.4.61). What may open expanded by itself on
+     * a peek, without a tap: ringing (always), and in portrait a
+     * fresh message / important system (payment, timer done) /
+     * plugin alert peek. GENERIC (priority 10) must NOT: the Pop-ups
+     * setting promises "Pop open: new messages and calls", yet every
+     * generic notification (and every changed re-post of one) used to
+     * expand over navigation/media/timer. Generic now rests compact
+     * or in the queue circle; tap still expands it. Landscape
+     * notifications rest compact in the notch (ringing excepted).
+     */
+    fun autoExpandsOnPeek(kind: Kind, incoming: Boolean, landscape: Boolean): Boolean = when {
+        kind == Kind.CALL && incoming -> true
+        landscape -> false
+        kind == Kind.GENERIC -> false
+        else -> true
+    }
+
+    /**
+     * Dismissing an expanded card used to auto-expand whatever was
+     * next in the queue — including ongoing media/timer/navigation/
+     * progress, which then sat expanded without any tap. Only a
+     * queued notification may rise expanded; ongoing rises compact.
+     */
+    fun queueAdvanceAutoExpands(kind: Kind, incoming: Boolean): Boolean =
+        isNotification(kind) && !(kind == Kind.CALL && incoming)
 }

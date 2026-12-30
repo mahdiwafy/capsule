@@ -114,6 +114,7 @@ object Demo {
                 id = "sys", kind = Kind.SYSTEM, packageName = ctx.packageName, title = "Charging",
                 text = "Battery 64%", icon = ContextCompat.getDrawable(ctx, R.drawable.ic_bolt), tintIcon = true,
                 accent = Colors.GREEN, compactText = "64%", expiresAt = now + 2800, contentHash = now.toInt(),
+                priority = PriorityLogic.CHARGING, // 1.4.61: below navigation, like the real glimpse
             )
         )
     }

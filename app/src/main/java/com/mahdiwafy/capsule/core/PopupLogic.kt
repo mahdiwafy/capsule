@@ -32,14 +32,14 @@ object PopupLogic {
         dy > minDyPx && dy > kotlin.math.abs(dx) * 0.75f && velYPxPerSec > 900f
 
     /**
-     * Pop-up bounds: 94% x 72% of the display, centred. 1.4.59's 85%x70%
-     * rendered small on One UI (Wafy) — Samsung also shrinks/clamps
-     * freeform bounds that exceed its pop-up limits, so stay just inside
-     * the display edges instead of asking for near-fullscreen.
+     * Pop-up bounds: 60% x 46% of the display, centred (Wafy
+     * 2026-12-30 15:05: width 60% only). 1.4.59's 85%x70% rendered
+     * small, 1.4.60's 94%x72% was smooth/instant but too big; height
+     * keeps the 94x72 proportion (72*60/94 = 46%).
      */
     fun bounds(screenW: Int, screenH: Int): IntArray {
-        val w = (screenW * 0.94f).toInt().coerceAtLeast(1)
-        val h = (screenH * 0.72f).toInt().coerceAtLeast(1)
+        val w = (screenW * 0.60f).toInt().coerceAtLeast(1)
+        val h = (screenH * 0.46f).toInt().coerceAtLeast(1)
         val left = (screenW - w) / 2
         val top = (screenH - h) / 2
         return intArrayOf(left, top, left + w, top + h)

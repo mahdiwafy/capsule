@@ -227,11 +227,13 @@ class SystemEventMonitor(private val ctx: Context, private val prefs: Prefs) {
         val sticky = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = sticky?.let { levelOf(it) } ?: -1
         val pct = if (level >= 0) "$level%" else ""
-        if (connected) show("Charging", "Battery $pct", pct, R.drawable.ic_bolt, Colors.GREEN, 3000, if (level >= 0) level / 100f else -1f)
-        else show("Not charging", "Battery $pct", pct, R.drawable.ic_battery, Colors.GRAY, 2000)
+        // 1.4.61 (Wafy): charging sits BELOW navigation (75), split
+        // out of SYSTEM 90; payment/timer-done stay at 90 above it.
+        if (connected) show("Charging", "Battery $pct", pct, R.drawable.ic_bolt, Colors.GREEN, 3000, if (level >= 0) level / 100f else -1f, PriorityLogic.CHARGING)
+        else show("Not charging", "Battery $pct", pct, R.drawable.ic_battery, Colors.GRAY, 2000, priority = PriorityLogic.CHARGING)
     }
 
-    private fun show(title: String, text: String, compact: String, iconRes: Int, accent: Int, ms: Long = 2800, progress: Float = -1f) {
+    private fun show(title: String, text: String, compact: String, iconRes: Int, accent: Int, ms: Long = 2800, progress: Float = -1f, priority: Int = Kind.SYSTEM.basePriority) {
         if (!prefs.fSystem) return
         val now = System.currentTimeMillis()
         IslandRepository.upsert(
@@ -239,6 +241,7 @@ class SystemEventMonitor(private val ctx: Context, private val prefs: Prefs) {
                 id = "sys", kind = Kind.SYSTEM, packageName = ctx.packageName, title = title, text = text,
                 icon = ContextCompat.getDrawable(ctx, iconRes), tintIcon = true, accent = accent,
                 compactText = compact, progress = progress, expiresAt = now + ms, contentHash = now.toInt(),
+                priority = priority,
             )
         )
     }

@@ -288,6 +288,12 @@ internal fun IslandOverlay.onPeek(id: String) {
     // Landscape: ongoing activities peek at the side camera only; the poni is for
     // app notifications (and incoming calls, which need their buttons).
     if (geo.landscape && !isNotification(a) && a.kind != Kind.CALL) { refresh(); return }
+    // 1.4.61 auto-expand audit: GENERIC never pops open by itself
+    // (priority 10; "Pop open" promises messages and calls). It
+    // rests compact / in the queue circle until tapped. A changed
+    // re-post therefore cannot re-expand it either.
+    if (!com.mahdiwafy.capsule.core.CallPeekLogic.autoExpandsOnPeek(a.kind, a.incoming, geo.landscape) &&
+        !geo.landscape) { refresh(); return }
     // Don't steal the island from something the user opened themselves (except calls).
     // Over an active call, a fresh important peek may replace the
     // previous auto-peek (Discord firing repeatedly) and may cover the
@@ -296,8 +302,16 @@ internal fun IslandOverlay.onPeek(id: String) {
         userExpandedNotificationId == null && touchHeldNotificationId == null &&
         (expandedId == activeCall.id || IslandOverlay.isPanel(expandedId) ||
             IslandRepository.get(expandedId!!)?.let { isNotification(it) } == true)
+    // 1.4.61: a fresh peek above volume in the ladder (message 95,
+    // payment/timer-done 90) replaces an open volume/tools panel
+    // instead of being dropped behind it — volume (48) must not
+    // steal from a fresh message in either direction.
+    val replacingVolumePanel = IslandOverlay.isPanel(expandedId) &&
+        userExpandedNotificationId == null && touchHeldNotificationId == null &&
+        com.mahdiwafy.capsule.core.PriorityLogic.peekReplacesVolumePanel(a.kind, a.incoming, a.priority)
     if (expandedId != null && expandedId != id && stickyPeekId == null &&
-        a.kind != Kind.CALL && !replacingCallPeek && !landscapePoni) return
+        a.kind != Kind.CALL && !replacingCallPeek && !landscapePoni &&
+        !replacingVolumePanel) return
     // A poni notification replaces a transient panel (volume/tools)
     // instead of being dropped behind it; a user-opened notification
     // or ringing call still owns the island.

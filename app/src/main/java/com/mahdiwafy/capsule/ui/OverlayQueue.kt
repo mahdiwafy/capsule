@@ -231,11 +231,20 @@ internal fun IslandOverlay.dismissAndAdvance(a: IslandActivity) {
     if (next != null && next.id != a.id) {
         preferredId = next.id
         // Landscape never auto-expands: the next notification rises compact
-        // in the poni and only opens when the user taps it.
-        if (wasExpanded && !geo.landscape && next.kind != Kind.CALL) {
+        // in the poni and only opens when the user taps it. Portrait
+        // (1.4.61): only a queued NOTIFICATION rises expanded; an
+        // ongoing next (media/timer/navigation/progress) rises
+        // compact instead of sitting expanded without a tap.
+        if (wasExpanded && !geo.landscape &&
+            com.mahdiwafy.capsule.core.CallPeekLogic.queueAdvanceAutoExpands(next.kind, next.incoming)) {
             // Shrink halus dulu, baru next expand — no snatch.
             refresh()
-            handler.postDelayed({ if (expandedId == null) expand(next.id, userInitiated = false) }, 420)
+            handler.postDelayed({
+                // Still the chosen next, still alive, nothing else
+                // (volume, ringing, user) took the island meanwhile.
+                if (expandedId == null && !geo.landscape && preferredId == next.id &&
+                    IslandRepository.get(next.id) != null) expand(next.id, userInitiated = false)
+            }, 420)
         } else refresh()
         if (wasTouchHeld && isNotification(next)) {
             // Finger is still down on the risen notification: keep its

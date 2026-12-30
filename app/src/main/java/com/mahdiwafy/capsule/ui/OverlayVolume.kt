@@ -458,7 +458,23 @@ internal fun IslandOverlay.prewarmToolsPanel() {
 
 internal fun IslandOverlay.showVolume(): Boolean {
     if (!attached || input != null || !prefs.islandOn) return false
-    if (stickyPeekId != null) return false
+    // 1.4.61 priority ladder: volume (48) sits above an active call
+    // (45) but must never steal from ringing (100) or a fresh
+    // message peek (95). Consumed (true) so the shake does not fall
+    // back to the system volume panel over them. Landscape: a fresh
+    // message rests in the notch while volume lives in the sidepill,
+    // so only a message actually expanded over the island blocks.
+    val now = System.currentTimeMillis()
+    val ringing = stickyPeekId != null || IslandRepository.activities.value.values
+        .any { it.kind == Kind.CALL && it.incoming && isVisible(it) }
+    val freshMessage = IslandRepository.activities.value.values.any { a ->
+        com.mahdiwafy.capsule.core.PriorityLogic.isFreshMessageShowing(
+            a.kind, a.peek,
+            showing = expandedId == a.id || (!geo.landscape && primary?.id == a.id),
+            updatedAt = a.updatedAt, peekMs = a.peekMs, now = now)
+    }
+    if (!com.mahdiwafy.capsule.core.PriorityLogic.volumeMayShow(ringing, freshMessage))
+        return true
     val style = prefs.volumeSliderStyle
     // 1.4.8: flick while already open extends, never toggles
     // closed (shake tail retriggering made the landscape volume
