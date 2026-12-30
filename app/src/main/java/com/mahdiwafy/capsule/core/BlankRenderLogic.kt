@@ -32,4 +32,32 @@ object BlankRenderLogic {
     }
 
     fun mayRepair(attemptsForItem: Int): Boolean = attemptsForItem < MAX_ATTEMPTS
+
+    /**
+     * 1.4.62: an expanded card whose content child settled far
+     * narrower than its locked host is the "ppppp" blank card
+     * (wrap_content root collapsed the weight-1 text column to one
+     * character). Settled + child < 80% of host width = repair by
+     * rebind. Volume card is exempt (its box is intentionally
+     * narrower than the expanded width); caller passes only the
+     * activity-card host.
+     */
+    fun contentTooNarrow(hostWidth: Int, childWidth: Int, animationRunning: Boolean): Boolean =
+        !animationRunning && hostWidth > 0 && childWidth in 1 until (hostWidth * 4 / 5)
+
+    /**
+     * 1.4.62: settled content still carrying a morph transform is
+     * the other half of the blank card — the FLIP shared elements
+     * (leading icon, title) stuck at their compact rect (green icon
+     * sliver at the camera, title off-card) while the untagged body
+     * and Open button render normally, so the card reads blank.
+     * Any non-identity translation/scale with no animation running
+     * repairs by finishing the fade (which resets every transform).
+     */
+    fun transformStuck(
+        translationX: Float, translationY: Float,
+        scaleX: Float, scaleY: Float, animationRunning: Boolean,
+    ): Boolean = !animationRunning &&
+        (kotlin.math.abs(translationX) > 1f || kotlin.math.abs(translationY) > 1f ||
+            kotlin.math.abs(scaleX - 1f) > 0.01f || kotlin.math.abs(scaleY - 1f) > 0.01f)
 }

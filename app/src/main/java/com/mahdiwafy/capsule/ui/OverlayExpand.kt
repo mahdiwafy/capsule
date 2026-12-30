@@ -298,20 +298,25 @@ internal fun IslandOverlay.onPeek(id: String) {
     // Over an active call, a fresh important peek may replace the
     // previous auto-peek (Discord firing repeatedly) and may cover the
     // expanded call card; it returns to the call after the preview.
-    val replacingCallPeek = activeCall != null && expandedId != null && expandedId != id &&
-        userExpandedNotificationId == null && touchHeldNotificationId == null &&
-        (expandedId == activeCall.id || IslandOverlay.isPanel(expandedId) ||
-            IslandRepository.get(expandedId!!)?.let { isNotification(it) } == true)
-    // 1.4.61: a fresh peek above volume in the ladder (message 95,
-    // payment/timer-done 90) replaces an open volume/tools panel
-    // instead of being dropped behind it — volume (48) must not
-    // steal from a fresh message in either direction.
-    val replacingVolumePanel = IslandOverlay.isPanel(expandedId) &&
-        userExpandedNotificationId == null && touchHeldNotificationId == null &&
-        com.mahdiwafy.capsule.core.PriorityLogic.peekReplacesVolumePanel(a.kind, a.incoming, a.priority)
+    // 1.4.62: a fresh peek replaces any expanded card below it in
+    // the ladder (active call 45 above all, also expanded
+    // media/navigation/timer/panel) for its peek window, then the
+    // island returns to what was there. The old guard only replaced
+    // an expanded call/panel/notification while an active call was
+    // up, so a message arriving over any other expanded card — or
+    // with no call at all — was dropped and never got its time.
+    // A notification the user opened / is touching still wins.
+    val expandedAct = expandedId?.takeIf { it != id && !IslandOverlay.isPanel(it) }
+        ?.let { IslandRepository.get(it) }
+    val replacingExpanded = expandedId != null && expandedId != id &&
+        com.mahdiwafy.capsule.core.PriorityLogic.peekMayReplaceExpanded(
+            a.kind, a.incoming, a.priority,
+            expandedAct?.kind, expandedAct?.incoming == true,
+            expandedAct?.priority ?: 0,
+            IslandOverlay.isPanel(expandedId),
+            userExpandedNotificationId != null, touchHeldNotificationId != null)
     if (expandedId != null && expandedId != id && stickyPeekId == null &&
-        a.kind != Kind.CALL && !replacingCallPeek && !landscapePoni &&
-        !replacingVolumePanel) return
+        a.kind != Kind.CALL && !replacingExpanded && !landscapePoni) return
     // A poni notification replaces a transient panel (volume/tools)
     // instead of being dropped behind it; a user-opened notification
     // or ringing call still owns the island.

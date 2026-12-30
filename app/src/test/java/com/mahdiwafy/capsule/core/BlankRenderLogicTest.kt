@@ -41,4 +41,23 @@ class BlankRenderLogicTest {
         assertFalse(BlankRenderLogic.mayRepair(2))
         assertFalse(BlankRenderLogic.mayRepair(5))
     }
+
+    @Test fun collapsedExpandedContentNeedsRepair() {
+        // "ppppp" card: child settled far narrower than locked host.
+        assertTrue(BlankRenderLogic.contentTooNarrow(1000, 120, animationRunning = false))
+        assertTrue(BlankRenderLogic.contentTooNarrow(1000, 799, animationRunning = false))
+        assertFalse(BlankRenderLogic.contentTooNarrow(1000, 800, animationRunning = false))
+        assertFalse(BlankRenderLogic.contentTooNarrow(1000, 1000, animationRunning = false))
+        // Never fight a live morph; unlaid-out child is not narrow.
+        assertFalse(BlankRenderLogic.contentTooNarrow(1000, 120, animationRunning = true))
+        assertFalse(BlankRenderLogic.contentTooNarrow(1000, 0, animationRunning = false))
+        assertFalse(BlankRenderLogic.contentTooNarrow(0, 120, animationRunning = false))
+    }
+
+    @Test fun stuckFlipTransformNeedsRepair() {
+        assertTrue(BlankRenderLogic.transformStuck(120f, -40f, 0.6f, 0.6f, false))
+        assertTrue(BlankRenderLogic.transformStuck(0f, 0f, 0.94f, 1f, false))
+        assertFalse(BlankRenderLogic.transformStuck(0f, 0f, 1f, 1f, false))
+        assertFalse(BlankRenderLogic.transformStuck(120f, -40f, 0.6f, 0.6f, true))
+    }
 }

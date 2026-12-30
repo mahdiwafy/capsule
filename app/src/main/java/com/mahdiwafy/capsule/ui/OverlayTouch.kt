@@ -311,7 +311,10 @@ internal fun IslandOverlay.fadeIn(v: View, outIn: View? = null) {
     applyContentProgress()
     // After layout, FLIP shared elements from outgoing to incoming rects.
     pill.post {
-        if (fadeView !== v) return@post
+        // 1.4.62: a stale FLIP setup from a superseded morph must
+        // not transform the new content with the old outgoing rects
+        // (icon/title stranded at the compact rect = blank card).
+        if (fadeView !== v || gen != morphGen) return@post
         val inTags = mutableMapOf<String, View>(); tagged(v, inTags)
         declineView = inTags["morph-decline"]
         val list = mutableListOf<IslandOverlay.Flip>()

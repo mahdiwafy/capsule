@@ -536,7 +536,9 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 if (expandedHost.getChildAt(0) !== content) {
                     expandedHost.removeAllViews()
                     content.detachFromParent()
-                    expandedHost.addView(content)
+                    expandedHost.addView(content, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT))
                 }
                 applyLook(a)
                 val eh = max(cachedToolsHeight, (g.compactH * if (g.landscape) 1.5f else 2f).roundToInt())
@@ -559,7 +561,11 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 } else {
                     binder.expanded { buildExpanded(a!!, topPad, if (inputFor == a.id) input else null) }
                 }
-                expandedHost.addView(content)
+                // 1.4.62: explicit MATCH_PARENT — wrap_content here
+                // collapsed the header text column to one character.
+                expandedHost.addView(content, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT))
                 val ew2 = if (g.landscape && a?.kind == Kind.SYSTEM && input == null)
                     minOf(g.expandedW, dp(300)) else g.expandedW
                 val heightCap = if (g.landscape) (g.screenH * 0.8f).roundToInt() else g.screenH / 2
@@ -595,15 +601,31 @@ internal fun IslandOverlay.mainHostBlank(
     val children = if (target == IslandOverlay.Mode.COMPACT)
         compactLeft.childCount + compactRight.childCount
     else expandedHost.childCount
-    return com.mahdiwafy.capsule.core.BlankRenderLogic.needsRepair(
+    val animating = spring.running || contentSpring.running ||
+        animator?.isRunning == true
+    // 1.4.62: settled expanded card with a collapsed-width content
+    // child (the vertical "ppppp" blank card) also repairs.
+    val narrow = target == IslandOverlay.Mode.EXPANDED &&
+        expandedId != IslandOverlay.VOLUME_ID &&
+        com.mahdiwafy.capsule.core.BlankRenderLogic.contentTooNarrow(
+            host.layoutParams?.width ?: 0,
+            expandedHost.getChildAt(0)?.width ?: 0, animating)
+    // Settled host / FLIP element still transformed = icon+title
+    // stuck at the compact rect, card reads blank (1.4.62).
+    val stuck = com.mahdiwafy.capsule.core.BlankRenderLogic.transformStuck(
+            host.translationX, host.translationY, host.scaleX, host.scaleY, animating) ||
+        flips.any { f -> f.view.parent != null &&
+            com.mahdiwafy.capsule.core.BlankRenderLogic.transformStuck(
+                f.view.translationX, f.view.translationY,
+                f.view.scaleX, f.view.scaleY, animating) }
+    return narrow || stuck || com.mahdiwafy.capsule.core.BlankRenderLogic.needsRepair(
         activityPresent = a != null || IslandOverlay.isPanel(expandedId),
         showing = true,
         hostVisible = host.isVisible && root.visibility == View.VISIBLE,
         hostAlpha = host.alpha,
         childCount = children,
         artworkRecycled = a?.image?.isRecycled == true,
-        animationRunning = spring.running || contentSpring.running ||
-            animator?.isRunning == true,
+        animationRunning = animating,
     )
 }
 

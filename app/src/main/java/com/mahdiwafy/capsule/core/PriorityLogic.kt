@@ -54,4 +54,52 @@ object PriorityLogic {
      */
     fun peekReplacesVolumePanel(kind: Kind, incoming: Boolean, priority: Int): Boolean =
         CallPeekLogic.effectivePriority(kind, incoming, priority) > VOLUME
+
+    /**
+     * 1.4.62 (Wafy 15:24): a fresh peek takes the island from whatever
+     * expanded card sits BELOW it in the ladder — above all an active
+     * call (45), but also expanded media/navigation/timer, which used
+     * to swallow a message peek whole (the old guard only replaced an
+     * expanded call/panel/notification, so a message arriving while
+     * anything else was expanded never got its peek). A card the user
+     * is holding/opened themselves (notification hold / finger down)
+     * and a ringing call are never replaced. Panels ride at VOLUME.
+     */
+    fun peekMayReplaceExpanded(
+        kind: Kind, incoming: Boolean, priority: Int,
+        expandedKind: Kind?, expandedIncoming: Boolean, expandedPriority: Int,
+        expandedIsPanel: Boolean, userHeld: Boolean, touchHeld: Boolean,
+    ): Boolean {
+        if (userHeld || touchHeld) return false
+        if (expandedKind == Kind.CALL && expandedIncoming) return false
+        val expandedEff = if (expandedIsPanel) VOLUME
+            else if (expandedKind == null) Int.MIN_VALUE
+            else CallPeekLogic.effectivePriority(expandedKind, expandedIncoming, expandedPriority)
+        return CallPeekLogic.effectivePriority(kind, incoming, priority) > expandedEff
+    }
+
+    /**
+     * 1.4.62: is the island busy for volume? An expanded card
+     * (notification / message / call / any ongoing / inbox / stack)
+     * is busy — the flick is swallowed, never the system panel, and
+     * the expanded card is never replaced by the volume bar. Compact
+     * ongoing (incl. an active call, yesterday's decision) is not
+     * busy. Landscape keeps its two surfaces: a notification expanded
+     * in the notch does not block sidepill volume, but an ongoing
+     * card expanded in the notch suppresses the sidepill, so volume
+     * there would fight it — busy. The volume/tools panel itself is
+     * never busy (flick extends it).
+     */
+    fun volumeBusy(
+        expandedKind: Kind?, expandedIncoming: Boolean,
+        expandedIsVolumeOrTools: Boolean, expandedIsOtherPanel: Boolean,
+        landscape: Boolean,
+    ): Boolean {
+        if (expandedIsVolumeOrTools) return false
+        if (expandedIsOtherPanel) return true
+        val kind = expandedKind ?: return false
+        if (kind == Kind.CALL && expandedIncoming) return true
+        if (landscape && CallPeekLogic.isNotification(kind)) return false
+        return true
+    }
 }

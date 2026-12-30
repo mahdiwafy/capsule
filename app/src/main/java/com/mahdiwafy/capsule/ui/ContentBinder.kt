@@ -375,6 +375,18 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), topPad, dp(14), dp(14))
+            // 1.4.62: the expanded root MUST claim the host's full
+            // width itself. The overlay adds it to the locked-width
+            // expandedHost with no LayoutParams, so it used to get
+            // WRAP_CONTENT: the header's weight-1 text column then
+            // measured against an at-most/wrap parent and collapsed
+            // to one character ("ppppp" stacked vertically, title
+            // and icon squeezed out, only the full-width Open row
+            // survived — Wafy screenshot 15:21). MATCH_PARENT here
+            // makes the header row exact-width in every host.
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT)
         }
 
         // Header: artwork | title + text | accessory
@@ -384,19 +396,21 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val title = if (hidden) (a.appLabel ?: "New message") else a.title
         val body = if (hidden) "Unlock to view" else a.text
-        texts.addView(label(title, pal.fg, 16f, bold = true).apply { tag = "morph-title" })
+        texts.addView(label(title, pal.fg, 16f, bold = true).apply { tag = "morph-title" },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         if (!hidden && a.lines.size > 1) {
             // Chat thread: last few messages stacked, newest brightest.
             a.lines.forEachIndexed { i, line ->
                 val newest = i == a.lines.lastIndex
                 texts.addView(
                     label(line, if (newest) pal.fg else pal.fg2, 14f, maxLines = 2),
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                         .apply { if (i > 0) topMargin = dp(3) },
                 )
             }
         } else if (!body.isNullOrBlank()) {
-            texts.addView(label(body, pal.fg2, 14f, maxLines = when (a.kind) { Kind.MESSAGE, Kind.GENERIC, Kind.NOTE -> 8; else -> 3 }))
+            texts.addView(label(body, pal.fg2, 14f, maxLines = when (a.kind) { Kind.MESSAGE, Kind.GENERIC, Kind.NOTE -> 8; else -> 3 }),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         header.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10); marginEnd = dp(6) })
 
@@ -415,7 +429,8 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 ImageView(ctx).apply { setImageDrawable(a.icon.copy()) }, LinearLayout.LayoutParams(dp(20), dp(20))
             )
         }
-        col.addView(header)
+        col.addView(header, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         // Media controls
         if (a.kind == Kind.MEDIA && a.media != null) {
@@ -607,6 +622,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), topPad, dp(12), dp(12))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT)
         }
         if (input != null) {
             col.addView(label("Capsule tools", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
@@ -703,6 +721,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), topPad, dp(18), dp(18))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT)
         }
         col.addView(label(if (unread > 0) "Inbox · $unread unread" else "Inbox", pal.fg3, 12f).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -746,6 +767,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), topPad, dp(18), dp(18))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT)
         }
         col.addView(label("$total Activities", pal.fg3, 12f).apply {
             gravity = Gravity.CENTER

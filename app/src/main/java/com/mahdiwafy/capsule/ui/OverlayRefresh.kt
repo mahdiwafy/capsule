@@ -33,7 +33,10 @@ internal fun IslandOverlay.refresh(force: Boolean = false) {
             // id, so "brand-new id" never fired and the sticky shown
             // activity (music/timer/system) kept the island; a fresh
             // message peek (updatedAt moves only on changed peek) takes over.
-            ((it.peek && it.kind == Kind.MESSAGE && it.updatedAt > (shown?.updatedAt ?: 0L)) ||
+            ((it.peek && shown != null && it.updatedAt > shown.updatedAt &&
+                com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) >
+                com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(shown.kind, shown.incoming, shown.priority)) ||
+                (it.peek && it.kind == Kind.MESSAGE && it.updatedAt > (shown?.updatedAt ?: 0L)) ||
                 (it.id !in previousIds && ((it.kind == Kind.CALL && it.incoming) || (it.peek && it.kind == Kind.MESSAGE) ||
                 (shown != null && com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(it.kind, it.incoming, it.priority) > com.mahdiwafy.capsule.core.CallPeekLogic.effectivePriority(shown.kind, shown.incoming, shown.priority))))) }
         if (shown != null && !takeover) preferredId = shown.id
@@ -73,11 +76,17 @@ internal fun IslandOverlay.refresh(force: Boolean = false) {
                 expandedId = call.id
                 rescheduleCollapse(callPeekMs())
             }
-        } else if (preferredId == null || visible.none { it.id == preferredId }) {
-            // Active call is the resting primary; a peek or a user swap
-            // to a notification is not forced back on every refresh.
-            preferredId = call.id
         }
+        // 1.4.62: an active call is NOT forced primary. Forcing
+        // preferredId=call whenever it was null overrode the sorted
+        // ladder (message 95 / system 90 / navigation 80 all lost to
+        // the 45 call in compact, queue and circle) — keepPreferred
+        // clears preferredId exactly when a fresh message arrives, so
+        // the call took the island back in the same refresh and the
+        // message never got its time. With no preference the arrange
+        // below picks the ladder winner; the call is resting primary
+        // only when nothing above it is showing, and returns by
+        // itself when the peek above it expires/dismisses.
     }
     // Landscape splits the island in two: app notifications go to the top poni,
     // ongoing activities (music, timer, navigation, call…) stay at the side camera.

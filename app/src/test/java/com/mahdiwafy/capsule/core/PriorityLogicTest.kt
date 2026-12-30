@@ -133,4 +133,57 @@ class PriorityLogicTest {
             assertFalse(k.name, CallPeekLogic.queueAdvanceAutoExpands(k, false))
         assertFalse(CallPeekLogic.queueAdvanceAutoExpands(Kind.CALL, true))
     }
+
+    // 1.4.62 (Wafy 15:24): fresh message takes over active call.
+    @Test fun freshMessageReplacesExpandedActiveCallAndOngoing() {
+        fun replaces(expKind: Kind, expIncoming: Boolean = false, panel: Boolean = false,
+                     userHeld: Boolean = false, touchHeld: Boolean = false) =
+            PriorityLogic.peekMayReplaceExpanded(
+                Kind.MESSAGE, false, Kind.MESSAGE.basePriority,
+                expKind, expIncoming, expKind.basePriority, panel, userHeld, touchHeld)
+        // Active call (45) and every expanded ongoing below message.
+        assertTrue(replaces(Kind.CALL))
+        for (k in listOf(Kind.SYSTEM, Kind.NAVIGATION, Kind.TIMER, Kind.MEDIA,
+                Kind.LIVE, Kind.PROGRESS, Kind.GENERIC))
+            assertTrue(k.name, replaces(k))
+        assertTrue(replaces(Kind.GENERIC, panel = true)) // volume/tools panel 48
+        // Ringing never replaced; user-held/touched card never replaced.
+        assertFalse(replaces(Kind.CALL, expIncoming = true))
+        assertFalse(replaces(Kind.CALL, userHeld = true))
+        assertFalse(replaces(Kind.MEDIA, touchHeld = true))
+        // A lower peek does not replace a higher expanded card.
+        assertFalse(PriorityLogic.peekMayReplaceExpanded(
+            Kind.GENERIC, false, Kind.GENERIC.basePriority,
+            Kind.MEDIA, false, Kind.MEDIA.basePriority, false, false, false))
+        // Important system (90) replaces active call + navigation.
+        assertTrue(PriorityLogic.peekMayReplaceExpanded(
+            Kind.SYSTEM, false, Kind.SYSTEM.basePriority,
+            Kind.CALL, false, Kind.CALL.basePriority, false, false, false))
+        assertTrue(PriorityLogic.peekMayReplaceExpanded(
+            Kind.SYSTEM, false, Kind.SYSTEM.basePriority,
+            Kind.NAVIGATION, false, Kind.NAVIGATION.basePriority, false, false, false))
+    }
+
+    // 1.4.62: volume only when island not busy.
+    @Test fun volumeBusyOnlyWhenExpanded() {
+        fun busy(kind: Kind?, incoming: Boolean = false, volTools: Boolean = false,
+                 otherPanel: Boolean = false, landscape: Boolean = false) =
+            PriorityLogic.volumeBusy(kind, incoming, volTools, otherPanel, landscape)
+        // Compact ongoing / nothing expanded: volume may show
+        // (incl. over a compact active call).
+        assertFalse(busy(null))
+        // Expanded anything in portrait is busy.
+        for (k in Kind.values()) assertTrue(k.name, busy(k))
+        assertTrue(busy(Kind.CALL, incoming = true))
+        assertTrue(busy(null, otherPanel = true)) // inbox/stack
+        // Volume/tools itself: flick extends, never busy.
+        assertFalse(busy(null, volTools = true))
+        // Landscape: notification expanded in notch does not block
+        // sidepill volume; ongoing expanded there does.
+        assertFalse(busy(Kind.MESSAGE, landscape = true))
+        assertFalse(busy(Kind.GENERIC, landscape = true))
+        assertTrue(busy(Kind.CALL, landscape = true))
+        assertTrue(busy(Kind.MEDIA, landscape = true))
+        assertTrue(busy(Kind.CALL, incoming = true, landscape = true))
+    }
 }

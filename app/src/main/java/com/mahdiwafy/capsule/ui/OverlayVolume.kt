@@ -475,6 +475,21 @@ internal fun IslandOverlay.showVolume(): Boolean {
     }
     if (!com.mahdiwafy.capsule.core.PriorityLogic.volumeMayShow(ringing, freshMessage))
         return true
+    // 1.4.62: volume never disturbs an expanded card. Any expanded
+    // notification/message/call/ongoing (or inbox/stack) is busy:
+    // the flick is swallowed (true, no system panel) and the card
+    // stays. Compact ongoing — incl. an active call — may still be
+    // covered. Landscape: a notification expanded in the notch does
+    // not block sidepill volume; an ongoing card expanded there does.
+    val expandedAct = expandedId?.takeIf { !IslandOverlay.isPanel(it) }
+        ?.let { IslandRepository.get(it) }
+    if (com.mahdiwafy.capsule.core.PriorityLogic.volumeBusy(
+            expandedAct?.kind, expandedAct?.incoming == true,
+            expandedId == IslandOverlay.VOLUME_ID || expandedId == IslandOverlay.TOOLS_ID,
+            expandedId == IslandOverlay.INBOX_ID || expandedId == IslandOverlay.STACK_ID ||
+                expandedId == IslandOverlay.SIDE_STACK_ID,
+            geo.landscape))
+        return true
     val style = prefs.volumeSliderStyle
     // 1.4.8: flick while already open extends, never toggles
     // closed (shake tail retriggering made the landscape volume
