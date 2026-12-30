@@ -149,6 +149,7 @@ internal fun IslandOverlay.refresh(force: Boolean = false) {
             val (target, act) = applyPreviewState(pm)
             render(target, act)
             renderSide()
+            scheduleBlankWatchdog()
             return
         }
     }
@@ -172,5 +173,6 @@ internal fun IslandOverlay.refresh(force: Boolean = false) {
     }
     render(target, if (target == IslandOverlay.Mode.EXPANDED) expActivity else primary)
     renderSide()
+    scheduleBlankWatchdog()
 }
 

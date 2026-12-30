@@ -36,7 +36,7 @@ internal fun IslandOverlay.renderSide() {
     if (geo.landscape && expandedId == IslandOverlay.VOLUME_ID) {
         val call = callActive()
         val sig = "volume|$call|${geo.camSideLeft}|$volumeExpanded"
-        if (sig == sideSig) return
+        if (sig == sideSig && !sideHostBlank(null)) return
         sideSig = sig; sideLayoutSig = ""; sideNoDip = false
         // 1.4.30: entering volume is a content swap like any
         // other — kill any leftover swap fade/ghost first, and
@@ -188,7 +188,7 @@ internal fun IslandOverlay.renderSide() {
         prefs.pillMinWidthDp + "|" + prefs.pillMaxWidthDp + "|" +
         previewFocus else "hidden"
     if (show && !wasVolume && !isPreviewId(a.id) &&
-        layoutSig == sideLayoutSig &&
+        layoutSig == sideLayoutSig && !sideHostBlank(a) &&
         lastSideShownId == a.id && sideWrap.visibility == View.VISIBLE &&
         sideTargetH > 0 && updateSideContentInPlace(a)) {
         sideSig = sig
@@ -204,7 +204,8 @@ internal fun IslandOverlay.renderSide() {
             if (sideQueueNext != null) ". Swipe toward the small circle to switch" else ""
         return
     }
-    if (sig == sideSig && layoutSig == sideLayoutSig) return
+    if (sig == sideSig && layoutSig == sideLayoutSig &&
+        !(show && sideHostBlank(a))) return
     sideSig = sig; sideLayoutSig = layoutSig
     if (!show || a == null) {
         sideNoDip = false
@@ -529,6 +530,8 @@ internal fun IslandOverlay.updateSideContentInPlace(a: IslandActivity): Boolean 
     val leading = leadingHost.getChildAt(0) as? ImageView ?: return false
     val trailing = trailingHost.getChildAt(0) ?: return false
     // Leading artwork/icon in place (track change, same id).
+    // Recycled artwork would stay blank in place: full rebind.
+    if (a.image != null && a.image.isRecycled && !hideContent(a)) return false
     if (a.image != null && !hideContent(a)) leading.setImageBitmap(a.image)
     else if (a.icon != null) {
         leading.setImageDrawable(a.icon.constantState?.newDrawable()?.mutate() ?: a.icon)

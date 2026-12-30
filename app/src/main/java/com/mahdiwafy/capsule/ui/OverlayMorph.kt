@@ -132,7 +132,7 @@ internal fun IslandOverlay.animateTo(w: Int, h: Int, r: Float, onEnd: (() -> Uni
             if (!pendingGhost) finishContentFade()
             morphOnEnd?.invoke(); morphOnEnd = null; return
         }
-        val gen = ++morphGen
+        val gen = ++morphAnimatorGen
         // Window + layout box once (target + slack); frames only clip.
         layoutPillBox(max(fw, w) + dp(24), max(fh, h) + dp(24),
             minOf(pillTopFor(fh), pillTopFor(h)))
@@ -149,7 +149,7 @@ internal fun IslandOverlay.animateTo(w: Int, h: Int, r: Float, onEnd: (() -> Uni
                 applyContentProgress()
             }
             doOnEnd {
-                if (gen != morphGen) return@doOnEnd
+                if (gen != morphAnimatorGen) return@doOnEnd
                 curW = w; curH = h; curR = r
                 layoutPillBox(w, h, pillTopFor(h))
                 applyPill(w, h, r); setWindow(w, h); morphOnEnd?.invoke(); morphOnEnd = null
@@ -158,7 +158,7 @@ internal fun IslandOverlay.animateTo(w: Int, h: Int, r: Float, onEnd: (() -> Uni
         }
         return
     }
-    animator?.cancel()
+    animator?.cancel(); morphAnimatorGen++
     if (!spring.running && curW == w && curH == h) {
         curR = r; spring.snap(w.toFloat(), h.toFloat(), r)
         layoutPillBox(w, h, pillTopFor(h))

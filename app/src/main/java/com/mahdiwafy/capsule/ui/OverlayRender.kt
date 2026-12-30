@@ -65,7 +65,13 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
         prefs.cameraMarginDp, prefs.endMarginDp,
         if (target == IslandOverlay.Mode.EXPANDED && expandedId == IslandOverlay.TOOLS_ID)
             panelInfoAt else 0).joinToString("|")
-    if (sig == lastSig && target != IslandOverlay.Mode.HIDDEN) return
+    // Blank-black guard (1.4.61): an unchanged sig must not skip
+    // rendering when the settled host was left invisible/alpha 0/
+    // childless by an interrupted fade — that is exactly how the
+    // blank pill persisted until expand or a content update
+    // changed the sig. A live morph still early-returns.
+    if (sig == lastSig && target != IslandOverlay.Mode.HIDDEN &&
+        !mainHostBlank(target, a)) return
     lastSig = sig
     val key = "$target:${a?.id}:$expandedId:$inputFor"
     val swap = key != lastKey
@@ -575,4 +581,93 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
     // running must not leave a stale compact/ghost layer over the card.
     if (!swap && !spring.running && !contentSpring.running && animator?.isRunning != true) finishContentFade()
     if (tickers.isNotEmpty() || sideTickers.isNotEmpty()) startTicking() else stopTicking()
+}
+
+/** Is the main host settled-blank while an activity should show? */
+internal fun IslandOverlay.mainHostBlank(
+    target: IslandOverlay.Mode, a: IslandActivity?,
+): Boolean {
+    val host = when (target) {
+        IslandOverlay.Mode.COMPACT -> compactRow
+        IslandOverlay.Mode.EXPANDED -> expandedHost
+        else -> return false
+    }
+    val children = if (target == IslandOverlay.Mode.COMPACT)
+        compactLeft.childCount + compactRight.childCount
+    else expandedHost.childCount
+    return com.mahdiwafy.capsule.core.BlankRenderLogic.needsRepair(
+        activityPresent = a != null || IslandOverlay.isPanel(expandedId),
+        showing = true,
+        hostVisible = host.isVisible && root.visibility == View.VISIBLE,
+        hostAlpha = host.alpha,
+        childCount = children,
+        artworkRecycled = a?.image?.isRecycled == true,
+        animationRunning = spring.running || contentSpring.running ||
+            animator?.isRunning == true,
+    )
+}
+
+/** Is the sidepill host settled-blank while an activity should show? */
+internal fun IslandOverlay.sideHostBlank(a: IslandActivity?): Boolean {
+    val volume = expandedId == IslandOverlay.VOLUME_ID
+    val host = if (volume) sideVolumeBox else sideCol
+    val children = if (volume) (sideVolumeBox?.childCount ?: 0)
+        else sideTop.childCount + sideBottom.childCount
+    return com.mahdiwafy.capsule.core.BlankRenderLogic.needsRepair(
+        activityPresent = a != null || volume,
+        showing = geo.landscape,
+        hostVisible = host?.isVisible == true &&
+            sideWrap.visibility == View.VISIBLE,
+        hostAlpha = minOf(host?.alpha ?: 0f, sideWrap.alpha),
+        childCount = children,
+        artworkRecycled = a?.image?.isRecycled == true,
+        animationRunning = sideSpring.running || sideContentSpring.running ||
+            sideAnimator?.isRunning == true,
+    )
+}
+
+internal fun IslandOverlay.scheduleBlankWatchdog() {
+    handler.removeCallbacks(blankWatchdog)
+    handler.postDelayed(blankWatchdog,
+        com.mahdiwafy.capsule.core.BlankRenderLogic.CHECK_DELAY_MS)
+}
+
+/**
+ * Safe re-render watchdog (1.4.61): 700ms after a refresh, if an
+ * activity should be showing but its settled host is blank
+ * (invisible / alpha < 1 with no spring running / no children /
+ * recycled artwork), finish any stuck fade, clear the render
+ * sigs and rebind once. Capped per shown item; healthy resets.
+ */
+internal fun IslandOverlay.checkBlankRender() {
+    if (!attached || input != null || previewActive) return
+    val mainA = when (mode) {
+        IslandOverlay.Mode.EXPANDED ->
+            expandedId?.let { IslandRepository.get(it) } ?: primary
+        IslandOverlay.Mode.COMPACT -> primary
+        else -> null
+    }
+    val mainBlank = (mode == IslandOverlay.Mode.COMPACT ||
+        mode == IslandOverlay.Mode.EXPANDED) && mainHostBlank(mode, mainA)
+    val sideA = if (geo.landscape) sidePrimary?.takeIf { expandedId != it.id } else null
+    val sideBlank = geo.landscape &&
+        (sideA != null || expandedId == IslandOverlay.VOLUME_ID) &&
+        sideHostBlank(sideA)
+    if (!mainBlank && !sideBlank) {
+        blankWatchdogKey = ""; blankWatchdogAttempts = 0; return
+    }
+    val key = "$mode|$expandedId|${mainA?.id}|${sideA?.id}"
+    if (key != blankWatchdogKey) {
+        blankWatchdogKey = key; blankWatchdogAttempts = 0
+    }
+    if (!com.mahdiwafy.capsule.core.BlankRenderLogic.mayRepair(blankWatchdogAttempts)) return
+    blankWatchdogAttempts++
+    // Unstick fades first (alpha/visibility identity), then force
+    // a full rebind by clearing every render signature.
+    finishContentFade(); finishSideFade()
+    resetMorphView(compactRow); resetMorphView(expandedHost)
+    sideCol.alpha = 1f; sideWrap.alpha = 1f
+    sideVolumeBox?.alpha = 1f
+    lastSig = ""; lastKey = ""; sideSig = ""; sideLayoutSig = ""
+    refresh(force = true)
 }

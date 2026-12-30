@@ -471,6 +471,15 @@ class IslandOverlay(
     internal var shadowTo = 0f
     /** Bumped per morph; stale animator/spring end-callbacks must not finish a newer morph. */
     internal var morphGen = 0
+    /** Reduced-motion size animator generation, separate from the
+     *  content-fade morphGen: fadeIn bumps morphGen right after
+     *  animateTo, which used to make the animator's end callback
+     *  always stale, so exact layout/window/finish never ran. */
+    internal var morphAnimatorGen = 0
+    /** Blank-black watchdog (1.4.61): item key + repair attempts. */
+    internal var blankWatchdogKey = ""
+    internal var blankWatchdogAttempts = 0
+    internal val blankWatchdog = Runnable { checkBlankRender() }
     /** Morph progress never runs backwards: spring overshoot used to re-fade the
      *  incoming content out and resurrect the outgoing one (half-shown card). */
     internal var lastMorphT = 0f

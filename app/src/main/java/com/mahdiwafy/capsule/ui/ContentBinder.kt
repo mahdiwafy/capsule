@@ -345,7 +345,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     private fun leading(a: IslandActivity, size: Int): View {
         val iv = ImageView(ctx).apply { tag = "morph-leading" }
         when {
-            a.image != null && !host.hideContent(a) -> {
+            // A recycled artwork bitmap draws blank forever (and the
+            // render sig does not change); fall back to icon/letter.
+            a.image != null && !a.image.isRecycled && !host.hideContent(a) -> {
                 iv.setImageBitmap(a.image)
                 iv.scaleType = ImageView.ScaleType.CENTER_CROP
                 iv.clipRound(if (a.kind == Kind.MEDIA) size * com.mahdiwafy.capsule.core.CornerRadius.artwork(1f) else -1f)
@@ -409,7 +411,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 header.addView(tv)
             }
             a.kind == Kind.PROGRESS && a.progress >= 0 -> header.addView(label("${(a.progress * 100).toInt()}%", a.accent, 20f, bold = true))
-            a.image != null && a.icon != null && !a.tintIcon -> header.addView(
+            a.image != null && !a.image.isRecycled && a.icon != null && !a.tintIcon -> header.addView(
                 ImageView(ctx).apply { setImageDrawable(a.icon.copy()) }, LinearLayout.LayoutParams(dp(20), dp(20))
             )
         }
