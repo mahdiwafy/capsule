@@ -125,14 +125,16 @@ object PillGeometryLogic {
      *  up to the full 6dp edge margin off the sidepill axis (both
      *  landscape directions). Portrait island/circle share this
      *  formula on the vertical axis. Diameter = thickness, so the
-     *  circle start equals the pill cross-axis start exactly. */
+     *  circle start equals the pill cross-axis start exactly.
+     *  1.4.56: with the sidepill edge clamp removed, pill axis
+     *  = hole axis = circle axis, all three coincident. */
     fun queueCircleCrossAxisPx(pillCrossStartPx: Int, thicknessPx: Int,
                                circleDiameterPx: Int): Int =
         pillCrossStartPx + (thicknessPx - circleDiameterPx) / 2
 
     /** Sidepill queue-circle window X, derived from the SAME
-     *  clamped pill X setSideWindow uses — the pill never moves,
-     *  the circle aligns to it. */
+     *  pill X setSideWindow uses (margin 0 since 1.4.56, pill
+     *  centred on the hole) — circle axis = pill axis = hole. */
     fun sideQueueCircleXPx(camCenterXPx: Int, thicknessPx: Int,
                            screenWPx: Int, edgeMarginPx: Int): Int =
         queueCircleCrossAxisPx(

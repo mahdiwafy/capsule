@@ -505,6 +505,18 @@ class IslandOverlay(
     internal var sideOutgoing: android.view.View? = null
     internal var sideVolumeTransition = false
     internal var sideContentDxPx = 0f
+    // 1.4.56 jiggle fix state: layout-only signature of what
+    // the sidepill currently shows (content updates in place
+    // when it matches), same-activity retarget flag (alpha
+    // stays 1), fixed session box geometry key (box resets
+    // only when orientation/geometry changes or pill hides),
+    // and touch-window origin (volume touch events are offset
+    // from the target-sized touch window into box coords).
+    internal var sideLayoutSig = ""
+    internal var sideNoDip = false
+    internal var sideBoxGeoKey = ""
+    internal var sideTouchXPx = 0
+    internal var sideTouchYPx = 0
     internal var expandedId: String? = null
     internal var stickyPeekId: String? = null
     /** Horizontal volume pill is dropped below the camera (1.3.4); kept
@@ -572,10 +584,15 @@ class IslandOverlay(
     // gradually instead of jumping when a circle appears/disappears.
     internal val bubbleSpring = SpringMotion(2, settlePos = 0.004f, settleVel = 0.05f) { v -> applyBubble(bubble, v) }
     internal val leftBubbleSpring = SpringMotion(2, settlePos = 0.004f, settleVel = 0.05f) { v -> applyBubble(leftBubble, v) }
+    // 1.4.56: scale/alpha on the circle itself, not the
+    // bubble window — the draw window is now fixed full-height
+    // and the circle rides it by float translation per morph
+    // frame, so scaling the window would pivot around the
+    // screen centre instead of the circle.
     internal val sideBubbleSpring = SpringMotion(1, settlePos = 0.004f, settleVel = 0.05f) { v ->
-        sideBubble.scaleX = v[0]; sideBubble.scaleY = v[0]
-        sideBubble.alpha = ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f)
-        sideBubbleShadow.setStrength(sideBubble.alpha)
+        sideBubbleCircle.scaleX = v[0]; sideBubbleCircle.scaleY = v[0]
+        sideBubbleCircle.alpha = ((v[0] - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        sideBubbleShadow.setStrength(sideBubbleCircle.alpha)
     }
     internal var sideMorphOverride: Float? = null
     /** 1.4.30: same-size sidepill swap fades incoming content in alone, no bitmap ghost. */
@@ -678,7 +695,7 @@ class IslandOverlay(
     internal var sideOnEnd: (() -> Unit)? = null
     internal val sideApplied = IntArray(4) { Int.MIN_VALUE }
     internal val sideTouchApplied = IntArray(5) { Int.MIN_VALUE }
-    internal val sideBubbleApplied = IntArray(3) { Int.MIN_VALUE }
+    internal val sideBubbleApplied = IntArray(5) { Int.MIN_VALUE }
     internal fun isNotification(a: IslandActivity) =
         a.kind == Kind.MESSAGE || a.kind == Kind.GENERIC || a.kind == Kind.SYSTEM
     /** All visible activities, how many are behind the badge, and what was running last refresh. */
@@ -845,6 +862,11 @@ class IslandOverlay(
         sideTouchView.setOnTouchListener { _, e ->
             if (geo.landscape && expandedId == VOLUME_ID) {
                 val copy = MotionEvent.obtain(e)
+                // 1.4.56: touch window is target-sized inside the
+                // fixed draw box; shift into sidePill box coords.
+                copy.offsetLocation(
+                    (sideTouchXPx - sideWindowXPx).toFloat(),
+                    (sideTouchYPx - (geo.camCenterY - sideBoxH / 2)).toFloat())
                 sidePill.dispatchTouchEvent(copy); copy.recycle(); true
             } else { sideDetector.onTouchEvent(e); true }
         }
@@ -909,7 +931,7 @@ class IslandOverlay(
         compactGap.requestLayout()
         (sideGap.layoutParams as LinearLayout.LayoutParams).height = geo.camD // hole only (1.4.24)
         sideGap.requestLayout()
-        lastKey = ""; lastSig = ""; sideSig = ""
+        lastKey = ""; lastSig = ""; sideSig = ""; sideLayoutSig = ""
         refresh()
         scheduleOrientationResync()
         handler.post { prewarmToolsPanel() }

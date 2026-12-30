@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.animation.doOnEnd
@@ -36,7 +37,7 @@ internal fun IslandOverlay.renderSide() {
         val call = callActive()
         val sig = "volume|$call|${geo.camSideLeft}|$volumeExpanded"
         if (sig == sideSig) return
-        sideSig = sig
+        sideSig = sig; sideLayoutSig = ""; sideNoDip = false
         // 1.4.30: entering volume is a content swap like any
         // other — kill any leftover swap fade/ghost first, and
         // if activity content was showing, fade volume in alone
@@ -167,16 +168,38 @@ internal fun IslandOverlay.renderSide() {
     val sig = if (show) sigOf(a) + "|" + geo.camSideLeft + "|" + sideStack.count +
         "|" + privacySide + "|" + IslandRepository.cameraInUse.value +
         "|" + prefs.cameraMarginDp + "|" + prefs.endMarginDp else "hidden"
-    // 1.4.7 jiggle fix: an unchanged signature returns here even
-    // for chrono activities. Before, chronoBase != 0 bypassed
-    // this check, so EVERY refresh (media/progress/reconcile
-    // re-posts) rebound the sidepill and re-ran animateSide,
-    // resizing its window/box and resetting its morph progress
-    // — the island visibly adjusted/shifted over and over. The
-    // chrono text itself stays current via sideTickers.
-    if (sig == sideSig) return
-    sideSig = sig
+    // 1.4.56 layout/content sig split: the layout sig excludes
+    // progress/text/compactText/isPlaying/accent, so periodic
+    // re-posts of the SAME activity update the existing views
+    // in place below — no rebind, no animateSide, no alpha dip,
+    // no window resize. Only a structure change (or a needed
+    // length past the 4dp hysteresis) takes the full path.
+    val layoutSig = if (show) sideLayoutSigOf(a) + "|" +
+        geo.camSideLeft + "|" + geo.compactH + "|" + geo.camD + "|" +
+        prefs.cameraMarginDp + "|" + prefs.endMarginDp + "|" +
+        prefs.pillMinWidthDp + "|" + prefs.pillMaxWidthDp + "|" +
+        previewFocus else "hidden"
+    if (show && !wasVolume && !isPreviewId(a.id) &&
+        layoutSig == sideLayoutSig &&
+        lastSideShownId == a.id && sideWrap.visibility == View.VISIBLE &&
+        sideTargetH > 0 && updateSideContentInPlace(a)) {
+        sideSig = sig
+        // Queue/privacy can still change under a content update.
+        val next = sideStack.all.firstOrNull {
+            it.id != a.id && it.id != expandedId &&
+            com.mahdiwafy.capsule.core.CallPeekLogic.inIslandQueue(it.kind, it.incoming) }
+        if (next?.id != sideQueueNext?.id) { sideQueueNext = next; bindSideBubble() }
+        else if (next != null) positionSideBubble()
+        sidePrivacyDot.background = circle(
+            com.mahdiwafy.capsule.core.PrivacyDotLogic.color(IslandRepository.cameraInUse.value))
+        sidePill.contentDescription = "${a.title}. ${a.text ?: ""}" +
+            if (sideQueueNext != null) ". Swipe toward the small circle to switch" else ""
+        return
+    }
+    if (sig == sideSig && layoutSig == sideLayoutSig) return
+    sideSig = sig; sideLayoutSig = layoutSig
     if (!show || a == null) {
+        sideNoDip = false
         // 1.4.32: volume timing out with nothing ongoing
         // shrinks back into the hole AS volume. Before, the
         // box hid in one frame and sideCol (stale activity
@@ -255,6 +278,12 @@ internal fun IslandOverlay.renderSide() {
     if (((lastSideShownId != null && lastSideShownId != a.id) || wasVolume) &&
         sideWrap.visibility == View.VISIBLE && sideCol.width > 0) captureSideGhost()
     val returningFromSuppressed = sideWrap.alpha < 1f
+    // 1.4.56: same activity already showing (structure/length
+    // change past hysteresis) retargets with alpha pinned at
+    // 1 — appearance/swap/volume are the only alpha users.
+    sideNoDip = lastSideShownId == a.id && !wasVolume &&
+        sideWrap.visibility == View.VISIBLE && !returningFromSuppressed
+    if (sideNoDip) { sideSwapFade = false; sideCol.alpha = 1f }
     lastSideShownId = a.id
     sideWrap.visibility = View.VISIBLE
     sideWrap.animate().cancel()
@@ -287,11 +316,11 @@ internal fun IslandOverlay.renderSide() {
     // was always on top (the trailing end camera-left).
     val leadingHost = if (geo.camSideLeft) sideBottom else sideTop
     val trailingHost = if (geo.camSideLeft) sideTop else sideBottom
-    // Chrono digit bearing re-compensation toward the trailing
-    // outer end (1.4.25): up when camera-left (trailing on top),
-    // down when camera-right.
-    binder.trailingChronoInkAdjust = { tv, delta ->
-        tv.translationY = (if (geo.camSideLeft) -delta else delta).toFloat() }
+    // 1.4.56: no per-digit bearing translationY on the
+    // sidepill — the Int step every second was a jiggle
+    // source; the chrono slot is fixed-width (template below)
+    // and end-aligned instead. Portrait keeps 1.4.25 adjust.
+    binder.trailingChronoInkAdjust = null
     bindingSide = true
     try {
         binder.bindCompact(a, leadingHost, trailingHost, (geo.compactH * 0.74f).roundToInt()) // same content scale as island (1.4.21)
@@ -318,9 +347,16 @@ internal fun IslandOverlay.renderSide() {
     val contentSize = (geo.compactH * 0.74f).roundToInt()
     val trailingChild = trailingHost.getChildAt(0)
     val trailingExtent = when (trailingChild) {
-        is TextView -> minOf(
-            trailingChild.paint.measureText(trailingChild.text.toString())
-                .roundToInt() + 1, dp(120))
+        // 1.4.56 fixed chrono slot: measure the widest template
+        // for the current magnitude ("88:88" / "8:88:88"), so
+        // digit changes (9:59 -> 10:00) never change the needed
+        // length and never retarget the morph.
+        is TextView -> minOf(maxOf(
+            trailingChild.paint.measureText(trailingChild.text.toString()),
+            if (a.chronoBase > 0) trailingChild.paint.measureText(
+                if (trailingChild.text.count { it == ':' } >= 2)
+                    "8:88:88" else "88:88")
+            else 0f).roundToInt() + 1, dp(120))
         else -> trailingChild?.layoutParams?.width?.takeIf { it > 0 }
             ?: contentSize
     }
@@ -342,13 +378,20 @@ internal fun IslandOverlay.renderSide() {
     else null
     // One length formula with portrait (1.4.24): same natural
     // length, same 4dp quantize, same shared min/max clamp.
-    val h = exactLength?.coerceIn(1, lengthCap)
+    var h = exactLength?.coerceIn(1, lengthCap)
         ?: com.mahdiwafy.capsule.core.PillGeometryLogic.pillLengthPx(
             dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp), lengthCap,
             com.mahdiwafy.capsule.core.PillGeometryLogic.naturalLengthPx(
                 geo.camD, dp(prefs.cameraMarginDp), contentEach,
                 dp(prefs.endMarginDp)),
             dp(4))
+    // 1.4.56: same-activity length hysteresis (ignore <=4dp
+    // wobble) + parity with the hole, so the weighted hosts
+    // split (h - camD) exactly and the gap centre is the pill
+    // centre — no 0.5px settle snap from Int division.
+    if (exactLength == null && sideNoDip && sideTargetH > 0)
+        h = MorphLogic.sideLengthHysteresisPx(sideTargetH, h, dp(4))
+    if ((h - geo.camD) % 2 != 0) h = if (h < lengthCap) h + 1 else h - 1
     // End-aligned content (1.4.22, Wafy Word analogy: rata
     // ujung, not rata tengah): logo aligns to the leading end,
     // label to the trailing end, empty space around the camera
@@ -441,6 +484,111 @@ internal fun IslandOverlay.renderSide() {
     if (tickers.isNotEmpty() || sideTickers.isNotEmpty()) startTicking() else stopTicking()
 }
 
+/**
+ * 1.4.56 in-place content update for the SAME activity whose
+ * layout sig is unchanged: progress / isPlaying / text /
+ * accent / artwork change on the existing views — no rebind,
+ * no morph, no alpha dip, no window resize. Returns false
+ * when the needed length moved past the 4dp hysteresis (or
+ * the structure is not updatable in place, e.g. ringing
+ * call), and the caller takes the full path with alpha
+ * pinned at 1 (sideNoDip).
+ */
+internal fun IslandOverlay.updateSideContentInPlace(a: IslandActivity): Boolean {
+    if (a.kind == Kind.CALL && a.incoming) return false
+    val leadingHost = if (geo.camSideLeft) sideBottom else sideTop
+    val trailingHost = if (geo.camSideLeft) sideTop else sideBottom
+    val leading = leadingHost.getChildAt(0) as? ImageView ?: return false
+    val trailing = trailingHost.getChildAt(0) ?: return false
+    // Leading artwork/icon in place (track change, same id).
+    if (a.image != null && !hideContent(a)) leading.setImageBitmap(a.image)
+    else if (a.icon != null) {
+        leading.setImageDrawable(a.icon.constantState?.newDrawable()?.mutate() ?: a.icon)
+        if (a.tintIcon) leading.setColorFilter(a.accent)
+    }
+    when (trailing) {
+        is EqualizerView -> {
+            if (trailing.color != a.accent) trailing.color = a.accent
+            if (trailing.playing != a.isPlaying) trailing.playing = a.isPlaying
+        }
+        is ProgressRing -> {
+            if (trailing.color != a.accent) trailing.color = a.accent
+            if (trailing.progress != a.progress) trailing.progress = a.progress
+            val ind = a.indeterminate || a.progress < 0
+            if (trailing.indeterminate != ind) trailing.indeterminate = ind
+        }
+        is TextView -> {
+            if (a.chronoBase > 0) {
+                // Fixed slot (template-measured at bind); only
+                // the ticker closure needs the fresh base.
+                trailing.setTextColor(a.accent)
+                sideTickers.clear()
+                val tv = trailing
+                sideTickers += { tv.text = com.mahdiwafy.capsule.core.chronoText(a) }
+                tv.text = com.mahdiwafy.capsule.core.chronoText(a)
+                if (sideTickers.isNotEmpty()) startTicking()
+            } else {
+                val txt = if (hideContent(a)) (a.appLabel ?: "Message")
+                    else (a.compactText ?: a.title)
+                val extent = minOf(
+                    trailing.paint.measureText(txt.toString()).roundToInt() + 1,
+                    dp(120))
+                val contentSize = (geo.compactH * 0.74f).roundToInt()
+                val lengthCap = (geo.screenH - dp(16) - (geo.compactH + dp(8)))
+                    .coerceAtLeast(dp(60))
+                val needed = com.mahdiwafy.capsule.core.PillGeometryLogic
+                    .pillLengthPx(
+                        dp(prefs.pillMinWidthDp), dp(prefs.pillMaxWidthDp),
+                        lengthCap,
+                        com.mahdiwafy.capsule.core.PillGeometryLogic
+                            .naturalLengthPx(geo.camD, dp(prefs.cameraMarginDp),
+                                maxOf(contentSize, extent), dp(prefs.endMarginDp)),
+                        dp(4))
+                if (MorphLogic.sideLengthHysteresisPx(sideTargetH, needed, dp(4)) != sideTargetH)
+                    return false
+                // Same length: swap the text inside the existing
+                // slot, re-ellipsizing to the slot like bind does.
+                val hostH = ((sideTargetH - geo.camD) / 2).coerceAtLeast(0)
+                val effectiveEnd = com.mahdiwafy.capsule.core.PillGeometryLogic
+                    .effectiveEndMarginPx(dp(prefs.endMarginDp), hostH,
+                        dp(prefs.cameraMarginDp), contentSize)
+                val textArea = com.mahdiwafy.capsule.core.PillGeometryLogic
+                    .trailingTextAreaPx(hostH, dp(prefs.cameraMarginDp), effectiveEnd)
+                    .coerceAtLeast(dp(24))
+                trailing.text = txt
+                trailing.setTextColor(when (a.kind) {
+                    Kind.MESSAGE, Kind.NOTE, Kind.GENERIC,
+                    Kind.NAVIGATION, Kind.LIVE -> palette.fg
+                    else -> a.accent
+                })
+                trailing.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                val lp = trailing.layoutParams as? FrameLayout.LayoutParams
+                    ?: return false
+                lp.width = if (binder.ellipsizeTrailingToSlot(trailing, textArea))
+                    textArea else minOf(extent, textArea)
+                // Recompute the end inset for the new layout
+                // width, exactly like the full bind path.
+                trailing.measure(
+                    View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                val outerTop = com.mahdiwafy.capsule.core.PillOrientationLogic
+                    .sideContentOuterEnd(trailingHost === sideTop) ==
+                    com.mahdiwafy.capsule.core.PillOrientationLogic.End.TOP
+                val inset = com.mahdiwafy.capsule.core.PillOrientationLogic
+                    .sideEndAlignedInsetPx(lp.width, trailing.measuredHeight,
+                        effectiveEnd, hostH, dp(prefs.cameraMarginDp),
+                        InkBounds.inkInsetPx(trailing, InkBounds.Edge.RIGHT),
+                        fixedExtentPx = contentSize)
+                lp.topMargin = if (outerTop) inset else 0
+                lp.bottomMargin = if (outerTop) 0 else inset
+                trailing.layoutParams = lp
+            }
+        }
+        else -> return false
+    }
+    return true
+}
+
 internal fun IslandOverlay.lockSide(w: Int, h: Int) {
     val lp = sideCol.layoutParams as FrameLayout.LayoutParams
     if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; sideCol.layoutParams = lp }
@@ -500,7 +648,7 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
         val from = if (sideCurH > 0) sideCurH else geo.idleH
         val fromW = if (sideCurW > 0) sideCurW else geo.idleW
         if (from == h && fromW == w) { sideCurH = h; sideCurW = w; sideCurHF = h.toFloat(); sideCurWF = w.toFloat(); setSideWindow(w, h); if (!sideRetracting) finishSideFade(); sideOnEnd?.invoke(); sideOnEnd = null; return }
-        setSideWindow(max(fromW, w) + dp(24), max(from, h) + dp(24))
+        setSideWindow(max(fromW, w) + dp(24), max(from, h) + dp(24), w, h)
         sideAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = (300 / prefs.animSpeed).roundToInt().toLong()
             interpolator = android.view.animation.DecelerateInterpolator()
@@ -558,7 +706,7 @@ internal fun IslandOverlay.animateSide(w: Int, h: Int, radiusPx: Float? = null,
     // visible steps where portrait is smooth.
     val expanding = w.toLong() * h >= sideCurW.toLong() * sideCurH
     sideContentSpring.cancel(); sideMorphOverride = null
-    setSideWindow(max(sideCurW, w) + dp(24), max(sideCurH, h) + dp(36))
+    setSideWindow(max(sideCurW, w) + dp(24), max(sideCurH, h) + dp(36), w, h)
     // Alpha/scale on the curve synchronously, before the first
     // spring frame draws (1.4.32 first-frame flash).
     applySideProgress()
@@ -603,12 +751,22 @@ internal fun IslandOverlay.applySidePill(w: Float, h: Float) {
     sideCol.translationX = if (sideOutgoing === sideCol) outgoingDx else contentDx
     sideVolumeBox?.translationX =
         if (sideOutgoing === sideVolumeBox) outgoingDx else contentDx
-    // Clip rect rounds the float edges (anchored edge rounds
-    // to the same pixel every frame); the drawn background
-    // below keeps the exact float edges.
-    sideMorphRect.set(left.roundToInt(), top.roundToInt(),
-        (left + w).roundToInt(), (top + h).roundToInt())
-    sidePill.clipBounds = sideMorphRect
+    // 1.4.56: content centre parity — FrameLayout centres the
+    // final-size host in the box with Int truncation, the clip
+    // top is float; the 0.5px difference snapped at settle.
+    // Float translationY aligns host centre to box centre.
+    val colH = sideCol.layoutParams?.height?.takeIf { it > 0 } ?: sideBoxH
+    sideCol.translationY = (sideBoxH - colH) / 2f - (sideBoxH - colH) / 2
+    sideVolumeBox?.let { box ->
+        val boxH = box.layoutParams?.height?.takeIf { it > 0 } ?: sideBoxH
+        box.translationY = (sideBoxH - boxH) / 2f - (sideBoxH - boxH) / 2
+    }
+    // 1.4.56: no Int clipBounds rect — it rounded the float
+    // morph edges while the background/outline kept them
+    // exact (hairline shimmer + 0.5px settle snap). The
+    // float outline path (clipToOutline, same path as the
+    // drawn background) is the only clip now.
+    if (sidePill.clipBounds != null) sidePill.clipBounds = null
     // 1.4.32: radius interpolates compact pillRadius -> volume
     // 30dp (portrait card radius); pillRadius(w) alone gave
     // 33dp single / 49dp call against portrait's fixed 30dp.
@@ -619,52 +777,86 @@ internal fun IslandOverlay.applySidePill(w: Float, h: Float) {
     sideBg.setMorphF(left, top, left + w, top + h, sideCurRadiusPx, squareTop = false)
     sidePill.invalidateOutline()
     sidePill.invalidate()
+    // 1.4.56: queue circle rides the float morph length every
+    // frame (translation in its fixed window), gap constant.
+    if (sideQueueNext != null) positionSideBubble()
 }
 
 /** Lay out + size the side windows ONCE per morph (box = target +
  *  slack, centred on the camera); frames only clip via applySidePill.
  *  At settle animateSide calls this again with the exact target. */
-/** Compact sidepill X: centred on the hole, 6dp edge clamp —
- *  the one position every other thickness anchors to (1.4.34). */
+/** Compact sidepill X: centred exactly on the hole (1.4.56,
+ *  no 6dp edge clamp — portrait has none, island = sidepill
+ *  rotated) — the one position every other thickness anchors
+ *  to (1.4.34), so content and queue circle share the hole
+ *  axis. May be negative when the hole is nearer than
+ *  thickness/2 to the edge; the pill then sits flush like
+ *  portrait's top. */
 internal fun IslandOverlay.sideCompactXPx(): Int =
     com.mahdiwafy.capsule.core.PillOrientationLogic.sidePillXPx(
-        geo.camCenterX, geo.compactH, geo.screenW, dp(6))
+        geo.camCenterX, geo.compactH, geo.screenW, 0)
 
-internal fun IslandOverlay.setSideWindow(w: Int, h: Int) {
+internal fun IslandOverlay.setSideWindow(w: Int, h: Int,
+                                         touchW: Int = w, touchH: Int = h) {
     if (!sideAttached) return
-    sideBoxW = w; sideBoxH = h
-    // 1.4.34: window X anchored to the compact camera edge for
-    // every box width (morph slack box and settle alike), so
-    // the settled volume pill cannot jump to the 6dp clamp
-    // the morph axis no longer uses. Camera-left the box
-    // starts at the compact edge; camera-right it ends there.
-    val x = MorphLogic.sideAnchoredXPx(
-        sideCompactXPx(), geo.compactH, w, geo.camSideLeft)
-    sideWindowXPx = x
-    val y = (geo.camCenterY - h / 2).coerceIn(0, max(0, geo.screenH - h))
-    val pad = sideShadow.pad
-    sideParams.width = w + pad * 2; sideParams.height = h + pad * 2
-    sideParams.x = x - pad; sideParams.y = y - pad
-    (sidePill.layoutParams as FrameLayout.LayoutParams).apply { width = w; height = h }
-    (sideShadow.layoutParams as FrameLayout.LayoutParams).apply { width = w + pad * 2; height = h + pad * 2 }
-    sideWrap.requestLayout()
-    if (sideApplied[0] != x || sideApplied[1] != y || sideApplied[2] != w || sideApplied[3] != h) {
-        sideApplied[0] = x; sideApplied[1] = y; sideApplied[2] = w; sideApplied[3] = h
-        try { wm.updateViewLayout(sideWrap, sideParams) } catch (_: Exception) {}
+    // 1.4.56 fixed session box: draw window/box only grow
+    // while showing (needed = target + morph slack at morph
+    // start, exact target at settle) and NEVER shrink at
+    // settle — the old settle resize relayouted content to a
+    // new box centre and snapped 0.5-1px. Only the touch
+    // window follows the target size. Box resets when the
+    // pill hides (1x1) or geometry/orientation changes.
+    val geoKey = "${geo.camSideLeft}|${geo.compactH}|${geo.screenW}|${geo.screenH}|${geo.camCenterX}|${geo.camCenterY}"
+    if (w <= 1 && h <= 1) {
+        sideBoxW = 1; sideBoxH = 1; sideBoxGeoKey = geoKey
+    } else {
+        if (geoKey != sideBoxGeoKey) {
+            sideBoxW = 0; sideBoxH = 0; sideBoxGeoKey = geoKey
+        }
+        sideBoxW = MorphLogic.sideBoxPx(sideBoxW, w)
+        sideBoxH = MorphLogic.sideBoxPx(sideBoxH, h)
     }
-    sideAppliedWF = -1f; sideAppliedHF = -1f // box/window moved: re-apply
+    val boxW = sideBoxW; val boxH = sideBoxH
+    // 1.4.34: window X anchored to the compact camera edge for
+    // every box width (morph slack box and settle alike).
+    // 1.4.56: compact edge is the hole-centred edge (no clamp);
+    // X/Y may go negative (box taller than the screen, hole
+    // near the edge) — centre stays exact, no coerce snap.
+    val x = MorphLogic.sideAnchoredXPx(
+        sideCompactXPx(), geo.compactH, boxW, geo.camSideLeft)
+    sideWindowXPx = x
+    val y = geo.camCenterY - boxH / 2
+    val pad = sideShadow.pad
+    val boxChanged = sideApplied[0] != x || sideApplied[1] != y ||
+        sideApplied[2] != boxW || sideApplied[3] != boxH
+    if (boxChanged) {
+        sideParams.width = boxW + pad * 2; sideParams.height = boxH + pad * 2
+        sideParams.x = x - pad; sideParams.y = y - pad
+        (sidePill.layoutParams as FrameLayout.LayoutParams).apply { width = boxW; height = boxH }
+        (sideShadow.layoutParams as FrameLayout.LayoutParams).apply { width = boxW + pad * 2; height = boxH + pad * 2 }
+        sideWrap.requestLayout()
+        sideApplied[0] = x; sideApplied[1] = y; sideApplied[2] = boxW; sideApplied[3] = boxH
+        try { wm.updateViewLayout(sideWrap, sideParams) } catch (_: Exception) {}
+        sideAppliedWF = -1f; sideAppliedHF = -1f // box/window moved: re-apply
+    }
     applySidePill(sideCurWF.coerceAtLeast(1f), sideCurHF.coerceAtLeast(1f))
     positionSideBubble()
     if (sideTouchAttached) {
-        sideTouchParams.width = w; sideTouchParams.height = h
-        sideTouchParams.x = x; sideTouchParams.y = y
-        sideTouchParams.flags = if (w > 1) sideTouchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        // Touch window = exact target, centred on the hole /
+        // anchored like the pill; it alone resizes at settle.
+        val tx = MorphLogic.sideAnchoredXPx(
+            sideCompactXPx(), geo.compactH, touchW, geo.camSideLeft)
+        val ty = (geo.camCenterY - touchH / 2f).roundToInt()
+        sideTouchXPx = tx; sideTouchYPx = ty
+        sideTouchParams.width = touchW; sideTouchParams.height = touchH
+        sideTouchParams.x = tx; sideTouchParams.y = ty
+        sideTouchParams.flags = if (touchW > 1) sideTouchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             else sideTouchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        if (sideTouchApplied[0] != x || sideTouchApplied[1] != y ||
-            sideTouchApplied[2] != w || sideTouchApplied[3] != h ||
+        if (sideTouchApplied[0] != tx || sideTouchApplied[1] != ty ||
+            sideTouchApplied[2] != touchW || sideTouchApplied[3] != touchH ||
             sideTouchApplied[4] != sideTouchParams.flags) {
-            sideTouchApplied[0] = x; sideTouchApplied[1] = y
-            sideTouchApplied[2] = w; sideTouchApplied[3] = h
+            sideTouchApplied[0] = tx; sideTouchApplied[1] = ty
+            sideTouchApplied[2] = touchW; sideTouchApplied[3] = touchH
             sideTouchApplied[4] = sideTouchParams.flags
             try { wm.updateViewLayout(sideTouchView, sideTouchParams) } catch (_: Exception) {}
         }
@@ -677,12 +869,12 @@ internal fun IslandOverlay.bindSideBubble() {
         sideBubble.tag = null
         fun hideNow() {
             sideBubble.visibility = View.INVISIBLE
-            if (sideBubbleAttached) { sideBubbleParams.width = 1; sideBubbleParams.height = 1
-                try { wm.updateViewLayout(sideBubble, sideBubbleParams) } catch (_: Exception) {} }
+            // 1.4.56: draw window stays fixed full-height (only
+            // visibility toggles); touch window alone collapses.
             if (sideBubbleTouchAttached) { sideBubbleTouchParams.width = 1; sideBubbleTouchParams.height = 1
                 sideBubbleTouchParams.flags = sideBubbleTouchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 try { wm.updateViewLayout(sideBubbleTouchView, sideBubbleTouchParams) } catch (_: Exception) {} }
-            sideBubbleApplied.fill(Int.MIN_VALUE)
+            sideBubbleApplied[3] = Int.MIN_VALUE; sideBubbleApplied[4] = Int.MIN_VALUE
         }
         if (!reducedMotion() && sideBubbleAttached && sideBubble.visibility == View.VISIBLE) {
             sideBubbleSpring.animateTo(0.55f, response = 0.36f, dampingRatio = 0.88f,
@@ -697,9 +889,13 @@ internal fun IslandOverlay.bindSideBubble() {
         val inner = size - dp(10)
         sideBubbleCircle.addView(binder.bubbleIcon(a, inner), FrameLayout.LayoutParams(inner, inner, Gravity.CENTER))
     }
-    (sideBubbleCircle.layoutParams as FrameLayout.LayoutParams).apply { width = size; height = size }
+    // 1.4.56: circle/shadow pinned to the TOP of the fixed
+    // full-height window; float translationY positions them.
+    (sideBubbleCircle.layoutParams as FrameLayout.LayoutParams).apply {
+        width = size; height = size; gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
     (sideBubbleShadow.layoutParams as FrameLayout.LayoutParams).apply {
         width = size + sideBubbleShadow.pad * 2; height = size + sideBubbleShadow.pad * 2
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
     }
     sideBubbleShadow.shape(size, size, size / 2f)
     val wasVisible = sideBubble.visibility == View.VISIBLE
@@ -709,7 +905,8 @@ internal fun IslandOverlay.bindSideBubble() {
     if (!reducedMotion() && sideChanged) {
         if (!wasVisible) sideBubbleSpring.snap(0.55f)
         sideBubbleSpring.animateTo(1f, response = 0.42f, dampingRatio = 0.72f, speed = prefs.animSpeed)
-    } else if (reducedMotion()) { sideBubble.scaleX = 1f; sideBubble.scaleY = 1f; sideBubble.alpha = 1f }
+    } else if (reducedMotion()) {
+        sideBubbleCircle.scaleX = 1f; sideBubbleCircle.scaleY = 1f; sideBubbleCircle.alpha = 1f }
     if (sideCurW > 0) positionSideBubble()
 }
 
@@ -717,28 +914,42 @@ internal fun IslandOverlay.positionSideBubble() {
     if (!sideBubbleAttached || sideQueueNext == null) return
     val size = com.mahdiwafy.capsule.core.PillGeometryLogic.circleDiameterPx(geo.compactH) // ongoing circle = thickness (1.4.21)
     sideBubbleBelow = geo.camCenterY < geo.screenH / 2
-    // 1.4.26: circle axis = sidepill axis (same clamped pill X as
-    // setSideWindow, dp(6) edge margin), NOT the camera axis —
-    // the pill is correct, the circle was off by up to that 6dp
-    // clamp. Gap = portrait's 6dp (was 8dp here).
+    // 1.4.56: circle axis = pill axis = hole axis (edge clamp
+    // removed; 1.4.26 aligned circle to the clamped pill, now
+    // neither is clamped). Gap = portrait's 6dp.
     val bx = com.mahdiwafy.capsule.core.PillGeometryLogic.sideQueueCircleXPx(
-        geo.camCenterX, geo.compactH, geo.screenW, dp(6))
+        geo.camCenterX, geo.compactH, geo.screenW, 0)
     val gap = dp(com.mahdiwafy.capsule.core.PillGeometryLogic.QUEUE_CIRCLE_GAP_DP)
-    val morphBottom = geo.camCenterY + sideCurH / 2
-    val morphTop = geo.camCenterY - sideCurH / 2
-    val by = if (sideBubbleBelow) morphBottom + gap else morphTop - size - gap
-    val cy = by.coerceIn(0, max(0, geo.screenH - size))
-    if (sideBubbleApplied[0] == bx && sideBubbleApplied[1] == cy && sideBubbleApplied[2] == size) return
-    sideBubbleApplied[0] = bx; sideBubbleApplied[1] = cy; sideBubbleApplied[2] = size
+    // Per-frame float Y from the spring length: the circle
+    // rides the morphing pill end at a constant gap instead
+    // of sitting still then jumping at settle.
+    val by = MorphLogic.sideQueueCircleYPx(
+        geo.camCenterY, sideCurHF.coerceAtLeast(1f), size, gap,
+        sideBubbleBelow, geo.screenH)
+    sideBubbleCircle.translationY = by
+    sideBubbleShadow.translationY = by - sideBubbleShadow.pad
+    // Fixed draw window: full screen height at the circle X,
+    // resized only when axis/size/screen actually change.
     val bpad = sideBubbleShadow.pad
-    sideBubbleParams.width = size + bpad * 2; sideBubbleParams.height = size + bpad * 2
-    sideBubbleParams.x = bx - bpad; sideBubbleParams.y = cy - bpad
-    try { wm.updateViewLayout(sideBubble, sideBubbleParams) } catch (_: Exception) {}
+    if (sideBubbleApplied[0] != bx || sideBubbleApplied[1] != geo.screenH ||
+        sideBubbleApplied[2] != size) {
+        sideBubbleApplied[0] = bx; sideBubbleApplied[1] = geo.screenH
+        sideBubbleApplied[2] = size
+        sideBubbleParams.width = size + bpad * 2
+        sideBubbleParams.height = geo.screenH + bpad * 2
+        sideBubbleParams.x = bx - bpad; sideBubbleParams.y = -bpad
+        try { wm.updateViewLayout(sideBubble, sideBubbleParams) } catch (_: Exception) {}
+    }
+    // Touch window alone follows (Int, only when it moves).
     if (sideBubbleTouchAttached) {
-        sideBubbleTouchParams.width = size; sideBubbleTouchParams.height = size
-        sideBubbleTouchParams.x = bx; sideBubbleTouchParams.y = cy
-        sideBubbleTouchParams.flags = sideBubbleTouchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        try { wm.updateViewLayout(sideBubbleTouchView, sideBubbleTouchParams) } catch (_: Exception) {}
+        val cy = by.roundToInt()
+        if (sideBubbleApplied[3] != cy || sideBubbleApplied[4] != size) {
+            sideBubbleApplied[3] = cy; sideBubbleApplied[4] = size
+            sideBubbleTouchParams.width = size; sideBubbleTouchParams.height = size
+            sideBubbleTouchParams.x = bx; sideBubbleTouchParams.y = cy
+            sideBubbleTouchParams.flags = sideBubbleTouchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            try { wm.updateViewLayout(sideBubbleTouchView, sideBubbleTouchParams) } catch (_: Exception) {}
+        }
     }
 }
 

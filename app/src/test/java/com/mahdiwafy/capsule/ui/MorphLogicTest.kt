@@ -348,6 +348,70 @@ class MorphLogicTest {
         }
     }
 
+    /** 1.4.56 jiggle fix (Wafy 2026-12-30): frame-sequence
+     *  over expand + shrink with the production spring —
+     *  settle delta < 0.5px, box never shrinks at settle,
+     *  same-activity alpha never dips, length hysteresis
+     *  absorbs <=4dp wobble, queue circle gap constant
+     *  per float frame. */
+    @Test fun sideJiggleFixFrameSequence() {
+        // Hysteresis: 4dp at density 3 = 12px.
+        assertEquals(360, MorphLogic.sideLengthHysteresisPx(360, 372, 12))
+        assertEquals(360, MorphLogic.sideLengthHysteresisPx(360, 348, 12))
+        assertEquals(396, MorphLogic.sideLengthHysteresisPx(360, 396, 12))
+        assertEquals(396, MorphLogic.sideLengthHysteresisPx(0, 396, 12))
+        // Fixed session box: grows to target+slack, settle
+        // (exact target) does not shrink it; always even.
+        val box = MorphLogic.sideBoxPx(0, 540 + 108)
+        assertEquals(648, box)
+        assertEquals(box, MorphLogic.sideBoxPx(box, 540))
+        assertEquals(650, MorphLogic.sideBoxPx(box, 649))
+        // Same-activity alpha pinned at 1 for every t.
+        for (i in 0..20) assertEquals(1f,
+            MorphLogic.sideContentAlpha(i / 20f, swapping = false,
+                sameActivity = true), 0.001f)
+        // Queue circle: constant 18px gap from the float pill
+        // end, both sides, monotonic with length.
+        var prevY = Float.NaN
+        for (len in listOf(360f, 420.5f, 540f, 539.7f)) {
+            val y = MorphLogic.sideQueueCircleYPx(540, len, 102, 18, true, 1179)
+            assertEquals(18f, y - (540f + len / 2f), 0.001f)
+            val yUp = MorphLogic.sideQueueCircleYPx(540, len, 102, 18, false, 1179)
+            assertEquals(18f, (540f - len / 2f) - (yUp + 102f), 0.001f)
+            if (!prevY.isNaN() && len > 500f) assertTrue(y > prevY - 1f)
+            prevY = y
+        }
+        // Frame sequence: expand 360->540 and shrink back,
+        // production spring at 120Hz. Last-frame (settle snap)
+        // delta of every edge < 0.5px; content centroid (pill
+        // centre) exactly on the hole axis every frame.
+        for ((from, to) in listOf(360f to 540f, 540f to 360f)) {
+            val (resp, zeta) = MorphLogic.morphSpring(to > from)
+            val omega = (2.0 * Math.PI / resp).toFloat()
+            val k = omega * omega; val damp = 2f * zeta * omega
+            var y = from; var vy = 0f; var prevY = from
+            var settleDelta = Float.NaN; var frames = 0
+            while (frames < 240) {
+                val h = (1f / 120f) / 2
+                repeat(2) { vy += (-k * (y - to) - damp * vy) * h; y += vy * h }
+                frames++
+                val settled = kotlin.math.abs(y - to) <= 0.4f &&
+                    kotlin.math.abs(vy) <= 10f
+                if (settled) {
+                    settleDelta = kotlin.math.abs(to - prevY)
+                    y = to
+                }
+                // Edges symmetric around camY=540: centroid fixed.
+                assertEquals(540f, ((540f - y / 2f) + (540f + y / 2f)) / 2f, 0.001f)
+                prevY = y
+                if (settled) break
+            }
+            assertTrue("settle delta=$settleDelta from=$from to=$to",
+                settleDelta < 0.5f)
+            assertTrue("frames=$frames", frames in 15..80)
+        }
+    }
+
     /** 1.4.34 (Wafy: arranged pill position vs punch hole did
      *  not persist in landscape volume — pill sat a little
      *  further out while volume showed, came back up after

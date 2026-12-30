@@ -139,5 +139,15 @@ class PillOrientationLogicTest {
         assertEquals(2340 - 126 - 18, PillOrientationLogic.sidePillXPx(2340 - 60, 126, 2340, 18))
         // Centred when there is room.
         assertEquals(500 - 63, PillOrientationLogic.sidePillXPx(500, 126, 2340, 18))
+        // 1.4.56: margin 0 = no clamp, axis exactly on the hole
+        // like portrait — even flush/negative when the hole is
+        // nearer than thickness/2 to the edge (audit geometry:
+        // hole 17dp, thickness 34dp at density 2 = 34/68px).
+        assertEquals(0, PillOrientationLogic.sidePillXPx(34, 68, 1704, 0))
+        assertEquals(-6, PillOrientationLogic.sidePillXPx(28, 68, 1704, 0))
+        assertEquals(1704 - 28,
+            PillOrientationLogic.sidePillXPx(1704 - 28, 68, 1704, 0) + 34)
+        // Odd thickness rounds to at most 0.5px off-axis.
+        assertEquals(500 - 44, PillOrientationLogic.sidePillXPx(500, 89, 2340, 0))
     }
 }

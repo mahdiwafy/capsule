@@ -134,6 +134,19 @@ package + baris registrasinya.
   settings; kalibrasi berikutnya dari replay trace asli Wafy.
 - Posisi island/notch diam stabil: update berkala (progress/chrono) tidak
   boleh memicu morph/geser kalau target tidak berubah (jiggle).
+- Sidepill jiggle + sumbu (1.4.56, Wafy 2026-12-30): sig layout vs
+  konten terpisah (sideLayoutSigOf — progress/text/isPlaying/accent/
+  artwork update in-place, JANGAN masukkan lagi ke sig sidepill),
+  alpha hanya appearance/swap/volume (same-activity retarget alpha=1),
+  box/window gambar tetap selama sesi (grow-only, jangan shrink di
+  settle; touch saja resize, volume touch di-offset ke koordinat box),
+  queue circle per-frame float translation di window tetap full-height,
+  hysteresis panjang 4dp, slot chrono template tetap tanpa bearing
+  step, clip outline float (tanpa clipBounds Int). Clamp sumbu
+  landscape 6dp DIHAPUS: sidepill centred persis di hole seperti
+  portrait (X boleh negatif), konten+circle sumbu hole; jangan
+  hidupkan clamp lagi (1.4.26 circle-ke-pill tetap berlaku, sekarang
+  keduanya = hole).
 - Sidepill saat ongoing expanded di notch (1.4.29): fade out di tempat, jangan promosikan ongoing berikutnya (video musik->hotspot memanjang + ghost); notifikasi di notch tidak men-suppress sidepill.
 - Transisi sidepill (1.4.30): satu layer konten saja, JANGAN bitmap ghost crossfade / scale konten (itu duplikat teks vertikal yang dilaporkan Wafy); swap/volume fade-in konten masuk sendirian; box volume dikunci ukuran final di tengah slack box morph, jangan MATCH_PARENT (stretch target+slack lalu jump saat settle).
 - Volume landscape = volume portrait dirotasi persis (1.4.31, Wafy konsistensi): ukuran pasangan portrait ditukar (264dp x camera-strip + 38/70dp, bukan desain landscape sendiri 54x196dp lama), camera strip di sisi tepi kamera, kolom slider 32dp ke dalam, leading icon/percent/fill/drag ikut ujung leading terotasi (kamera-kiri ikon bawah, kamera-kanan atas). Morph sumbu visual interpolasi sumbu compact -> sumbu target (MorphLogic.sideMorphAxisPx), JANGAN clip terpusat di slack box (window X ter-clamp tepi bikin pill lompat slack/2 ke dalam di frame pertama); volume tanpa pill tumbuh dari ketebalan compact di posisi idle.
@@ -179,11 +192,9 @@ package + baris registrasinya.
   diameter
   circle ongoing = ketebalan dua orientasi (notch length − 2dp
   tetap untuk notch), gap ujung pill→circle 6dp dua orientasi
-  (QUEUE_CIRCLE_GAP_DP), sumbu circle = sumbu pill — bukan sumbu
-  kamera: sidepill ter-clamp 6dp dari tepi, circle lama dari
-  pusat lubang clamp 0 meleset sampai 6dp (1.4.26,
-  sideQueueCircleXPx dari X pill yang sama; jangan geser
-  sidepill untuk menyelaraskan circle). Logika murni
+  (QUEUE_CIRCLE_GAP_DP), sumbu circle = sumbu pill = sumbu
+  hole (1.4.56 clamp 6dp dihapus; 1.4.26 circle dari X pill
+  yang sama tetap). Logika murni
   `core/PillGeometryLogic.kt`.
   Notch min 120–280, max 140–480 (fresh 180/260, lebar tetap lama
   migrasi min=max), notch length 20–72 (36), touch area 0–64

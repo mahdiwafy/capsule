@@ -146,9 +146,24 @@ object PillOrientationLogic {
                           layoutHeightPx: Int): Int =
         layoutInsetPx - maxOf(0, (visualExtentPx - layoutHeightPx) / 2)
 
-    /** Side pill window X: centred on the camera, clamped with the
-     *  SAME margin on both landscape directions (the old branch
-     *  clamped left and right differently). */
-    fun sidePillXPx(camCenterXPx: Int, pillWPx: Int, screenWPx: Int, marginPx: Int): Int =
-        (camCenterXPx - pillWPx / 2).coerceIn(marginPx, maxOf(marginPx, screenWPx - pillWPx - marginPx))
+    /** Side pill window X: centred on the camera. 1.4.56: the
+     *  caller passes margin 0 — the 6dp edge clamp shifted
+     *  pill+content+queue circle 6dp inward off the hole axis
+     *  whenever the hole sat closer than thickness/2 + 6dp to
+     *  the edge, while portrait has no clamp (hole dead centre
+     *  of the thickness, pill may sit flush). Island =
+     *  sidepill rotated means the landscape axis is the hole
+     *  axis exactly; a negative X (hole nearer than
+     *  thickness/2) is allowed, like portrait's flush top.
+     *  Centre rounds instead of truncating pillWPx/2, so an
+     *  odd thickness is at most 0.5px off the hole, never 1. */
+    fun sidePillXPx(camCenterXPx: Int, pillWPx: Int, screenWPx: Int, marginPx: Int): Int {
+        val centred = kotlin.math.round(camCenterXPx - pillWPx / 2f).toInt()
+        // margin <= 0 = no clamp at all (1.4.56): even the
+        // on-screen clamp would shift the axis off the hole
+        // when the hole is nearer than thickness/2 to an edge.
+        return if (marginPx <= 0) centred
+        else centred.coerceIn(marginPx,
+            maxOf(marginPx, screenWPx - pillWPx - marginPx))
+    }
 }

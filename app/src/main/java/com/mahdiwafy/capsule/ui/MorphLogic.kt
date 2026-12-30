@@ -190,8 +190,59 @@ object MorphLogic {
      * Alpha is monotonic and reaches exactly 1 at settle.
      */
     fun sideContentAlpha(t: Float, swapping: Boolean): Float =
-        if (swapping) smooth01(0.10f, 0.80f, t)
+        sideContentAlpha(t, swapping, sameActivity = false)
+
+    /** 1.4.56: alpha is only for appearance / swap / volume.
+     *  A same-activity retarget (progress/text/isPlaying re-post
+     *  that changed the needed length past hysteresis) keeps
+     *  alpha exactly 1 — before, every such update restarted
+     *  the morph at t=0 and alpha dipped to 0.25, which read
+     *  as jiggle/flicker even though the spring barely moved. */
+    fun sideContentAlpha(t: Float, swapping: Boolean,
+                         sameActivity: Boolean): Float =
+        if (sameActivity) 1f
+        else if (swapping) smooth01(0.10f, 0.80f, t)
         else 0.25f + 0.75f * smooth01(0.20f, 0.85f, t)
+
+    /** 1.4.56 length hysteresis: a same-activity update whose
+     *  needed length is within [hysteresisPx] of the current
+     *  target keeps the current length (content updates
+     *  in place); only a bigger change retargets the morph.
+     *  Chrono digit-width / 4dp quantization wobble therefore
+     *  never re-runs animateSide. */
+    fun sideLengthHysteresisPx(currentPx: Int, neededPx: Int,
+                               hysteresisPx: Int): Int =
+        if (currentPx > 0 &&
+            kotlin.math.abs(neededPx - currentPx) <= hysteresisPx)
+            currentPx else neededPx
+
+    /** 1.4.56 fixed session box: the sidepill draw window/box
+     *  only ever GROWS while the pill is showing (morph slack
+     *  included) and never shrinks at settle. Before, settle
+     *  resized window+box from target+slack to the exact
+     *  target, relayouting content to the new box centre with
+     *  Int truncation — a 0.5-1px snap at the end of every
+     *  morph. Only the touch window resizes to the target.
+     *  Box is even so window Y = camY - boxH/2 is exact. */
+    fun sideBoxPx(currentBoxPx: Int, neededPx: Int): Int {
+        val grown = max(currentBoxPx, neededPx).coerceAtLeast(1)
+        return if (grown % 2 == 0) grown else grown + 1
+    }
+
+    /** Queue-circle Y (float, 1.4.56): gap from the morphing
+     *  pill end, driven per frame by the float spring length
+     *  via translation in a fixed window. Before it was
+     *  positioned only at morph start/settle from the Int
+     *  length: the circle sat still while the pill grew
+     *  toward it, then jumped to the 6dp gap at settle. */
+    fun sideQueueCircleYPx(camCenterYPx: Int, pillLengthPx: Float,
+                           circleSizePx: Int, gapPx: Int,
+                           below: Boolean, screenHPx: Int): Float {
+        val end = pillLengthPx / 2f
+        val y = if (below) camCenterYPx + end + gapPx
+            else camCenterYPx - end - gapPx - circleSizePx
+        return y.coerceIn(0f, max(0, screenHPx - circleSizePx).toFloat())
+    }
 
     /**
      * Sidepill content host size (1.4.30): always the FINAL pill
@@ -284,19 +335,16 @@ object MorphLogic {
      *  persist — volume sat a little further out while shown and
      *  came back up after closing). The compact pill's camera
      *  edge is the anchor: [compactXPx] is where the compact
-     *  pill (thickness [compactWPx], centred on the hole, 6dp
-     *  edge clamp) actually sits, and every other thickness —
+     *  pill (thickness [compactWPx], centred exactly on the
+     *  hole since 1.4.56 — no edge clamp, like portrait)
+     *  actually sits, and every other thickness —
      *  volume single/call, morph slack box, settle — keeps that
      *  exact camera edge and grows inward only. Before, each
      *  width re-derived X from the hole centre with the 6dp
-     *  clamp, so whenever the compact pill was NOT clamped
-     *  (its camera edge further than 6dp from the screen edge,
-     *  e.g. after tuning Height/hole size) the wider volume
-     *  pill clamped to 6dp and its camera edge sat that
-     *  difference further out for the whole time volume showed,
-     *  then returned on close. Camera-right anchors the right
-     *  edge instead. When compact IS clamped this is identical
-     *  to the old formula. */
+     *  clamp, so the wider volume pill clamped to 6dp and its
+     *  camera edge sat that difference further out for the
+     *  whole time volume showed, then returned on close.
+     *  Camera-right anchors the right edge instead. */
     fun sideAnchoredXPx(compactXPx: Int, compactWPx: Int, widthPx: Int,
                         camSideLeft: Boolean): Int =
         if (camSideLeft) compactXPx

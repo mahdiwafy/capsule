@@ -378,12 +378,19 @@ internal fun IslandOverlay.applySideProgress() {
     if (sideRetracting) {
         // Fade whichever host is showing (activity, or volume
         // timing out with nothing ongoing — 1.4.32).
-        val a = 1f - smooth(0f, 0.72f, t)
+        // 1.4.56: fade late — alpha used to hit 0 at t=0.72
+        // while the pill was still large, leaving a shrinking
+        // empty black tail. Content now rides the shrink and
+        // only leaves as the pill reaches the idle hole size.
+        val a = 1f - smooth(0.45f, 0.98f, t)
         sideCol.alpha = a; sideCol.scaleX = 1f; sideCol.scaleY = 1f
         sideVolumeBox?.let { it.alpha = a; it.scaleX = 1f; it.scaleY = 1f }
         return
     }
-    val alpha = MorphLogic.sideContentAlpha(t, sideSwapFade)
+    // 1.4.56: same-activity retarget keeps alpha 1 (no dip);
+    // alpha is only for appearance / swap / volume.
+    val alpha = MorphLogic.sideContentAlpha(t, sideSwapFade,
+        sameActivity = sideNoDip && !sideVolumeTransition)
     // Incoming host: whichever of sideCol / volume box is not
     // the outgoing one. Outgoing fades on portrait's outgoing
     // curve, live at its own size/axis — no bitmap, no

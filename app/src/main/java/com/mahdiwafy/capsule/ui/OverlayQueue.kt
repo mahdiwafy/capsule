@@ -249,6 +249,29 @@ internal fun IslandOverlay.dismissAndAdvance(a: IslandActivity) {
     }
 }
 
+/**
+ * 1.4.56 sidepill layout signature: only what changes the
+ * STRUCTURE/length of the compact sidepill. Deliberately
+ * excludes progress, indeterminate, isPlaying, compactText,
+ * title/text and accent — those update the existing views
+ * in place (renderSide/updateSideContentInPlace) without
+ * rebind, morph restart or alpha dip. Before, sigOf fed the
+ * sidepill too, so every media/progress/chrono re-post
+ * rebound the pill and, when the quantized length wobbled,
+ * restarted animateSide at t=0 (alpha 0.25) — the expand/
+ * shrink jiggling Wafy reported. Portrait keeps sigOf.
+ */
+internal fun IslandOverlay.sideLayoutSigOf(a: IslandActivity?): String =
+    if (a == null) "-" else listOf(
+        a.id, a.kind, a.incoming, a.chronoBase > 0, a.countDown,
+        hideContent(a), a.actions.joinToString(",") { it.title },
+        a.image != null, a.icon != null, a.tintIcon,
+        // Letter avatar is drawn from the title: structural
+        // only when there is no image/icon to show instead.
+        if (a.image == null && a.icon == null) a.title else "",
+        if (a.kind == Kind.CALL && a.incoming) a.title else "",
+    ).joinToString("¦")
+
 /** Everything about an activity that changes how it looks (not its Drawable objects, which are new on every post). */
 internal fun IslandOverlay.sigOf(a: IslandActivity?): String = if (a == null) "-" else listOf(
     a.id, a.kind, a.title, a.text, a.lines.joinToString("\n"), a.compactText, a.progress, a.indeterminate, a.chronoBase, a.countDown, a.incoming, a.isPlaying,
