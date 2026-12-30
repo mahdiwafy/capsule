@@ -87,10 +87,17 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
      *  sidepill (hosts rotated) and notch alike. The camera
      *  margin is only the minimum distance from the hole,
      *  enforced by the pill length/gap, never the start offset. */
-    fun bindCompact(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int) {
+    fun bindCompact(a: IslandActivity, left: FrameLayout, right: FrameLayout, size: Int,
+                    notch: Boolean = false) {
         left.removeAllViews(); right.removeAllViews()
         val hidden = host.hideContent(a)
         if (a.kind == Kind.CALL && a.incoming) { bindCompactCall(a, left, right, size, hidden); return }
+        // 1.4.58: the landscape notch has no punch-hole in its
+        // middle, so its compact row is NOT the portrait split:
+        // logo left, title immediately right of it flowing freely
+        // across the centre, trailing right-aligned. Portrait and
+        // sidepill keep the camera-gap split below, unchanged.
+        if (notch) { bindCompactNotch(a, left, right, size, hidden); return }
         left.addView(leading(a, size), FrameLayout.LayoutParams(size, size,
             Gravity.START or Gravity.CENTER_VERTICAL))
 
@@ -131,6 +138,111 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         trailing.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+
+    /**
+     * Compact notch (1.4.58, Wafy 2026-12-30): no camera gap in
+     * the middle of the top edge, so nothing is split or mirrored
+     * — identical in ROTATION_90 and ROTATION_270, like the
+     * expanded notch. [left] is one row: logo, then the title
+     * directly beside it (weight 1, ellipsizes only at its right
+     * end). [right] holds only the trailing element (Answer,
+     * chrono, equalizer, progress ring, amount), right-aligned
+     * by the overlay's host layout; empty when the title itself
+     * is the trailing label of the portrait split.
+     */
+    private fun bindCompactNotch(a: IslandActivity, left: FrameLayout, right: FrameLayout,
+                                 size: Int, hidden: Boolean) {
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(leading(a, size), LinearLayout.LayoutParams(size, size))
+        val titleColor = when {
+            notchTrailingText(a, hidden) != null || a.kind == Kind.MEDIA ||
+                a.kind == Kind.PROGRESS || a.chronoBase > 0 -> pal.fg
+            a.kind == Kind.MESSAGE || a.kind == Kind.NOTE || a.kind == Kind.GENERIC ||
+                a.kind == Kind.NAVIGATION || a.kind == Kind.LIVE -> pal.fg
+            else -> a.accent
+        }
+        row.addView(label(notchTitleText(a, hidden), titleColor, 13f, bold = true).apply {
+            tag = "morph-title"; gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(8)
+        })
+        left.addView(row, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER_VERTICAL))
+
+        val trailing: View? = when {
+            a.kind == Kind.MEDIA -> EqualizerView(ctx).apply { color = a.accent; playing = a.isPlaying }
+                .also { right.addView(it, FrameLayout.LayoutParams((size * 0.85f).toInt(), (size * 0.7f).toInt(),
+                    Gravity.END or Gravity.CENTER_VERTICAL)) }
+            a.kind == Kind.PROGRESS -> {
+                val ring = ProgressRing(ctx).apply { color = a.accent; progress = a.progress; indeterminate = a.indeterminate || a.progress < 0 }
+                right.addView(ring, FrameLayout.LayoutParams((size * 0.8f).toInt(), (size * 0.8f).toInt(),
+                    Gravity.END or Gravity.CENTER_VERTICAL))
+                ring
+            }
+            a.chronoBase > 0 -> {
+                val tv = label(chronoText(a), a.accent, 14f, bold = true).apply {
+                    tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }
+                val adjust = trailingChronoInkAdjust
+                val initialBearing = InkBounds.textRightBearingPx(tv)
+                host.addTicker {
+                    tv.text = chronoText(a)
+                    adjust?.invoke(tv,
+                        InkBounds.textRightBearingPx(tv) - initialBearing)
+                }
+                right.addView(tv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.END or Gravity.CENTER_VERTICAL)); tv
+            }
+            else -> notchTrailingText(a, hidden)?.let { txt ->
+                label(txt, a.accent, 13f, bold = true).apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }.also { right.addView(it, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.END or Gravity.CENTER_VERTICAL)) }
+            }
+        }
+        trailing?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    companion object {
+        /**
+         * The text that flows beside the logo in the compact
+         * notch (1.4.58). When a distinct trailing element exists
+         * (media/progress/chrono glyph, or a system/live amount
+         * in [IslandActivity.compactText]) the title itself
+         * flows; otherwise the compact label the portrait split
+         * put on the right is the title.
+         */
+        fun notchTitleText(a: IslandActivity, hidden: Boolean): CharSequence = when {
+            a.kind == Kind.CALL && a.incoming ->
+                if (hidden) (a.appLabel ?: "Call") else a.title
+            hidden -> a.appLabel ?: "Message"
+            a.kind == Kind.MEDIA || a.kind == Kind.PROGRESS || a.chronoBase > 0 -> a.title
+            notchTrailingText(a, hidden) != null -> a.title
+            else -> a.compactText ?: a.title
+        }
+
+        /**
+         * A text trailing element for the compact notch: the
+         * compact label only when it says something the title
+         * does not (payment amount, live score) — never a repeat
+         * of the title, never while content is hidden.
+         */
+        fun notchTrailingText(a: IslandActivity, hidden: Boolean): CharSequence? {
+            if (hidden || a.kind == Kind.MEDIA || a.kind == Kind.PROGRESS || a.chronoBase > 0) return null
+            if (a.kind != Kind.SYSTEM && a.kind != Kind.LIVE) return null
+            val txt = a.compactText?.takeIf { it.isNotBlank() } ?: return null
+            return if (txt.toString() == a.title.toString()) null else txt
+        }
+
+        /** True when the compact notch has a right-aligned trailing element. */
+        fun notchHasTrailing(a: IslandActivity, hidden: Boolean): Boolean =
+            (a.kind == Kind.CALL && a.incoming) || a.kind == Kind.MEDIA ||
+                a.kind == Kind.PROGRESS || a.chronoBase > 0 ||
+                notchTrailingText(a, hidden) != null
+    }
 
     /**
      * Compact ringing call: avatar + caller name on the left of the camera gap and
@@ -324,8 +436,15 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         } else {
             val canOpen = a.contentIntent != null || a.packageName != ctx.packageName
             val base = if (hidden) emptyList() else a.actions
-            // Always offer an explicit "Open" so tapping the island can be used just to preview.
-            val acts = if (canOpen && a.onTap == null) base.take(2) + IslandAction("Open", onClick = { host.open(a) }) else base.take(3)
+            // 1.4.58: a call shows its original notification
+            // actions as-is (Discord Hang Up/Unmute/Deafen), no
+            // generic "Open" appended or third action truncated;
+            // WhatsApp shows Reply only. Everything else keeps
+            // the explicit "Open" so tapping the island can be
+            // used just to preview (ExpandedActionLogic).
+            val acts = com.mahdiwafy.capsule.core.ExpandedActionLogic.select(
+                a.kind, a.packageName, base, canOpen && a.onTap == null,
+                IslandAction("Open", onClick = { host.open(a) }))
             if (acts.isNotEmpty() && a.kind != Kind.MEDIA) {
                 val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
                 acts.forEach { act ->

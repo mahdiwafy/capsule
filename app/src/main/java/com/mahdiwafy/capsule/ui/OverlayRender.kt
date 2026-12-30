@@ -200,6 +200,15 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             // One end margin (1.4.25), same slider as compact:
             // bindInfoPill sets the ink-compensated host padding.
             idleKey = ""
+            // Restore the portrait two-host + camera-gap row in
+            // case the last compact render was the notch layout.
+            compactRow.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+            (compactLeft.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                width = 0; weight = 1f }
+            (compactRight.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                width = 0; weight = 1f }
+            (compactGap.layoutParams as? android.widget.LinearLayout.LayoutParams)?.width = g.camGap
+            compactRow.requestLayout()
             bindInfoPill()
             tickers += { bindInfoPill() }
             applyLook(null)
@@ -250,21 +259,35 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             // (InkBounds) so the ink — not the layout box — sits
             // exactly sidePad from each end.
             val sidePad = if (g.landscape) dp(14) else dp(prefs.endMarginDp)
+            val hidden = hideContent(act)
             compactLeft.setPadding(sidePad, 0, 0, 0)
             compactRight.setPadding(0, 0, sidePad, 0)
+            // 1.4.58: the compact notch has NO camera gap and does
+            // NOT mirror in ROTATION_270 (Wafy 2026-12-30: no
+            // punch-hole blocks the top-centre, so logo left +
+            // title flowing across the centre, identical in both
+            // rotations like the expanded notch; the 1.4.17
+            // camera-side mirror is gone). The left host (logo +
+            // title) takes all spare width, the right host wraps
+            // the trailing element, and the old gap view is just
+            // the 8dp title/trailing spacing. Portrait keeps the
+            // two equal hosts around the real hole, unchanged.
+            compactRow.layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+            (compactLeft.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                width = 0; weight = 1f }
+            (compactRight.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                if (g.landscape) { width = android.view.ViewGroup.LayoutParams.WRAP_CONTENT; weight = 0f }
+                else { width = 0; weight = 1f } }
             (compactGap.layoutParams as? android.widget.LinearLayout.LayoutParams)?.width =
-                if (g.landscape) g.camD + dp(10) else g.camGap
-            // 1.4.17: notch leading (logo) on the camera-side end —
-            // left camera-left, right camera-right (RTL mirrors the
-            // row + START/END gravities, text itself unmirrored).
-            compactRow.layoutDirection = if (g.landscape &&
-                com.mahdiwafy.capsule.core.PillOrientationLogic.notchLeadingOnRight(
-                    com.mahdiwafy.capsule.core.PillOrientationLogic.of(true, g.camSideLeft)))
-                android.view.View.LAYOUT_DIRECTION_RTL
-            else android.view.View.LAYOUT_DIRECTION_LTR
+                if (g.landscape) {
+                    if (ContentBinder.notchHasTrailing(act, hidden)) dp(8) else 0
+                } else g.camGap
+            compactRow.requestLayout()
             binder.trailingChronoInkAdjust = { tv, delta ->
                 tv.translationX = delta.toFloat() }
-            binder.bindCompact(act, compactLeft, compactRight, (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt())
+            binder.bindCompact(act, compactLeft, compactRight,
+                (g.compactH * if (g.landscape) 0.62f else 0.74f).roundToInt(),
+                notch = g.landscape)
             val leadInk = InkBounds.inkInsetPx(
                 compactLeft.getChildAt(0), InkBounds.Edge.LEFT)
             val trailInk = InkBounds.inkInsetPx(
@@ -277,8 +300,10 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
             // camera until the text fits its slot (or ellipsizes at
             // the camera-gap edge) — never behind the punch-hole.
             val avatarPx = (g.compactH * 0.74f).roundToInt()
-            val hidden = hideContent(act)
             val leftNeed: Int; val rightNeed: Int
+            // 1.4.58 notch trailing extent (0 = title only), for
+            // the content-sized notch width below.
+            var notchTrailingW = 0
             // 1.4.27: extent that cannot ellipsize (avatar, answer
             // pill, chrono, media/progress glyph). Message text
             // truncates in its slot and must not shrink the end
@@ -296,6 +321,7 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                         answer.title?.toString()?.takeIf { it.isNotBlank() } ?: "Answer", 13f) + dp(40))
                 else measureCompactText("Call", 13f)
                 rightNeed = sidePad + answerW
+                notchTrailingW = answerW
                 fixedEach = maxOf(avatarPx, answerW)
             } else {
                 leftNeed = sidePad + avatarPx
@@ -309,6 +335,14 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                         else (act.compactText ?: act.title), 13f), dp(120))
                 }
                 rightNeed = sidePad + trailingW
+                val notchLogoPx = (g.compactH * 0.62f).roundToInt()
+                notchTrailingW = when {
+                    act.kind == Kind.MEDIA -> (notchLogoPx * 0.85f).roundToInt()
+                    act.kind == Kind.PROGRESS -> (notchLogoPx * 0.8f).roundToInt()
+                    act.chronoBase > 0 -> trailingW
+                    else -> ContentBinder.notchTrailingText(act, hidden)
+                        ?.let { measureCompactText(it, 13f) } ?: 0
+                }
                 if (act.kind == Kind.MEDIA || act.kind == Kind.PROGRESS ||
                     act.chronoBase > 0) fixedEach = maxOf(avatarPx, trailingW)
             }
@@ -349,13 +383,20 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                         dp(prefs.notchMinWidthDp), dp(prefs.notchMaxWidthDp))
                 else null
                 // 1.4.15: content-sized between the user's notch
-                // min/max, like the portrait pill — snug instead of
-                // avatar/label stranded at the edges of a fixed
-                // width. Content need is quantized (4dp, as portrait)
-                // so periodic updates cannot resize/jiggle the notch.
+                // min/max. 1.4.58: the need is the free-title row
+                // itself — pad + logo + 8dp + title (+ 8dp +
+                // trailing) + pad, no fictional camera gap and no
+                // equal-host waste, so the width paid for actually
+                // reaches the title; it ellipsizes only past the
+                // user maximum. Quantized (4dp, as portrait) so
+                // periodic updates cannot resize/jiggle the notch.
+                val notchNeed = MorphLogic.notchCompactNeedPx(
+                    sidePad, (g.compactH * 0.62f).roundToInt(), dp(8),
+                    measureCompactText(ContentBinder.notchTitleText(act, hidden), 13f),
+                    notchTrailingW)
                 val w = exactNotchW ?: MorphLogic.notchWidthPx(
                     dp(prefs.notchMinWidthDp), dp(prefs.notchMaxWidthDp),
-                    MorphLogic.quantizePx(leftNeed + rightNeed + dp(16), dp(4)),
+                    MorphLogic.quantizePx(notchNeed, dp(4)),
                     notchCap, act.kind == Kind.CALL && act.incoming)
                 // Notch ink margins equal too (fixed 14dp value;
                 // the End margin slider is island/sidepill only).

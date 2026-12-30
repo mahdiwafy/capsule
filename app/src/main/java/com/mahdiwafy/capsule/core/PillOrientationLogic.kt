@@ -65,11 +65,12 @@ object PillOrientationLogic {
     fun dotAxisSign(o: Orientation): Int =
         if (o == Orientation.LANDSCAPE_CAMERA_LEFT) 1 else -1
 
-    /** Notch (top-centre, horizontal axis): leading content goes to
-     *  the end on the camera side, so it mirrors with the direction
-     *  instead of always sitting left. */
-    fun notchLeadingOnRight(o: Orientation): Boolean =
-        o == Orientation.LANDSCAPE_CAMERA_RIGHT
+    // Notch (top-centre, horizontal axis) deliberately has NO
+    // orientation rule here (1.4.58, Wafy 2026-12-30): no
+    // punch-hole blocks its middle, so compact and expanded are
+    // identical in both landscape rotations — logo left, title
+    // flowing across the centre — and never mirror with the
+    // camera side. Only the sidepill rotates with the phone.
 
     /** User dot offset is set in portrait axes (sideways/down);
      *  rotate it with the phone so the same setting means the same

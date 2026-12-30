@@ -107,6 +107,17 @@ object MorphLogic {
      *  The caller quantizes [contentNeedPx] so periodic updates
      *  cannot jiggle the width. A ringing call may exceed the
      *  maximum up to [capPx] so the Answer pill always fits. */
+    /** Compact notch content need (1.4.58): the free-title row
+     *  pad + logo + gap + title (+ gap + trailing) + pad. No
+     *  camera gap is reserved — nothing blocks the top-centre —
+     *  so every px of width reaches the title, which ellipsizes
+     *  only when [notchWidthPx] clamps at the user maximum.
+     *  [trailingPx] 0 means title only (no extra gap). */
+    fun notchCompactNeedPx(sidePadPx: Int, logoPx: Int, gapPx: Int,
+                           titlePx: Int, trailingPx: Int): Int =
+        sidePadPx * 2 + logoPx + gapPx + titlePx +
+            if (trailingPx > 0) gapPx + trailingPx else 0
+
     fun notchWidthPx(minPx: Int, maxPx: Int, contentNeedPx: Int, capPx: Int, ringing: Boolean): Int {
         val cap = capPx.coerceAtLeast(1)
         val hi = if (ringing) cap else min(maxPx, cap)

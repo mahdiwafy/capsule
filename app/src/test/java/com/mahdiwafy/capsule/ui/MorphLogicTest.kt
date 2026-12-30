@@ -140,6 +140,31 @@ class MorphLogicTest {
         assertEquals(900, MorphLogic.notchWidthPx(540, 780, 1200, 900, ringing = true))
     }
 
+    @Test fun notchCompactFreeTitleNeed() {
+        // 1.4.58: pad 14 + logo 21 + gap 8 + title, no camera gap.
+        // Short title stays under the 180dp user minimum.
+        val short = MorphLogic.notchCompactNeedPx(14, 21, 8, 62, 0)
+        assertEquals(14 * 2 + 21 + 8 + 62, short)
+        assertEquals(180, MorphLogic.notchWidthPx(180, 260, short, 800, ringing = false))
+        // Long title grows with content to the user maximum, then
+        // ellipsizes there — the width reaches the title instead
+        // of a fictional 25dp centre gap + equal hosts.
+        val long = MorphLogic.notchCompactNeedPx(14, 21, 8, 210, 0)
+        assertEquals(267, long)
+        assertEquals(260, MorphLogic.notchWidthPx(180, 260, long, 800, ringing = false))
+        val mid = MorphLogic.notchCompactNeedPx(14, 21, 8, 150, 0)
+        assertEquals(mid, MorphLogic.notchWidthPx(180, 260, mid, 800, ringing = false))
+        // Trailing adds its own gap + extent (ringing Answer):
+        // name + Answer fit the 260dp maximum that used to clip
+        // the name at 268dp with the centre gap reserved.
+        val ringing = MorphLogic.notchCompactNeedPx(14, 21, 8, 105, 88)
+        assertEquals(14 * 2 + 21 + 8 + 105 + 8 + 88, ringing)
+        assertEquals(ringing, MorphLogic.notchWidthPx(180, 260, ringing, 800, ringing = true))
+        // System title + amount trailing.
+        assertEquals(14 * 2 + 21 + 8 + 130 + 8 + 58,
+            MorphLogic.notchCompactNeedPx(14, 21, 8, 130, 58))
+    }
+
     @Test fun morphRetargetSameSizeIsNoOp() {
         // 1.4.7 jiggle: periodic updates re-render with the same
         // target while the spring runs -> same target, do nothing.

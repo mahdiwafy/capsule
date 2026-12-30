@@ -20,6 +20,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Mau ubah | File |
 |---|---|
 | Klasifikasi notifikasi (call/message/timer/live/progress/payment/generic) | `core/NotificationParser.kt` (satu branch per Kind) |
+| Action call/expanded (asli notifikasi, WhatsApp Reply saja) | `core/ActionLogic.kt` (murni, 1.4.58) |
 | Musik now playing | `core/MediaTracker.kt` |
 | Event sistem (charging, senter, bluetooth, hotspot, recording, privacy) | `core/SystemEventMonitor.kt` |
 | Timer/stopwatch/senter/note bawaan | `core/IslandTools.kt`, `core/tools/Tools.kt` |
@@ -98,6 +99,17 @@ package + baris registrasinya.
   aplikasi compact, tap expand di notch; semua ongoing di side island
   kamera; expand item island terbuka di notch; volume tetap di island;
   ringing langsung expanded di notch dengan Answer.
+- Notch compact bebas tengah (1.4.58, Wafy 2026-12-30): tidak ada
+  punch hole di tengah atas, jadi compact notch bukan belah
+  portrait — logo kiri, judul langsung di kanan logo mengalir
+  melewati tengah ellipsize hanya di ujung kanan, trailing/Answer
+  rata kanan, identik ROTATION_90/270 (mirror 1.4.17 dicabut).
+  Lebar = pad 14 + logo + 8 + judul (+8 + trailing) kuantisasi
+  4dp di dalam min/max notch user. Expanded notch + portrait
+  compact tidak berubah. Expanded call = action asli notifikasi
+  persis (Discord Hang Up/Unmute/Deafen), generik End/Open hanya
+  fallback tanpa action; WhatsApp expanded Reply saja. Logika
+  murni `core/ActionLogic.kt` + `MorphLogic.notchCompactNeedPx`.
 - Prioritas hanya saat ringing. Panggilan aktif = ongoing biasa: bisa
   digeser, tidak hilang, di bawah pesan dan senter.
 - Circle antrean dua kelompok tidak pernah menyeberang: notifikasi =
@@ -310,8 +322,9 @@ package + baris registrasinya.
   dirotasi. Portrait leading (logo) kiri, trailing (label) kanan;
   landscape kamera-kiri (ROTATION_90, HP berputar CCW) leading bawah,
   trailing atas; kamera-kanan (ROTATION_270, CW) leading atas,
-  trailing bawah. Dot selalu sisi leading kamera. Notch: leading di
-  ujung sisi kamera (mirror saat kamera-kanan). Sidepill simetris
+  trailing bawah. Dot selalu sisi leading kamera. Notch: TIDAK
+  ikut model rotasi (1.4.58) — logo selalu kiri, judul bebas
+  tengah, identik dua rotasi, jangan mirror lagi. Sidepill simetris
   dua arah, rotasi adalah identitas geometri (bounds landscape
   kiri/kanan identik — tanpa cek rotasi geometri basi). Fallback
   ROTATION_270 = kamera-kiri itu TERBALIK, jangan ulangi.

@@ -36,12 +36,6 @@ class PillOrientationLogicTest {
         assertEquals(-1, PillOrientationLogic.dotAxisSign(lr))
     }
 
-    @Test fun notchLeadingOnCameraSide() {
-        assertFalse(PillOrientationLogic.notchLeadingOnRight(p))
-        assertFalse(PillOrientationLogic.notchLeadingOnRight(ll))
-        assertTrue(PillOrientationLogic.notchLeadingOnRight(lr))
-    }
-
     @Test fun userOffsetRotates() {
         assertEquals(10 to 20, PillOrientationLogic.rotateOffset(p, 10, 20))
         assertEquals(20 to -10, PillOrientationLogic.rotateOffset(ll, 10, 20))

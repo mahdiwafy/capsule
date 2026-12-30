@@ -106,7 +106,10 @@ object NotificationParser {
                 chronoBase = if (!incoming && n.`when` > 0 && n.`when` <= now) n.`when` else 0L,
                 incoming = incoming, contentIntent = n.contentIntent, actions = callActions,
                 appLabel = label, peek = incoming, peekMs = 0L,
-                contentHash = Objects.hash(caller.toString(), incoming),
+                // Action labels in the hash: Mute -> Unmute must
+                // rebind the expanded card, not just re-post.
+                contentHash = Objects.hash(caller.toString(), incoming,
+                    callActions.joinToString(",") { it.title }),
             )
         }
 
@@ -349,10 +352,14 @@ object NotificationParser {
         val decline = pi("android.declineIntent")
         val hangUp = pi("android.hangUpIntent")
         val answer = pi("android.answerIntent")
-        val list = mutableListOf<IslandAction>()
-        if (decline != null) list += IslandAction("Decline", decline, ActionStyle.NEGATIVE)
-        if (hangUp != null) list += IslandAction("End", hangUp, ActionStyle.NEGATIVE)
-        if (answer != null) list += IslandAction("Answer", answer, ActionStyle.POSITIVE)
-        return if (list.isNotEmpty()) list else fallback.take(3)
+        val generic = mutableListOf<IslandAction>()
+        if (decline != null) generic += IslandAction("Decline", decline, ActionStyle.NEGATIVE)
+        if (hangUp != null) generic += IslandAction("End", hangUp, ActionStyle.NEGATIVE)
+        if (answer != null) generic += IslandAction("Answer", answer, ActionStyle.POSITIVE)
+        // 1.4.58: the notification's own actions (label +
+        // PendingIntent, e.g. Discord Hang Up/Unmute/Deafen) win
+        // over the generic CallStyle buttons; generic only when
+        // the notification carries no actions (CallActionLogic).
+        return CallActionLogic.select(fallback, generic)
     }
 }
