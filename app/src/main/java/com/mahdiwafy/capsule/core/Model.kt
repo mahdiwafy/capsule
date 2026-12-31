@@ -84,6 +84,10 @@ data class IslandActivity(
     val updatedAt: Long = System.currentTimeMillis(),
     /** Changes whenever the visible content changes; used to de-duplicate peeks. */
     val contentHash: Int = 0,
+    /** Notification group identity (1.4.66): sbn.groupKey + summary
+     *  flag, so a WhatsApp group summary never shows beside its child. */
+    val groupKey: String? = null,
+    val isGroupSummary: Boolean = false,
 )
 
 object Colors {

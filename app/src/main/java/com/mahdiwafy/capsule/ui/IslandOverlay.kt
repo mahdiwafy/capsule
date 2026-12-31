@@ -1573,10 +1573,16 @@ class IslandOverlay(
     internal var lastDragDx = Float.NaN
     internal var lastDragDy = Float.NaN
     internal val mainDragSpring = SpringMotion(2, settlePos = 0.4f, settleVel = 8f) { v ->
-        pillWrap.translationX = v[0]; pillWrap.translationY = v[1]
+        // 1.4.66: notch (landscape main) settle overshoot must never
+        // lift it above the flush top edge either.
+        pillWrap.translationX = v[0]
+        pillWrap.translationY = if (geo.landscape)
+            com.mahdiwafy.capsule.core.GestureLogic.clampNotchY(v[1]) else v[1]
     }
     internal val sideDragSpring = SpringMotion(2, settlePos = 0.4f, settleVel = 8f) { v ->
-        sideWrap.translationX = v[0]; sideWrap.translationY = v[1]
+        sideWrap.translationX =
+            com.mahdiwafy.capsule.core.GestureLogic.clampSideX(v[0], geo.camSideLeft)
+        sideWrap.translationY = v[1]
     }
 
     internal val bounceSpring = SpringMotion(1, settlePos = 0.002f, settleVel = 0.02f) { v ->

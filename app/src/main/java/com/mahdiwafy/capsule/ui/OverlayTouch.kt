@@ -446,8 +446,30 @@ internal fun IslandOverlay.followDrag(main: Boolean, dx: Float, dy: Float) {
     dragActive = true
     lastDragMain = main; lastDragDx = dx; lastDragDy = dy
     val spring = if (main) mainDragSpring else sideDragSpring
-    val ox = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dx, dp(20).toFloat())
-    val oy = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dy, dp(16).toFloat())
+    // 1.4.66: much stronger resistance + small asymmetric caps.
+    // Landscape main = notch, flush with the top edge: up follow is
+    // pinned at 0. Sidepill outward (to the camera edge) likewise.
+    val g = com.mahdiwafy.capsule.core.GestureLogic
+    val ox: Float; val oy: Float
+    when {
+        main && geo.landscape -> { // notch
+            ox = g.dragOffset(dx, dp(g.NOTCH_CAP_SIDE_DP).toFloat())
+            oy = g.clampNotchY(g.dragOffsetAsym(dy, dp(g.NOTCH_CAP_DOWN_DP).toFloat(), 0f))
+        }
+        main -> { // island
+            ox = g.dragOffset(dx, dp(g.ISLAND_CAP_SIDE_DP).toFloat())
+            oy = g.dragOffsetAsym(dy, dp(g.ISLAND_CAP_DOWN_DP).toFloat(), dp(g.ISLAND_CAP_UP_DP).toFloat())
+        }
+        else -> { // sidepill: along = dy, inward/outward = dx sign by edge
+            val inwardCap = dp(g.SIDE_CAP_INWARD_DP).toFloat()
+            ox = g.clampSideX(
+                g.dragOffsetAsym(dx,
+                    if (geo.camSideLeft) inwardCap else 0f,
+                    if (geo.camSideLeft) 0f else inwardCap),
+                geo.camSideLeft)
+            oy = g.dragOffset(dy, dp(g.SIDE_CAP_ALONG_DP).toFloat())
+        }
+    }
     spring.snap2(ox, oy)
     if (main) { pillWrap.translationX = ox; pillWrap.translationY = oy }
     else { sideWrap.translationX = ox; sideWrap.translationY = oy }

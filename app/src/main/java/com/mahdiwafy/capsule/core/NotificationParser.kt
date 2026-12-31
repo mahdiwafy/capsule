@@ -61,9 +61,11 @@ object NotificationParser {
         // notifications can be group summaries and/or carry a media session, and with heads-up
         // banners disabled the island is the only incoming-call pop-up left.
         val looksLikeCall = cat == Notification.CATEGORY_CALL || callType != 0 || n.fullScreenIntent != null
-        // 1.4.60: a message group summary must not be dropped — some apps/
-        // skins only deliver the summary, children grouped away, and the
-        // message never showed. Peek dedupe stops summary+child double-pop.
+        // 1.4.60: a message group summary must not be dropped here —
+        // some apps/skins only deliver the summary, children grouped
+        // away, and the message never showed. 1.4.66: summary+child
+        // double-show (WhatsApp) is deduped in IslandRepository via
+        // MessageLogic.groupDecision, not by dropping summaries here.
         val earlyStyle = try {
             NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
         } catch (e: Exception) { null }
@@ -281,6 +283,8 @@ object NotificationParser {
                 contentIntent = n.contentIntent, actions = actions.take(3), appLabel = label,
                 peek = fresh, peekMs = peekMs, expiresAt = now + peekMs + prefs.pillSeconds * 1000L,
                 contentHash = Objects.hash(t?.toString(), body?.toString(), lines.joinToString("\n"), msgCount, msgStamp, msgNumber, msgSub),
+                groupKey = sbn.groupKey ?: n.group,
+                isGroupSummary = (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0,
             )
         }
 

@@ -138,6 +138,23 @@ class IslandNotificationListener : NotificationListenerService() {
         sbn ?: return
         if (sbn.packageName != packageName) prefs.markSeen(sbn.packageName)
         var a = try { NotificationParser.parse(this, sbn, prefs) } catch (e: Exception) { null }
+        // 1.4.66: a message group summary whose real child is already
+        // in the shade never enters the island (no double pop). The
+        // repository guard covers the reverse order / races. A
+        // summary with no child still shows (1.4.60).
+        if (a != null && a.kind == Kind.MESSAGE && a.isGroupSummary) {
+            val childActive = try {
+                activeNotifications?.any { other ->
+                    other.key != sbn.key && other.packageName == sbn.packageName &&
+                        other.notification.category == android.app.Notification.CATEGORY_MESSAGE &&
+                        (other.notification.flags and
+                            android.app.Notification.FLAG_GROUP_SUMMARY) == 0 &&
+                        (a.groupKey == null || other.groupKey == null ||
+                            other.groupKey == a.groupKey)
+                } == true
+            } catch (_: Exception) { false }
+            if (childActive) a = null
+        }
         // Silent / low-importance notifications still show in the island, but don't pop it open.
         if (a != null && a.peek && a.kind == com.mahdiwafy.capsule.core.Kind.GENERIC) {
             val r = Ranking()

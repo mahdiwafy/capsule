@@ -282,8 +282,14 @@ package + baris registrasinya.
   mundur >1 dtk = epoch baru, detektor reseed. FGS onTaskRemoved
   self-restart alarm ~1 dtk hanya bila shake on. Gap sample >400 ms
   logcat CapsuleShake throttle 5 dtk, tanpa wakelock.
-- Drag resistance 1.4.65: followDrag slope awal 0,26 turun
-  progresif, cap 20/16dp — jangan kembalikan ~1:1. Threshold
+- Drag resistance 1.4.66: followDrag slope awal 0,12 turun
+  progresif, cap asimetris island 10/9/8dp (samping/bawah/atas),
+  notch 8/8dp + atas pin 0, sidepill along/inward 10/9dp +
+  outward pin 0 — jangan kembalikan ~1:1. Notch clamp
+  translationY>=0 dan sidepill clamp outward wajib di follow DAN
+  callback spring settle (overshoot). WA summary vs child:
+  MessageLogic.groupDecision — summary kalah dari child grup
+  sama, summary saja tetap tampil (1.4.60). Threshold
   gesture tetap travel mentah. Perf: followDrag wajib dedupe
   panggilan dobel raw-tracker+detector dan tanpa alokasi per
   MOVE (snap2); registerSync shake wajib reuse thread channel

@@ -50,11 +50,23 @@ object GestureLogic {
     }
 
     /**
-     * Initial drag slope (1.4.65, Wafy 2026-12-31: hold-drag felt
-     * wrong, needs resistance): the pill moves only ~26% of the
-     * finger at first touch, never anywhere near 1:1.
+     * Initial drag slope (1.4.65: 0.26; 1.4.66, Wafy 2026-12-31
+     * 11:30: still too offside, especially downward): the pill moves
+     * only ~12% of the finger at first touch, never near 1:1.
      */
-    const val DRAG_INITIAL_SLOPE = 0.26f
+    const val DRAG_INITIAL_SLOPE = 0.12f
+
+    // 1.4.66 follow caps (dp), asymmetric per surface/direction.
+    // Flush edges get NO outward follow: the notch is glued to the
+    // top edge (translationY must never go negative — Wafy saw it
+    // bug upward) and the sidepill to the camera edge.
+    const val ISLAND_CAP_SIDE_DP = 10
+    const val ISLAND_CAP_DOWN_DP = 9
+    const val ISLAND_CAP_UP_DP = 8
+    const val NOTCH_CAP_SIDE_DP = 8
+    const val NOTCH_CAP_DOWN_DP = 8
+    const val SIDE_CAP_ALONG_DP = 10
+    const val SIDE_CAP_INWARD_DP = 9
 
     /**
      * Finger-follow offset with STRONG progressive resistance:
@@ -72,6 +84,20 @@ object GestureLogic {
         val a = abs(deltaPx)
         return sign(deltaPx) * maxPx * (1f - exp(-DRAG_INITIAL_SLOPE * a / maxPx))
     }
+
+    /** Asymmetric follow: [capPosPx] bounds positive travel,
+     *  [capNegPx] negative; a 0 cap pins that direction (flush edge). */
+    fun dragOffsetAsym(deltaPx: Float, capPosPx: Float, capNegPx: Float): Float =
+        dragOffset(deltaPx, if (deltaPx >= 0f) capPosPx else capNegPx)
+
+    /** Notch clamp (1.4.66): never above the flush top edge, in
+     *  follow AND settle overshoot alike. */
+    fun clampNotchY(oy: Float): Float = maxOf(0f, oy)
+
+    /** Sidepill clamp (1.4.66): never outward past the camera edge
+     *  (left edge: ox >= 0; right edge: ox <= 0), settle included. */
+    fun clampSideX(ox: Float, camSideLeft: Boolean): Float =
+        if (camSideLeft) maxOf(0f, ox) else minOf(0f, ox)
 
     /** Drag-settle spring: soft bounce, one small overshoot, no jiggle.
      *  Response/damping shared by island, notch and sidepill. */

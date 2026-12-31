@@ -29,6 +29,18 @@ object IslandRepository {
     val torchOn = MutableStateFlow(false)
 
     fun upsert(a: IslandActivity) {
+        // 1.4.66: WhatsApp group summary + child must not both show.
+        // Summary with a live child is dropped; a child evicts the
+        // summary. Summary alone still shows (1.4.60).
+        if (a.kind == Kind.MESSAGE) {
+            fun entry(x: IslandActivity) = MessageLogic.GroupEntry(
+                x.id, x.packageName, x.groupKey, x.isGroupSummary, x.kind == Kind.MESSAGE)
+            val decision = MessageLogic.groupDecision(
+                _activities.value.values.map(::entry), entry(a))
+            if (!decision.accept) return
+            if (decision.removeIds.isNotEmpty())
+                _activities.update { cur -> cur - decision.removeIds }
+        }
         var changed = false
         var wasIncoming = false
         _activities.update { cur ->

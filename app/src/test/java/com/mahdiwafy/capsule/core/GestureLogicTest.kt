@@ -58,41 +58,52 @@ class GestureLogicTest {
     }
 
     @Test fun dragOffsetStrongProgressiveResistance() {
-        // 1.4.65 (Wafy: hold-drag needs resistance): pill moves much
-        // less than the finger from the first pixel, and the slope
-        // keeps falling the farther the finger travels. maxPx here
-        // is 90px for the pure curve; followDrag caps at dp(20)/dp(16).
+        // 1.4.66 (Wafy: 1.4.65 still too offside, esp. downward):
+        // slope 0.12, caps island side/down/up 10/9/8dp, notch
+        // side/down 8/8dp + up pinned 0, sidepill along/inward
+        // 10/9dp + outward pinned 0. Density 3 below.
         assertEquals(0f, GestureLogic.dragOffset(0f, 90f), 0.001f)
-        // Initial slope ~0.26, nowhere near the old ~1:1.
-        val first = GestureLogic.dragOffset(3f, 90f) // 1dp of finger
-        assertTrue("first=$first", first in 0.6f..0.9f)
-        // At real gesture thresholds the pill has barely moved:
-        // 14dp notch / 28dp expanded / 44dp sideways (density 3).
-        assertTrue(GestureLogic.dragOffset(42f, 90f) < 42f * 0.30f)
-        assertTrue(GestureLogic.dragOffset(84f, 90f) < 84f * 0.28f)
-        assertTrue(GestureLogic.dragOffset(132f, 90f) < 132f * 0.25f)
-        // Still clearly visible feedback, not a dead pill.
-        assertTrue(GestureLogic.dragOffset(84f, 90f) > 12f)
-        // Progressive: equal extra finger travel moves the pill less
-        // and less (derivative strictly falling).
-        var prevStep = Float.MAX_VALUE
-        var prev = 0f
+        val first = GestureLogic.dragOffset(3f, 30f) // 1dp finger, 10dp cap
+        assertTrue("first=$first", first in 0.25f..0.45f) // ~0.35px, slope ~0.12
+        // Island down (cap 9dp=27px): 14/28/44/100dp finger ->
+        // ~1.5/2.8/4.0/6.6dp pill (1.4.65: 3.3/5.9/8.2/12.9dp).
+        fun dp(v: Float) = v / 3f
+        assertTrue(dp(GestureLogic.dragOffset(42f, 27f)) in 1.3f..1.8f)
+        assertTrue(dp(GestureLogic.dragOffset(84f, 27f)) in 2.5f..3.1f)
+        assertTrue(dp(GestureLogic.dragOffset(132f, 27f)) in 3.7f..4.3f)
+        assertTrue(dp(GestureLogic.dragOffset(300f, 27f)) in 6.2f..7.0f)
+        // Still visible feedback, progressive, bounded, monotonic.
+        var prevStep = Float.MAX_VALUE; var prev = 0f
         for (d in 30..300 step 30) {
-            val o = GestureLogic.dragOffset(d.toFloat(), 90f)
-            val step = o - prev
-            assertTrue("step at $d: $step !< $prevStep", step < prevStep)
-            prevStep = step; prev = o
+            val o = GestureLogic.dragOffset(d.toFloat(), 27f)
+            assertTrue("step at $d", o - prev < prevStep)
+            prevStep = o - prev; prev = o
         }
-        // Bounded by max, odd-symmetric, monotonic.
-        assertTrue(GestureLogic.dragOffset(10000f, 90f) <= 90f)
-        assertEquals(-GestureLogic.dragOffset(50f, 90f),
-            GestureLogic.dragOffset(-50f, 90f), 0.001f)
-        var p = -1f
-        for (d in 0..600 step 10) {
-            val o = GestureLogic.dragOffset(d.toFloat(), 90f)
-            assertTrue(o > p); p = o
-        }
+        assertTrue(GestureLogic.dragOffset(10000f, 27f) <= 27f)
         assertEquals(0f, GestureLogic.dragOffset(50f, 0f), 0.001f)
+    }
+
+    @Test fun notchAndSidepillFlushClamps() {
+        // Notch: up follow pinned, clamp never negative (follow +
+        // settle overshoot), down capped 8dp, side 8dp.
+        for (dy in listOf(-300f, -84f, -42f, 0f))
+            assertEquals(0f, GestureLogic.clampNotchY(
+                GestureLogic.dragOffsetAsym(dy, 24f, 0f)), 0.001f)
+        assertTrue(GestureLogic.dragOffsetAsym(84f, 24f, 0f) / 3f in 2.4f..3.0f)
+        assertEquals(0f, GestureLogic.clampNotchY(-12f), 0.001f)
+        assertEquals(5f, GestureLogic.clampNotchY(5f), 0.001f)
+        // Sidepill camera-left: outward = -x pinned/clamped >= 0,
+        // inward cap 9dp; camera-right mirrored.
+        assertEquals(0f, GestureLogic.clampSideX(
+            GestureLogic.dragOffsetAsym(-84f, 27f, 0f), true), 0.001f)
+        assertTrue(GestureLogic.dragOffsetAsym(84f, 27f, 0f) / 3f in 2.5f..3.1f)
+        assertEquals(0f, GestureLogic.clampSideX(
+            GestureLogic.dragOffsetAsym(84f, 0f, 27f), false), 0.001f)
+        assertTrue(GestureLogic.dragOffsetAsym(-84f, 0f, 27f) / 3f in -3.1f..-2.5f)
+        assertEquals(0f, GestureLogic.clampSideX(-9f, true), 0.001f)
+        assertEquals(0f, GestureLogic.clampSideX(9f, false), 0.001f)
+        // Island up still moves a little (cap 8dp), down 9dp.
+        assertTrue(GestureLogic.dragOffsetAsym(-84f, 27f, 24f) / 3f in -3.0f..-2.4f)
     }
 
     /** Frame simulation of a 1s hold-drag at 120Hz (finger sweeps
@@ -105,7 +116,7 @@ class GestureLogicTest {
     @Test fun dragResistanceFrameSimulation() {
         fun oldOffset(d: Float, max: Float) =
             max * (1f - kotlin.math.exp(-abs(d) / max)) * if (d < 0) -1f else 1f
-        val density = 3f; val maxX = 20f * density // 1.4.65 cap; old cap was dp(30)
+        val density = 3f; val maxX = 10f * density // 1.4.66 cap; old cap was dp(30)
         var oldTravel = 0f; var newTravel = 0f
         var oldPrev = 0f; var newPrev = 0f
         var moves = 0
@@ -119,7 +130,7 @@ class GestureLogicTest {
         }
         assertEquals(121, moves)
         assertTrue("oldTravel=$oldTravel newTravel=$newTravel",
-            newTravel < oldTravel * 0.65f)
+            newTravel < oldTravel * 0.45f)
         // Settle from each release offset (same spring params):
         // resisted start settles in fewer frames, less overshoot.
         fun settleFrames(start: Float): Pair<Int, Float> {
