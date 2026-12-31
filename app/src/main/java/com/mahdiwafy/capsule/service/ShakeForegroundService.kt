@@ -1,5 +1,6 @@
 package com.mahdiwafy.capsule.service
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.mahdiwafy.capsule.MainActivity
@@ -179,11 +181,40 @@ class ShakeForegroundService : Service() {
         super.onDestroy()
     }
 
+    /** Recents-swipe kill (1.4.64): One UI may stop this FGS when
+     *  the task is swiped from recents although shake is still
+     *  enabled — START_STICKY alone does not cover that path.
+     *  Schedule a ~1 s self-restart (allow-while-idle, inexact,
+     *  no exact-alarm permission); the restarted service re-checks
+     *  the setting in onStartCommand, so a disable in between
+     *  still wins. No wakelock held: the alarm is one-shot. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (!ShakeLifecycle.shouldRestartOnTaskRemoved(prefs.shakeVolume)) return
+        try {
+            val restart = PendingIntent.getForegroundService(
+                this, RESTART_REQUEST_CODE,
+                Intent(this, ShakeForegroundService::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + RESTART_DELAY_MS,
+                restart,
+            )
+            android.util.Log.w("Capsule", "shake FGS task removed; restart scheduled")
+        } catch (e: Exception) {
+            android.util.Log.w("Capsule", "shake FGS restart schedule refused", e)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         const val CHANNEL_ID = "shake_foreground"
         const val NOTIFICATION_ID = 0x5A17
+        const val RESTART_REQUEST_CODE = 0x5A18
+        const val RESTART_DELAY_MS = 1_000L
         @Volatile var running = false
             private set
 

@@ -20,8 +20,8 @@ android {
         applicationId = "com.mahdiwafy.capsule"
         minSdk = 31          // Android 12+ (Poco M8 ships with Android 15 / HyperOS)
         targetSdk = 35
-        versionCode = 10463
-        versionName = "1.4.63"
+        versionCode = 10464
+        versionName = "1.4.64"
     }
 
     signingConfigs {

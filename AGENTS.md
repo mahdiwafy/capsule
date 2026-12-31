@@ -273,6 +273,15 @@ package + baris registrasinya.
   basi restart di onset baru, expiry motion berkelanjutan menaikkan
   baseline. Normal roll 2.8/24/19deg/130deg/s. Jangan naikkan threshold
   Normal lagi tanpa trace test lemah/sedang/kuat + stale-gravity.
+- Shake drop fix 1.4.64: restart kandidat di onset segar berlaku
+  untuk kandidat KUAT juga (umur >350 ms, jerk+mag naik+sideways,
+  baseline tidak tinggi) — jangan kembalikan syarat peak lemah,
+  itu yang memakan retry di window 700 ms sesudah cap roll/reversal
+  lewat. Cooldown 400 ms. Watchdog JANGAN di main looper (thread
+  khusus; sensor+watchdog urgent display priority). Gate timestamp
+  mundur >1 dtk = epoch baru, detektor reseed. FGS onTaskRemoved
+  self-restart alarm ~1 dtk hanya bila shake on. Gap sample >400 ms
+  logcat CapsuleShake throttle 5 dtk, tanpa wakelock.
 - Nilai setting lama dari backup versi lama harus aman dibaca (clamp/snap),
   key lama yang sudah tidak dipakai diabaikan saja.
 

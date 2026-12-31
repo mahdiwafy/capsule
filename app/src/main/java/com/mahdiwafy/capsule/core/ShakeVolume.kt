@@ -14,6 +14,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
+import android.util.Log
 import android.os.SystemClock
 import kotlin.math.sqrt
 
@@ -44,7 +46,9 @@ import kotlin.math.sqrt
  *  - a slow deliberate tilt reaches the angle but not the jerk;
  *  - pocket use is already impossible: the monitor only listens while the
  *    screen is on and unlocked;
- *  - [COOLDOWN_MS] after a trigger, so one flick shows the panel once.
+ *  - [COOLDOWN_MS] after a trigger, so one flick shows the panel once
+ *    (400 ms since 1.4.64: 800 ms felt like a dead spell on retry;
+ *    the flick tail itself is over well inside 400 ms).
  *
  * Sensitivity presets (reversal peak/reverse/jerk · roll peak/jerk/angle/rate):
  *  1 Hard    9.5/5.5 m/s²,  90 m/s³ · 4.8 m/s², 44 m/s³, 28°, 165°/s
@@ -128,7 +132,11 @@ class ShakeDetector(sensitivity: Int = 2) {
         // state is meaningless — a candidate spanning the gap expired as
         // "sustained motion" and raised the baseline, and gravity may be
         // for another orientation. Reseed clean instead of a dead spell.
-        if (atMs - lastAt > GAP_RESET_MS) {
+        // Clock epoch jump backwards (1.4.64): sensor timestamp base
+        // reset / buffered old events after a freeze. Same reseed as
+        // a forward gap; without it dt/age math goes negative and
+        // detection stays dead until timestamps catch up.
+        if (atMs - lastAt > GAP_RESET_MS || lastAt - atMs > GAP_RESET_MS) {
             reset(); gx = x; gy = y; gz = z; haveGravity = true; lastAt = atMs
             return false
         }
@@ -211,12 +219,23 @@ class ShakeDetector(sensitivity: Int = 2) {
             return false
         }
 
-        // A weak candidate that never qualified (small hand adjustment)
-        // must not eat the age budget of the real flick right after it:
-        // restart on a fresh rising onset (1.4.37 premotion fix). A
-        // strong sustained candidate (walking) never restarts.
+        // A candidate that never qualified must not eat the age
+        // budget of the retry flick right after it (1.4.37 premotion
+        // fix; 1.4.64: STRONG non-qualifying candidates too — the
+        // old peakMag < rollPeak*1.3 condition meant a hard first
+        // flick that missed (angle/bobbing/baseline) held the
+        // 700 ms window while roll/reversal age caps (500/400 ms)
+        // already expired, so every retry inside the window was
+        // dead, then expiry raised the baseline: a ~1 s dead spell
+        // exactly when Wafy flicks again harder). Restart on a
+        // fresh rising sideways onset once the candidate is old
+        // enough that it cannot still qualify. Walking guards stay:
+        // sustained motion keeps the baseline high (restart gate
+        // below), vertical bobbing is not sideways, and the roll
+        // path still demands its baseline/angle/rate gates.
         if (atMs - candStart > RESTART_MIN_AGE_MS && rollHoldSamples == 0 &&
-            peakMag < p.rollPeak * 1.3f && jerk >= p.rollJerk &&
+            baseline < QUIET_BASELINE * 1.15f &&
+            jerk >= p.rollJerk && isSideways(lx, ly, lz, mag) &&
             mag >= minOf(p.peak, p.rollPeak) * 0.5f && mag > prevMag) {
             candStart = atMs; peakX = lx; peakY = ly; peakZ = lz; peakMag = mag; maxJerk = jerk; peakAt = atMs
             rollHoldSince = -1L; rollHoldSamples = 0; prevRollAngle = -1f
@@ -354,7 +373,7 @@ class ShakeDetector(sensitivity: Int = 2) {
     companion object {
         const val GRAVITY = 9.81f
         const val WINDOW_MS = 700L
-        const val COOLDOWN_MS = 800L
+        const val COOLDOWN_MS = 400L
         private const val GRAVITY_TAU_MS = 300f
         private const val START_RATIO = 0.35f
         private const val QUIET_BASELINE = 2.2f
@@ -379,7 +398,7 @@ class ShakeDetector(sensitivity: Int = 2) {
         private const val GRAVITY_STALE_TAU_MS = 200f
         private const val GRAVITY_SLOW_TAU_MS = 900f
         private const val BASELINE_MAG_CAP = 4.5f
-        private const val RESTART_MIN_AGE_MS = 300L
+        private const val RESTART_MIN_AGE_MS = 350L
         private const val QUAL_GAP_MS = 160L
         private const val STALE_SNAP_MS = 250L
         /** No samples this long = listener/process was dead; reseed. */
@@ -461,6 +480,12 @@ object ShakeLifecycle {
      *  shake-to-volume is enabled (1.4.45, MacroDroid pattern). */
     fun shouldRunForegroundService(enabled: Boolean): Boolean = enabled
 
+    /** Recents-swipe kill (1.4.64): One UI can stop the FGS when
+     *  the task is swiped away even though shake stays enabled;
+     *  onTaskRemoved then self-restarts via AlarmManager. Only
+     *  while enabled — a disabled shake must stay dead. */
+    fun shouldRestartOnTaskRemoved(enabled: Boolean): Boolean = enabled
+
     /** Registered for the whole screen-on period (1.4.44): locked
      *  included, so unlock has zero registration gap. */
     fun shouldRegister(enabled: Boolean, interactive: Boolean): Boolean =
@@ -519,15 +544,35 @@ object ShakeFiring {
         !systemStyle && island()
 }
 
+/** Pure sample-gap diagnostics decision (unit-tested, 1.4.64):
+ *  logcat one line when accepted samples gap >400 ms while
+ *  registered, throttled so a freeze/unfreeze burst cannot spam.
+ *  Diagnostics only — no wakelock, no behaviour change. */
+object ShakeGapDiagnostics {
+    const val GAP_LOG_MS = 400L
+    const val GAP_LOG_THROTTLE_MS = 5_000L
+    fun shouldLog(prevAcceptedAtMs: Long, nowMs: Long, lastLogAtMs: Long): Boolean =
+        prevAcceptedAtMs > 0 && nowMs - prevAcceptedAtMs > GAP_LOG_MS &&
+            nowMs - lastLogAtMs >= GAP_LOG_THROTTLE_MS
+}
+
 /** Deduplicates the two redundant channels: both receive the same
  *  sensor event (identical timestamp); the detector sees it once. */
 class ShakeSampleGate {
     private var lastTimestampNs = Long.MIN_VALUE
     @Synchronized fun accept(timestampNs: Long): Boolean {
-        if (timestampNs <= lastTimestampNs) return false
+        if (timestampNs <= lastTimestampNs) {
+            // Backward jump >1 s = new sensor clock epoch (clock
+            // reset / buffered old events, 1.4.64): accept as the
+            // new base instead of rejecting every sample until the
+            // new clock catches up to the old one. Small backward
+            // steps are still duplicate/out-of-order channel noise.
+            if (lastTimestampNs - timestampNs <= EPOCH_JUMP_NS) return false
+        }
         lastTimestampNs = timestampNs
         return true
     }
+    companion object { const val EPOCH_JUMP_NS = 1_000_000_000L }
     @Synchronized fun reset() { lastTimestampNs = Long.MIN_VALUE }
 }
 
@@ -544,6 +589,13 @@ class ShakeVolumeMonitor(
     private val detectorLock = Any()
     private val sampleGate = ShakeSampleGate()
     private val handler = Handler(Looper.getMainLooper())
+    // Watchdog on its OWN thread (1.4.64): on the main looper it
+    // stalled exactly when main was busy/frozen — the moment the
+    // safety net was needed. Main handler now only posts the panel.
+    private var watchdogThread: HandlerThread? = null
+    private var watchdogHandler: Handler? = null
+    @Volatile private var lastAcceptedAtMs = 0L
+    @Volatile private var lastGapLogAtMs = 0L
     @Volatile private var started = false
     // Cached gate state, healed live on the next sample if a broadcast
     // was missed (1.4.44: no tick in the unlock path).
@@ -574,7 +626,7 @@ class ShakeVolumeMonitor(
                 val accel = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
                     ?: return false
                 repeat(ShakeLifecycle.REGISTER_ATTEMPTS) {
-                    val t = HandlerThread(name).apply { start() }
+                    val t = HandlerThread(name, Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
                     val h = Handler(t.looper)
                     lastEventAtMs = 0L; flushedSinceEvent = false
                     registeredAtMs = SystemClock.uptimeMillis()
@@ -645,7 +697,7 @@ class ShakeVolumeMonitor(
                     }
                 }
             }
-            handler.postDelayed(this, ShakeLifecycle.WATCHDOG_MS)
+            watchdogHandler?.postDelayed(this, ShakeLifecycle.WATCHDOG_MS)
         }
     }
 
@@ -693,14 +745,20 @@ class ShakeVolumeMonitor(
             })
         } catch (_: Exception) {}
         refresh()
-        handler.removeCallbacks(watchdog)
-        handler.postDelayed(watchdog, ShakeLifecycle.WATCHDOG_MS)
+        val wt = HandlerThread(
+            "capsule-shake-watchdog", Process.THREAD_PRIORITY_URGENT_DISPLAY,
+        ).apply { start() }
+        watchdogThread = wt
+        watchdogHandler = Handler(wt.looper).also {
+            it.postDelayed(watchdog, ShakeLifecycle.WATCHDOG_MS)
+        }
     }
 
     fun stop() {
         if (!started) return
         started = false
-        handler.removeCallbacks(watchdog)
+        watchdogHandler?.removeCallbacks(watchdog)
+        watchdogThread?.quitSafely(); watchdogThread = null; watchdogHandler = null
         for (ch in channels) {
             ch.unregisterSync()
             synchronized(ch.lock) {
@@ -757,11 +815,19 @@ class ShakeVolumeMonitor(
         if (!gateOpen) {
             gateOpen = true
             synchronized(detectorLock) { detector.reset() }
-            sampleGate.reset()
+            sampleGate.reset(); lastAcceptedAtMs = 0L
         }
         val v = event.values
         if (v.size < 3) return
         if (!sampleGate.accept(event.timestamp)) return
+        if (from.registered && ShakeGapDiagnostics.shouldLog(
+                lastAcceptedAtMs, now, lastGapLogAtMs)) {
+            lastGapLogAtMs = now
+            Log.w("CapsuleShake",
+                "sample gap ${now - lastAcceptedAtMs}ms at uptime=$now " +
+                    "wall=${System.currentTimeMillis()} channel=${from.name}")
+        }
+        lastAcceptedAtMs = now
         val fired = try {
             synchronized(detectorLock) {
                 detector.feed(v[0], v[1], v[2], event.timestamp / 1_000_000L)

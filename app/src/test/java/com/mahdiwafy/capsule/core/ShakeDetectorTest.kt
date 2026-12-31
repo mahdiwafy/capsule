@@ -295,8 +295,9 @@ class ShakeDetectorTest {
         val d = ShakeDetector(2)
         var t = d.rest(0)
         assertTrue(d.flick(t, peak = 9f, reverse = 5f))
-        // Immediate second flick: inside cooldown.
-        assertFalse(d.flick(t + 400, peak = 9f, reverse = 5f))
+        // Immediate second flick: inside the 400 ms cooldown (1.4.64,
+        // was 800 ms — perceived as a dead spell on retry).
+        assertFalse(d.flick(t + 240, peak = 9f, reverse = 5f))
         // After cooldown (and a rest) it works again.
         t = d.rest(t + 2_400)
         assertTrue(d.flick(t, peak = 9f, reverse = 5f))
@@ -424,5 +425,73 @@ class ShakeDetectorTest {
         org.junit.Assert.assertFalse(
             ShakeFiring.useIslandVolume(true) { consulted = true; true })
         org.junit.Assert.assertFalse(consulted)
+    }
+
+    // --- 1.4.64: shake drop fix (strong candidate ate the window) ---
+
+    @Test fun retryAfterStrongNonQualifyingCandidateTriggers() {
+        // Hard first flick that never qualifies (bump: peak 9, no
+        // reversal, raw far from 1 g so no roll), then a proper
+        // retry ~400 ms after candidate start — inside the old
+        // 700 ms window but past the 400 ms reversal age cap.
+        // Pre-1.4.64 only WEAK candidates restarted, so the retry
+        // was eaten and expiry then raised the baseline.
+        val d = ShakeDetector(2)
+        var t = d.rest(0)
+        val t0 = t
+        for (x in listOf(4f, 9f, 6f, 1f, 0f, 0f, 0f, 0f, 0f, 0f)) {
+            assertFalse(d.feed(x, g, 0f, t)); t += 40
+        }
+        assertTrue("retry at +${t - t0}ms", d.flick(t, peak = 6f, reverse = 3.5f))
+    }
+
+    @Test fun cooldownIs400msAndRetryAfterItTriggers() {
+        org.junit.Assert.assertEquals(400L, ShakeDetector.COOLDOWN_MS)
+        val d = ShakeDetector(2)
+        var t = d.rest(0)
+        assertTrue(d.flick(t, peak = 9f, reverse = 5f))
+        // 600 ms after the first flick started (~440 ms after it
+        // fired): past the new cooldown, must fire again — this
+        // was dead under the old 800 ms cooldown.
+        assertTrue(d.flick(t + 600, peak = 9f, reverse = 5f))
+    }
+
+    @org.junit.Test fun sampleGateAcceptsBackwardEpochJump() {
+        val gate = ShakeSampleGate()
+        org.junit.Assert.assertTrue(gate.accept(10_000_000_000L))
+        org.junit.Assert.assertFalse(gate.accept(10_000_000_000L))
+        // Small backward step: duplicate/out-of-order, still rejected.
+        org.junit.Assert.assertFalse(gate.accept(9_999_000_000L))
+        // >1 s backward: new sensor clock epoch, accepted as new base.
+        org.junit.Assert.assertTrue(gate.accept(5_000_000_000L))
+        org.junit.Assert.assertTrue(gate.accept(5_020_000_000L))
+        org.junit.Assert.assertFalse(gate.accept(5_020_000_000L))
+    }
+
+    @Test fun backwardClockJumpReseedsDetector() {
+        val d = ShakeDetector(2)
+        var t = d.rest(100_000)
+        assertFalse(d.feed(2f, g, 0f, t)); t += 40
+        assertFalse(d.feed(3f, g, 0f, t))
+        // Clock base resets to near zero; rest + flick must work.
+        t = d.rest(1_000)
+        assertTrue(d.flick(t, peak = 6f, reverse = 3.5f))
+    }
+
+    @org.junit.Test fun gapDiagnosticsThrottled() {
+        // No previous sample: never log.
+        org.junit.Assert.assertFalse(ShakeGapDiagnostics.shouldLog(0, 10_000, 0))
+        // Normal 20 ms cadence: no log.
+        org.junit.Assert.assertFalse(ShakeGapDiagnostics.shouldLog(9_980, 10_000, 0))
+        // Gap >400 ms: log once...
+        org.junit.Assert.assertTrue(ShakeGapDiagnostics.shouldLog(9_000, 10_000, 0))
+        // ...then throttled for 5 s even if gaps continue.
+        org.junit.Assert.assertFalse(ShakeGapDiagnostics.shouldLog(10_000, 11_000, 10_000))
+        org.junit.Assert.assertTrue(ShakeGapDiagnostics.shouldLog(14_000, 15_100, 10_000))
+    }
+
+    @org.junit.Test fun taskRemovedRestartOnlyWhenEnabled() {
+        org.junit.Assert.assertTrue(ShakeLifecycle.shouldRestartOnTaskRemoved(true))
+        org.junit.Assert.assertFalse(ShakeLifecycle.shouldRestartOnTaskRemoved(false))
     }
 }
