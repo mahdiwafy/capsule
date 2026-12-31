@@ -282,6 +282,13 @@ package + baris registrasinya.
   mundur >1 dtk = epoch baru, detektor reseed. FGS onTaskRemoved
   self-restart alarm ~1 dtk hanya bila shake on. Gap sample >400 ms
   logcat CapsuleShake throttle 5 dtk, tanpa wakelock.
+- Drag resistance 1.4.65: followDrag slope awal 0,26 turun
+  progresif, cap 20/16dp — jangan kembalikan ~1:1. Threshold
+  gesture tetap travel mentah. Perf: followDrag wajib dedupe
+  panggilan dobel raw-tracker+detector dan tanpa alokasi per
+  MOVE (snap2); registerSync shake wajib reuse thread channel
+  hidup (thread baru per register = bocor sepasang per siklus
+  screen off/on, terbukti di HP 2026-12-31).
 - Nilai setting lama dari backup versi lama harus aman dibaca (clamp/snap),
   key lama yang sudah tidak dipakai diabaikan saja.
 

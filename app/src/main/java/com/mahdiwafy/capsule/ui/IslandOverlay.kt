@@ -1567,6 +1567,11 @@ class IslandOverlay(
     // the 1.4.56/57 sidepill jiggle and blank-host paths are not
     // touched. dragActive guards applyBubble's translationX reset.
     internal var dragActive = false
+    // 1.4.65: last followDrag input, to drop the duplicate call the
+    // raw tracker + GestureDetector make for the same MOVE event.
+    internal var lastDragMain = true
+    internal var lastDragDx = Float.NaN
+    internal var lastDragDy = Float.NaN
     internal val mainDragSpring = SpringMotion(2, settlePos = 0.4f, settleVel = 8f) { v ->
         pillWrap.translationX = v[0]; pillWrap.translationY = v[1]
     }

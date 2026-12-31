@@ -431,17 +431,24 @@ internal fun IslandOverlay.stopTicking() = handler.removeCallbacks(tickRunnable)
 
 // ------------------------------------------------------------------ gestures
 
-/** Finger-follow for swipe gestures (1.4.63): rubber-band offset
- *  toward the swipe, capped so the pill never leaves its anchor
- *  neighbourhood. Reduced motion: no follow, settle is instant. */
+/** Finger-follow for swipe gestures (1.4.63, strong resistance
+ *  1.4.65): heavily resisted offset toward the swipe, capped so the
+ *  pill never leaves its anchor neighbourhood. Reduced motion: no
+ *  follow, settle is instant. Perf (1.4.65): raw trackers in
+ *  forward() and the pill GestureDetector both call this for the
+ *  same MOVE (expanded / poni / ringing call), so an identical
+ *  (dx, dy) repeat is dropped — one exp pair + one translation
+ *  write per MOVE instead of two, and snap2 allocates nothing.
+ *  Translation only: no layout, no window resize, no rebind. */
 internal fun IslandOverlay.followDrag(main: Boolean, dx: Float, dy: Float) {
     if (reducedMotion()) return
+    if (dragActive && main == lastDragMain && dx == lastDragDx && dy == lastDragDy) return
     dragActive = true
+    lastDragMain = main; lastDragDx = dx; lastDragDy = dy
     val spring = if (main) mainDragSpring else sideDragSpring
-    spring.cancel(zeroVelocity = true)
-    val ox = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dx, dp(30).toFloat())
-    val oy = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dy, dp(24).toFloat())
-    spring.snap(ox, oy)
+    val ox = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dx, dp(20).toFloat())
+    val oy = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dy, dp(16).toFloat())
+    spring.snap2(ox, oy)
     if (main) { pillWrap.translationX = ox; pillWrap.translationY = oy }
     else { sideWrap.translationX = ox; sideWrap.translationY = oy }
 }
@@ -452,6 +459,7 @@ internal fun IslandOverlay.followDrag(main: Boolean, dx: Float, dy: Float) {
 internal fun IslandOverlay.settleDrag(main: Boolean) {
     if (!dragActive) return
     dragActive = false
+    lastDragDx = Float.NaN; lastDragDy = Float.NaN
     val spring = if (main) mainDragSpring else sideDragSpring
     val wrap = if (main) pillWrap else sideWrap
     if (reducedMotion() || (wrap.translationX == 0f && wrap.translationY == 0f)) {

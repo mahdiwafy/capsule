@@ -128,6 +128,15 @@ class SpringMotion(
         velocities.fill(0f)
     }
 
+    /** Allocation-free 2-channel snap (drag-follow hot path: the
+     *  vararg snap allocated a FloatArray on every MOVE event). */
+    fun snap2(a: Float, b: Float) {
+        cancel()
+        values[0] = a; values[1] = b
+        targets[0] = a; targets[1] = b
+        velocities.fill(0f)
+    }
+
     /**
      * Spring toward [newTargets]. If already running this just retargets:
      * position and velocity are preserved. [speed] scales the response

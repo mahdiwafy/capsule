@@ -486,6 +486,16 @@ object ShakeLifecycle {
      *  while enabled — a disabled shake must stay dead. */
     fun shouldRestartOnTaskRemoved(enabled: Boolean): Boolean = enabled
 
+    /** Channel thread reuse (1.4.65 perf audit, phone 2026-12-31:
+     *  capsule-shake-a/b each existed TWICE): registerSync created a
+     *  fresh HandlerThread on every register and overwrote the ref,
+     *  so each screen off/on cycle leaked two urgent-priority
+     *  threads forever. A still-alive channel thread is reused;
+     *  only a dead/absent one (or an explicit reregister, which
+     *  quits first) gets a fresh thread. */
+    fun reuseChannelThread(threadAlive: Boolean, hasHandler: Boolean): Boolean =
+        threadAlive && hasHandler
+
     /** Registered for the whole screen-on period (1.4.44): locked
      *  included, so unlock has zero registration gap. */
     fun shouldRegister(enabled: Boolean, interactive: Boolean): Boolean =
@@ -625,9 +635,15 @@ class ShakeVolumeMonitor(
                 if (registered) return true
                 val accel = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
                     ?: return false
-                repeat(ShakeLifecycle.REGISTER_ATTEMPTS) {
-                    val t = HandlerThread(name, Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
-                    val h = Handler(t.looper)
+                repeat(ShakeLifecycle.REGISTER_ATTEMPTS) { attempt ->
+                    // 1.4.65: reuse the live channel thread (screen
+                    // off/on must not leak a thread pair per cycle);
+                    // retries after a failed register get fresh ones.
+                    val reuse = attempt == 0 && ShakeLifecycle.reuseChannelThread(
+                        threadAlive(), threadHandler != null)
+                    val t = if (reuse) thread!!
+                        else HandlerThread(name, Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
+                    val h = if (reuse) threadHandler!! else Handler(t.looper)
                     lastEventAtMs = 0L; flushedSinceEvent = false
                     registeredAtMs = SystemClock.uptimeMillis()
                     val ok = try {
@@ -639,6 +655,7 @@ class ShakeVolumeMonitor(
                         return true
                     }
                     t.quitSafely()
+                    if (t === thread) { thread = null; threadHandler = null }
                 }
                 return false
             }

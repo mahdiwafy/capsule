@@ -23,6 +23,10 @@ class ShakeDetectorTest {
         org.junit.Assert.assertTrue(ShakeLifecycle.shouldRegister(true, true))
         org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(true, false))
         org.junit.Assert.assertFalse(ShakeLifecycle.shouldRegister(false, true))
+        // 1.4.65: live channel thread reused, dead/handlerless not.
+        org.junit.Assert.assertTrue(ShakeLifecycle.reuseChannelThread(true, true))
+        org.junit.Assert.assertFalse(ShakeLifecycle.reuseChannelThread(false, true))
+        org.junit.Assert.assertFalse(ShakeLifecycle.reuseChannelThread(true, false))
         org.junit.Assert.assertTrue(ShakeLifecycle.shouldFire(true, true, false))
         org.junit.Assert.assertFalse(ShakeLifecycle.shouldFire(true, true, true))
         org.junit.Assert.assertFalse(ShakeLifecycle.shouldFire(true, false, false))

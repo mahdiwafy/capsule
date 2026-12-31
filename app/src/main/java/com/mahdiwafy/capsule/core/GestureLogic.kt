@@ -50,15 +50,27 @@ object GestureLogic {
     }
 
     /**
-     * Finger-follow offset with rubber-band resistance: near 1:1 for
-     * the first pixels (the pill feels grabbed), easing into [maxPx]
-     * so a long drag never tears the pill off its anchor. Monotonic,
-     * odd-symmetric, derivative 1 at 0, bounded by maxPx.
+     * Initial drag slope (1.4.65, Wafy 2026-12-31: hold-drag felt
+     * wrong, needs resistance): the pill moves only ~26% of the
+     * finger at first touch, never anywhere near 1:1.
+     */
+    const val DRAG_INITIAL_SLOPE = 0.26f
+
+    /**
+     * Finger-follow offset with STRONG progressive resistance:
+     * derivative [DRAG_INITIAL_SLOPE] at 0 and falling exponentially
+     * as the finger travels farther (heavier the farther it is
+     * dragged), bounded by [maxPx] so a long drag never tears the
+     * pill off its anchor. Monotonic, odd-symmetric. Gesture
+     * thresholds still read raw finger travel, so clear / silence /
+     * queue / pop-up / volume distances are unchanged — only the
+     * visual follow shrinks. Same one exp() per axis as 1.4.63, so
+     * per-MOVE cost is unchanged by the curve itself.
      */
     fun dragOffset(deltaPx: Float, maxPx: Float): Float {
         if (maxPx <= 0f) return 0f
         val a = abs(deltaPx)
-        return sign(deltaPx) * maxPx * (1f - exp(-a / maxPx))
+        return sign(deltaPx) * maxPx * (1f - exp(-DRAG_INITIAL_SLOPE * a / maxPx))
     }
 
     /** Drag-settle spring: soft bounce, one small overshoot, no jiggle.
