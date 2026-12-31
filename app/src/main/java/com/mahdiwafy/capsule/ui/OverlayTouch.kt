@@ -110,6 +110,7 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
                     poniVelocity?.addMovement(e)
                     val dx = e.rawX - poniSwipeStartX
                     val dy = e.rawY - poniSwipeStartY
+                    followDrag(main = true, dx, dy)
                     thresholdHaptic("poni", maxOf(abs(dx) / dp(32), -dy / dp(14)) * dp(32), dp(32) * 0.72f)
                     // Sideways on the compact poni: switch queue (32dp,
                     // looser than portrait's 44dp; the grab margin makes
@@ -122,19 +123,21 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
                         return true
                     }
                     // 14dp travel (was 24dp), or a moderate upward fling
-                    // (>=350dp/s) with at least 10dp of travel — the same
-                    // feel as the compact-call decline. A tap moves far
-                    // less than 10dp, so taps/jitter never dismiss.
+                    // (>=350dp/s) with at least 10dp of travel. A tap moves far
+                    // less than 10dp, so taps/jitter never clear. 1.4.63:
+                    // poni notification clears, expanded ringing call
+                    // silences + shrinks, active call collapses.
                     poniVelocity?.computeCurrentVelocity(1000)
                     val velYdp = (poniVelocity?.yVelocity ?: 0f) / dp(1)
                     if (abs(dy) > abs(dx) * 0.8f &&
                         (dy < -dp(14) || (dy < -dp(10) && velYdp < -350f))) {
                         poniSwipeFired = true
-                        if (poni != null) dismissAndAdvance(poni) else collapse()
+                        swipeUpAction(poni ?: expCall)
                         return true
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    settleDrag(main = true)
                     poniVelocity?.recycle(); poniVelocity = null
                     // Swallow the release so buttons under the finger cannot fire.
                     if (poniSwipeFired) {
@@ -168,16 +171,55 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
                     if (callSwipeFired) return true
                     val dx = e.rawX - callSwipeStartX
                     val dy = e.rawY - callSwipeStartY
+                    followDrag(main = true, dx, dy)
                     thresholdHaptic("call", -dy, dp(18) * 0.72f)
-                    if (dy < -dp(18) && abs(dy) > abs(dx) * 0.8f) {
+                    if (!compactCall.silenced &&
+                        com.mahdiwafy.capsule.core.GestureLogic.isUpSwipe(dx, dy, dp(18).toFloat())) {
                         callSwipeFired = true
-                        declineCompactCall(compactCall)
+                        silenceRingingCall(compactCall)
                         return true
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    settleDrag(main = true)
                     // Swallow the release so the Answer pill cannot also fire.
                     if (callSwipeFired) { callSwipeFired = false; return true }
+                }
+            }
+        }
+    }
+    // 1.4.63: swipe UP on ANY expanded card clears it (ringing
+    // silences, active call collapses), tracked raw like pop-up
+    // because action buttons inside the card consume touches.
+    // Threshold 28dp wins over the pill detector's 36dp so the
+    // action fires exactly once; swipe DOWN stays pop-up below.
+    if (!hover && mode == IslandOverlay.Mode.EXPANDED && input == null &&
+        expandedId != null && !IslandOverlay.isPanel(expandedId)) {
+        val act = expandedId?.let { IslandRepository.get(it) }
+        if (act != null) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    expUpStartX = e.rawX; expUpStartY = e.rawY; expUpFired = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (expUpFired) return true
+                    val dx = e.rawX - expUpStartX
+                    val dy = e.rawY - expUpStartY
+                    if (dy < 0) followDrag(main = true, dx, dy)
+                    if (com.mahdiwafy.capsule.core.GestureLogic.isUpSwipe(
+                            dx, dy, dp(if (geo.landscape) 14 else 28).toFloat())) {
+                        expUpFired = true
+                        swipeUpAction(act)
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    settleDrag(main = true)
+                    if (expUpFired) {
+                        expUpFired = false
+                        endNotificationTouch()
+                        return true
+                    }
                 }
             }
         }
@@ -203,6 +245,7 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
                     popupVelocity?.addMovement(e)
                     val dx = e.rawX - popupSwipeStartX
                     val dy = e.rawY - popupSwipeStartY
+                    if (dy > 0) followDrag(main = true, dx, dy)
                     if (com.mahdiwafy.capsule.core.PopupLogic.isPopupSwipe(dx, dy, dp(28).toFloat())) {
                         popupSwipeFired = true
                         haptic(Haptics.Moment.EXPAND_SNAP)
@@ -225,6 +268,7 @@ internal fun IslandOverlay.forward(e: MotionEvent, hover: Boolean): Boolean {
                         }
                     }
                     popupVelocity?.recycle(); popupVelocity = null
+                    settleDrag(main = true)
                     if (popupSwipeFired) {
                         popupSwipeFired = false
                         endNotificationTouch()
@@ -386,3 +430,35 @@ internal fun IslandOverlay.startTicking() {
 internal fun IslandOverlay.stopTicking() = handler.removeCallbacks(tickRunnable)
 
 // ------------------------------------------------------------------ gestures
+
+/** Finger-follow for swipe gestures (1.4.63): rubber-band offset
+ *  toward the swipe, capped so the pill never leaves its anchor
+ *  neighbourhood. Reduced motion: no follow, settle is instant. */
+internal fun IslandOverlay.followDrag(main: Boolean, dx: Float, dy: Float) {
+    if (reducedMotion()) return
+    dragActive = true
+    val spring = if (main) mainDragSpring else sideDragSpring
+    spring.cancel(zeroVelocity = true)
+    val ox = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dx, dp(30).toFloat())
+    val oy = com.mahdiwafy.capsule.core.GestureLogic.dragOffset(dy, dp(24).toFloat())
+    spring.snap(ox, oy)
+    if (main) { pillWrap.translationX = ox; pillWrap.translationY = oy }
+    else { sideWrap.translationX = ox; sideWrap.translationY = oy }
+}
+
+/** Release: spring back to the anchor with one soft overshoot
+ *  (GestureLogic settle params) — bouncing, never jiggle: the
+ *  spring settles exactly at 0 and stops. */
+internal fun IslandOverlay.settleDrag(main: Boolean) {
+    if (!dragActive) return
+    dragActive = false
+    val spring = if (main) mainDragSpring else sideDragSpring
+    val wrap = if (main) pillWrap else sideWrap
+    if (reducedMotion() || (wrap.translationX == 0f && wrap.translationY == 0f)) {
+        spring.snap(0f, 0f); wrap.translationX = 0f; wrap.translationY = 0f; return
+    }
+    spring.animateTo(0f, 0f,
+        response = com.mahdiwafy.capsule.core.GestureLogic.SETTLE_RESPONSE,
+        dampingRatio = com.mahdiwafy.capsule.core.GestureLogic.SETTLE_DAMPING,
+        speed = prefs.animSpeed)
+}

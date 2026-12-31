@@ -423,7 +423,10 @@ object MorphLogic {
      *  against portrait's 0.34/0.86 + 0.28/0.92 by area — 61 vs
      *  40 frames at 120Hz with a long sub-pixel tail that Int
      *  quantization turned into visible stepping. Island =
-     *  sidepill rotated includes the spring. */
+     *  sidepill rotated includes the spring. 1.4.63 (Wafy
+     *  fluidity): damping eased 0.86->0.78 expand / 0.92->0.84
+     *  collapse for a soft visible bounce; still one spring,
+     *  settle thresholds unchanged so no jiggle tail. */
     fun morphSpring(expanding: Boolean): Pair<Float, Float> =
-        if (expanding) 0.34f to 0.86f else 0.28f to 0.92f
+        if (expanding) 0.36f to 0.78f else 0.30f to 0.84f
 }

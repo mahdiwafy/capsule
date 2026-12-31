@@ -38,7 +38,12 @@ object IslandRepository {
             // Keep its place in the order: only something new that pops the island (a new message, an incoming
             // call) moves to the front. Apps that re-post every second (recorders, downloads) used to become
             // "newest" each time and swap places with the activity beside them: a flicker (issue #2).
-            cur + (a.id to if (old != null && !(a.peek && changed)) a.copy(updatedAt = old.updatedAt) else a)
+            // 1.4.63: a silenced ringing call stays silenced across
+            // the calling app's re-posts (parser always posts
+            // silenced=false); only CallSilencer clears it.
+            val keepSilenced = old?.silenced == true && a.kind == Kind.CALL && a.incoming
+            val merged = if (keepSilenced && !a.silenced) a.copy(silenced = true) else a
+            cur + (a.id to if (old != null && !(a.peek && changed)) merged.copy(updatedAt = old.updatedAt) else merged)
         }
         // An incoming call always pops, even if an identical-looking call activity was already
         // sitting there (same caller, same hash) or one peeked moments ago: with heads-up off
@@ -47,6 +52,7 @@ object IslandRepository {
         // A dismissed identity never peeks again; a new identity (new message in
         // the same chat -> new hash) clears the dismissal and peeks normally.
         if (a.peek && !isDismissed(a) && (forceCallPeek || (changed && !recentlyPeeked(a)))) _peeks.tryEmit(a.id)
+        CallSilencer.onActivitiesChanged()
         if (a.expiresAt > 0) {
             val delay = (a.expiresAt - System.currentTimeMillis()).coerceAtLeast(0) + 30
             handler.postDelayed({ expire(a.id) }, delay)
@@ -126,11 +132,13 @@ object IslandRepository {
     fun remove(id: String) {
         heldIds.remove(id)
         _activities.update { it - id }
+        CallSilencer.onActivitiesChanged()
     }
 
     fun removeWhere(predicate: (IslandActivity) -> Boolean) {
         heldIds.removeAll { id -> _activities.value[id]?.let(predicate) == true }
         _activities.update { cur -> cur.filterValues { !predicate(it) } }
+        CallSilencer.onActivitiesChanged()
     }
 
     fun get(id: String): IslandActivity? = _activities.value[id]

@@ -786,6 +786,7 @@ class IslandOverlay(
             }
             detector.onTouchEvent(e)
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                settleDrag(main = true)
                 endNotificationTouch()
             }
             true
@@ -880,7 +881,12 @@ class IslandOverlay(
                     (sideTouchXPx - sideWindowXPx).toFloat(),
                     (sideTouchYPx - (sideCentreYPx() - sideBoxH / 2)).toFloat())
                 sidePill.dispatchTouchEvent(copy); copy.recycle(); true
-            } else { sideDetector.onTouchEvent(e); true }
+            } else {
+                sideDetector.onTouchEvent(e)
+                if (e.actionMasked == MotionEvent.ACTION_UP ||
+                    e.actionMasked == MotionEvent.ACTION_CANCEL) settleDrag(main = false)
+                true
+            }
         }
         try { wm.addView(sideWrap, sideParams); sideAttached = true } catch (_: Exception) {}
         try { wm.addView(sideTouchView, sideTouchParams); sideTouchAttached = true } catch (_: Exception) {}
@@ -1054,15 +1060,25 @@ class IslandOverlay(
             val a = sidePrimary ?: return true
             val dx = e2.x - e1.x; val dy = e2.y - e1.y
             thresholdHaptic("side", maxOf(abs(dx) / dp(36), abs(dy) / dp(40)) * dp(36), dp(36) * 0.72f)
+            followDrag(main = false, dx, dy)
             when {
-                abs(dy) > dp(40) && abs(dy) > abs(dx) * 1.2f && sideQueueNext != null -> {
-                    // Swipe along the pill toward the small circle: the two swap places.
+                com.mahdiwafy.capsule.core.GestureLogic.isSideQueueSwipe(dx, dy, dp(40).toFloat()) &&
+                    sideQueueNext != null -> {
+                    // Along the pill = queue only (rotated sideways).
                     sideSwipeFired = true; swapSideTo(sideQueueNext!!)
                 }
-                abs(dx) > dp(36) && abs(dx) > abs(dy) -> {
+                com.mahdiwafy.capsule.core.GestureLogic.isSideInwardSwipe(dx, dy, geo.camSideLeft, dp(36).toFloat()) -> {
+                    sideSwipeFired = true; expand(a.id)
+                }
+                com.mahdiwafy.capsule.core.GestureLogic.isSideOutwardSwipe(dx, dy, geo.camSideLeft, dp(36).toFloat()) -> {
+                    // Outward to the camera edge = the rotated swipe
+                    // UP: clear, or silence a ringing call. An active
+                    // call is never cleared by hand.
                     sideSwipeFired = true
-                    val inward = if (geo.camSideLeft) dx > 0 else dx < 0
-                    if (inward) expand(a.id) else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(Haptics.Moment.DISMISS); refresh() }
+                    when {
+                        a.kind == Kind.CALL && a.incoming && !a.silenced -> silenceRingingCall(a)
+                        a.kind != Kind.CALL -> { IslandRepository.dismiss(a.id, a.contentHash); haptic(Haptics.Moment.DISMISS); refresh() }
+                    }
                 }
             }
             return true
@@ -1083,10 +1099,14 @@ class IslandOverlay(
                 sideQueueNext?.let { swapSideTo(it) }
                 return true
             }
-            // Swipe inwards from the camera edge expands; outwards dismisses.
+            // Inward expands; outward = rotated swipe-up: clear /
+            // silence ringing, never clear an active call.
             val inward = if (geo.camSideLeft) velocityX > 600 else velocityX < -600
             if (inward) expand(a.id)
-            else if (a.kind != Kind.CALL) { IslandRepository.dismiss(a.id, a.contentHash); haptic(Haptics.Moment.DISMISS); refresh() }
+            else when {
+                a.kind == Kind.CALL && a.incoming && !a.silenced -> silenceRingingCall(a)
+                a.kind != Kind.CALL -> { IslandRepository.dismiss(a.id, a.contentHash); haptic(Haptics.Moment.DISMISS); refresh() }
+            }
             return true
         }
     }
@@ -1383,6 +1403,9 @@ class IslandOverlay(
     internal var popupSwipeStartX = 0f
     internal var popupSwipeStartY = 0f
     internal var popupSwipeFired = false
+    internal var expUpStartX = 0f
+    internal var expUpStartY = 0f
+    internal var expUpFired = false
     internal var popupVelocity: android.view.VelocityTracker? = null
     internal var poniVelocity: VelocityTracker? = null
 
@@ -1399,19 +1422,36 @@ class IslandOverlay(
             val dx = e2.x - e1.x
             val dy = e2.y - e1.y
             thresholdHaptic("main", maxOf(abs(dx) / dp(44), -dy / dp(36)) * dp(44), dp(44) * 0.72f)
-            // Swipe up on an expanded call shrinks it to compact (never dismisses it).
-            val expCall = expandedId?.let { IslandRepository.get(it) }?.takeIf { it.kind == Kind.CALL }
-            if (mode == Mode.EXPANDED && expCall != null) {
-                if (dy < -dp(36) && abs(dy) > abs(dx)) { swipeFired = true; haptic(Haptics.Moment.COLLAPSE); collapse() }
+            // 1.4.63 fluidity: the pill follows the finger (rubber
+            // band) while swiping; release settles it back with a
+            // soft spring (settleDrag in the touch listener).
+            if (expandedId != VOLUME_ID) followDrag(main = true, dx, dy)
+            // 1.4.63: swipe up EXPANDED clears too (island + notch),
+            // ringing silences + shrinks, active call/panel collapse.
+            // Swipe DOWN expanded message = pop-up (OverlayTouch,
+            // unchanged); sideways expanded = queue only (onFling).
+            if (mode == Mode.EXPANDED && input == null) {
+                val expAct = expandedId?.let { if (isPanel(it)) null else IslandRepository.get(it) }
+                if (com.mahdiwafy.capsule.core.GestureLogic.isUpSwipe(dx, dy, dp(36).toFloat())) {
+                    swipeFired = true; swipeUpAction(expAct, isPanel = expandedId?.let { isPanel(it) } == true)
+                } else if (expAct != null &&
+                    com.mahdiwafy.capsule.core.GestureLogic.isSideSwipe(dx, dy, dp(44).toFloat()) &&
+                    (queueNext != null || queuePrev != null)) {
+                    swipeFired = true; switchQueue(if (dx > 0) 1 else -1)
+                }
                 return true
             }
-            // Compact ringing call: swipe up declines (expanded swipe up above
-            // only shrinks). Sideways does nothing; call stays priority one.
+            // Compact ringing call: swipe up SILENCES (1.4.63, never
+            // rejects; decline is the expanded button). Already
+            // silenced: swipe up does nothing. Sideways: nothing.
             val compactCall = primary?.takeIf { mode == Mode.COMPACT && it.kind == Kind.CALL && it.incoming }
             if (compactCall != null) {
                 // Short threshold: the compact is only ~46dp tall, so 36dp of
                 // travel felt like hard work. 18dp still clears tap jitter.
-                if (dy < -dp(18) && abs(dy) > abs(dx) * 0.8f) { swipeFired = true; declineCompactCall(compactCall) }
+                if (!compactCall.silenced &&
+                    com.mahdiwafy.capsule.core.GestureLogic.isUpSwipe(dx, dy, dp(18).toFloat())) {
+                    swipeFired = true; silenceRingingCall(compactCall)
+                }
                 return true
             }
             val poni = poniActivity()
@@ -1422,7 +1462,7 @@ class IslandOverlay(
             val up = dy < -dp(if (poni != null) 14 else 36) && abs(dy) > abs(dx) * if (poni != null) 0.8f else 1f
             when {
                 sideways && (queueNext != null || queuePrev != null) -> { swipeFired = true; switchQueue(if (dx > 0) 1 else -1) }
-                up -> { swipeFired = true; dismissAndAdvance(a) }
+                up -> { swipeFired = true; swipeUpAction(a) }
             }
             return true
         }
@@ -1476,21 +1516,23 @@ class IslandOverlay(
                     val poni = poniActivity()
                     // Moderate fling counts, but only with real upward travel
                     // (>=10dp), so a tap with jitter never dismisses.
-                    if (poni != null) { if (e1 != null && e2.y - e1.y < -dp(10)) dismissAndAdvance(poni) }
+                    if (poni != null) { if (e1 != null && e2.y - e1.y < -dp(10)) swipeUpAction(poni) }
                     else when (mode) {
                         Mode.EXPANDED -> if (input == null) {
-                            // Swipe up on an expanded call shrinks to compact; the call
-                            // itself (ringing or ongoing) is never dismissed by hand.
-                            haptic(Haptics.Moment.COLLAPSE); collapse()
+                            // 1.4.63: expanded swipe-up fling clears like
+                            // the slow swipe; ringing silences, active
+                            // call/panel only collapse.
+                            val expAct = expandedId?.let { if (isPanel(it)) null else IslandRepository.get(it) }
+                            swipeUpAction(expAct, isPanel = expandedId?.let { isPanel(it) } == true)
                         }
                         Mode.COMPACT -> primary?.let {
                             if (it.kind == Kind.CALL && it.incoming) {
                                 // Moderate fling counts, but only with real upward
-                                // travel, so a tap with jitter never declines.
+                                // travel, so a tap with jitter never silences.
                                 val dy = if (e1 != null) e2.y - e1.y else 0f
-                                if (dy < -dp(10)) declineCompactCall(it)
+                                if (dy < -dp(10) && !it.silenced) silenceRingingCall(it)
                             }
-                            else if (it.kind != Kind.CALL) dismissAndAdvance(it)
+                            else if (it.kind != Kind.CALL) swipeUpAction(it)
                         }
                         else -> Unit
                     }
@@ -1502,9 +1544,11 @@ class IslandOverlay(
                     return true
                 }
                 when (mode) {
+                    // 1.4.63: sideways is queue-only everywhere; with
+                    // no queue it does nothing (clear is swipe up).
                     Mode.EXPANDED -> if (expandedId != TOOLS_ID && input == null && (queueNext != null || queuePrev != null)) {
                         switchQueue(if (velocityX > 0) 1 else -1)
-                    } else if (input == null) { haptic(Haptics.Moment.COLLAPSE); collapse() }
+                    }
                     Mode.COMPACT -> {
                         // Swipe toward a queue circle swaps the two; with no queue,
                         // sideways does nothing (swipe up removes what is shown).
@@ -1515,6 +1559,19 @@ class IslandOverlay(
             }
             return true
         }
+    }
+
+    // 1.4.63 drag-follow: pillWrap/sideWrap translation while a
+    // swipe is in flight, spring-settled back to the anchor on
+    // release. Translation only — no layout/window/sig changes, so
+    // the 1.4.56/57 sidepill jiggle and blank-host paths are not
+    // touched. dragActive guards applyBubble's translationX reset.
+    internal var dragActive = false
+    internal val mainDragSpring = SpringMotion(2, settlePos = 0.4f, settleVel = 8f) { v ->
+        pillWrap.translationX = v[0]; pillWrap.translationY = v[1]
+    }
+    internal val sideDragSpring = SpringMotion(2, settlePos = 0.4f, settleVel = 8f) { v ->
+        sideWrap.translationX = v[0]; sideWrap.translationY = v[1]
     }
 
     internal val bounceSpring = SpringMotion(1, settlePos = 0.002f, settleVel = 0.02f) { v ->

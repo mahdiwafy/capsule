@@ -108,6 +108,7 @@ class IslandNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
+        instance = this
         connectedAt = System.currentTimeMillis()
         ticksSinceConnect = 0
         emptyTicks = 0
@@ -123,6 +124,10 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         connected = false
+        if (instance === this) instance = null
+        // Never strand the phone in the silence DND if the listener
+        // that requested it goes away mid-ring.
+        com.mahdiwafy.capsule.core.CallSilencer.restore()
         handler.removeCallbacks(reconcile)
         media?.stop(); media = null
         IslandRepository.removeWhere { it.id.startsWith("n:") }
@@ -187,6 +192,9 @@ class IslandNotificationListener : NotificationListenerService() {
 
     companion object {
         @Volatile var connected = false
+            private set
+        /** Live listener for CallSilencer's interruption-filter layer. */
+        @Volatile var instance: IslandNotificationListener? = null
             private set
     }
 }

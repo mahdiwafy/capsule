@@ -39,14 +39,40 @@ internal fun IslandOverlay.poniActivity(): IslandActivity? {
 }
 
 /**
- * Swipe up on the COMPACT ringing call declines it (the compact call only has
- * an answer button; expanded swipe up still just shrinks). If the calling app
- * gave no decline action, expand instead of silently hiding a live call.
+ * Swipe up while RINGING silences the call (1.4.63, Wafy): ringtone
+ * + vibration stop at once, the call itself keeps ringing quietly
+ * and stays visible with a clear Silenced state — never rejected.
+ * Decline remains the expanded card's own button. From expanded,
+ * silencing also shrinks to the compact silenced pill (the gesture
+ * still puts the card away); a second swipe-up on the silenced
+ * compact does nothing (GestureLogic COLLAPSE on a compact = no-op
+ * in the callers), it never declines.
  */
-internal fun IslandOverlay.declineCompactCall(a: IslandActivity) {
-    val decline = a.actions.firstOrNull { it.style == ActionStyle.NEGATIVE }
-    if (decline == null) { haptic(Haptics.Moment.EXPAND_SNAP); expand(a.id); return }
-    perform(a, decline)
+internal fun IslandOverlay.silenceRingingCall(a: IslandActivity) {
+    com.mahdiwafy.capsule.core.CallSilencer.silence(ctx, a)
+    haptic(Haptics.Moment.DISMISS)
+    if (mode == IslandOverlay.Mode.EXPANDED && expandedId == a.id) collapse()
+    else refresh()
+}
+
+/**
+ * The one global swipe-up (1.4.63): clear what is shown (compact or
+ * expanded, island/notch; sidepill outward is the same gesture
+ * rotated). Ringing silences, active call/panel only collapse.
+ * Sideways never reaches here — it only switches queue.
+ */
+internal fun IslandOverlay.swipeUpAction(a: IslandActivity?, isPanel: Boolean = false) {
+    when (com.mahdiwafy.capsule.core.GestureLogic.upAction(
+        a?.kind, a?.incoming == true, a?.silenced == true, isPanel)) {
+        com.mahdiwafy.capsule.core.GestureLogic.UpAction.CLEAR ->
+            if (a != null) dismissAndAdvance(a)
+        com.mahdiwafy.capsule.core.GestureLogic.UpAction.SILENCE_CALL ->
+            if (a != null) silenceRingingCall(a)
+        com.mahdiwafy.capsule.core.GestureLogic.UpAction.COLLAPSE -> {
+            haptic(Haptics.Moment.COLLAPSE); collapse()
+        }
+        com.mahdiwafy.capsule.core.GestureLogic.UpAction.NONE -> Unit
+    }
 }
 
 internal fun IslandOverlay.bounce() {
@@ -215,7 +241,7 @@ internal fun IslandOverlay.collapse() {
     collapseDeadlineUptime = 0L
     val wasInput = input != null
     // Shrinking a ringing call lands on the compact call (answer button +
-    // swipe-up decline stay reachable); it does not dismiss it and refresh
+    // swipe-up silence stay reachable); it does not dismiss it and refresh
     // must not reopen it.
     val expA = expandedId?.let { IslandRepository.get(it) }
     if (expA != null && expA.kind == Kind.CALL && expA.incoming) {

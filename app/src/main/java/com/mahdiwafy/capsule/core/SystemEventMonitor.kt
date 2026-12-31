@@ -47,7 +47,7 @@ class SystemEventMonitor(private val ctx: Context, private val prefs: Prefs) {
                 }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
                     val mode = i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
-                    if (lastRinger != -1 && mode != lastRinger) when (mode) {
+                    if (lastRinger != -1 && mode != lastRinger && !CallSilencer.suppressDndGlimpse()) when (mode) {
                         AudioManager.RINGER_MODE_SILENT -> show("Silent mode", "Calls and alerts are silenced", "Silent", R.drawable.ic_bell_off, Colors.RED)
                         AudioManager.RINGER_MODE_VIBRATE -> show("Vibrate", "Ringer set to vibrate", "Vibrate", R.drawable.ic_bell_off, Colors.ORANGE)
                         AudioManager.RINGER_MODE_NORMAL -> show("Ring", "Ringer is on", "Ring", R.drawable.ic_bell, Colors.GRAY)
@@ -71,9 +71,13 @@ class SystemEventMonitor(private val ctx: Context, private val prefs: Prefs) {
                     show("Unlocked", "Welcome back", "", R.drawable.ic_lock_open, Colors.GREEN, 1300)
                 }
                 NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
-                    val nm = ctx.getSystemService(NotificationManager::class.java)
-                    val on = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-                    show("Do Not Disturb", if (on) "On – notifications are silenced" else "Off", if (on) "On" else "Off", R.drawable.ic_moon, if (on) Colors.PURPLE else Colors.GRAY)
+                    // 1.4.63: our own call-silence DND toggle is not a
+                    // user DND change; no glimpse for it or its restore.
+                    if (!CallSilencer.suppressDndGlimpse()) {
+                        val nm = ctx.getSystemService(NotificationManager::class.java)
+                        val on = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+                        show("Do Not Disturb", if (on) "On – notifications are silenced" else "Off", if (on) "On" else "Off", R.drawable.ic_moon, if (on) Colors.PURPLE else Colors.GRAY)
+                    }
                 }
                 ACTION_HOTSPOT -> hotspot(i.getIntExtra("wifi_state", 0) == 13)
                 ACTION_NFC -> if (prefs.connectivity) {

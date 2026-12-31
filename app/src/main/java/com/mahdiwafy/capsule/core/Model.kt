@@ -65,6 +65,9 @@ data class IslandActivity(
     val chronoBase: Long = 0L,
     val countDown: Boolean = false,
     val incoming: Boolean = false,
+    /** Ringing call silenced by swipe-up (1.4.63): still ringing in
+     *  the system, ringtone/vibration off, never rejected. */
+    val silenced: Boolean = false,
     val isPlaying: Boolean = false,
     val media: MediaController? = null,
     val contentIntent: PendingIntent? = null,

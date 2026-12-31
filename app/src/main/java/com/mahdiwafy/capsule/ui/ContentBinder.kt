@@ -248,7 +248,8 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
      * Compact ringing call: avatar + caller name on the left of the camera gap and
      * ONE green answer pill on the right, labelled like the expanded button
      * (a bare checkmark was not clear enough; two buttons felt cramped).
-     * Declining is swipe up on the compact call (overlay gesture).
+     * Swipe up on the compact call SILENCES it (1.4.63, overlay
+     * gesture); declining is the expanded card's own button.
      * Tapping the body expands, where the
      * full answer + decline buttons live.
      */
@@ -256,10 +257,31 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(leading(a, size), LinearLayout.LayoutParams(size, size))
         val name = if (hidden) (a.appLabel ?: "Call") else a.title
-        row.addView(label(name, pal.fg, 13f, bold = true).apply { tag = "morph-title" },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(8); if (privacyDotVisible) marginEnd = dp(14)
+        if (a.silenced) {
+            // 1.4.63: clearly silent, still ringing — bell-off +
+            // "Silenced" beside the (dimmed) caller, Answer stays.
+            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(label(name, pal.fg2, 13f, bold = true).apply { tag = "morph-title" })
+            val sil = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            }
+            sil.addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_bell_off); setColorFilter(Colors.RED)
+            }, LinearLayout.LayoutParams(dp(12), dp(12)))
+            sil.addView(label("Silenced", Colors.RED, 11f, bold = true).apply {
+                setPadding(dp(3), 0, 0, 0)
             })
+            col.addView(sil)
+            row.addView(col,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(8); if (privacyDotVisible) marginEnd = dp(14)
+                })
+        } else {
+            row.addView(label(name, pal.fg, 13f, bold = true).apply { tag = "morph-title" },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(8); if (privacyDotVisible) marginEnd = dp(14)
+                })
+        }
         left.addView(row, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL))
 
@@ -411,6 +433,22 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         } else if (!body.isNullOrBlank()) {
             texts.addView(label(body, pal.fg2, 14f, maxLines = when (a.kind) { Kind.MESSAGE, Kind.GENERIC, Kind.NOTE -> 8; else -> 3 }),
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        if (a.kind == Kind.CALL && a.incoming && a.silenced) {
+            // 1.4.63: expanded ringing card states the silence
+            // plainly; Answer/Decline actions below stay live.
+            val sil = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            }
+            sil.addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_bell_off); setColorFilter(Colors.RED)
+            }, LinearLayout.LayoutParams(dp(14), dp(14)))
+            sil.addView(label("Silenced — still ringing", Colors.RED, 13f, bold = true).apply {
+                setPadding(dp(4), 0, 0, 0)
+            })
+            texts.addView(sil, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(2) })
         }
         header.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10); marginEnd = dp(6) })
 

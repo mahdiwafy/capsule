@@ -289,8 +289,8 @@ class MorphLogicTest {
      *  settle exact. */
     @Test fun landscapeVolumeMorphIsFrameContinuous() {
         // One spring for island + sidepill, portrait's values.
-        assertEquals(0.34f to 0.86f, MorphLogic.morphSpring(true))
-        assertEquals(0.28f to 0.92f, MorphLogic.morphSpring(false))
+        assertEquals(0.36f to 0.78f, MorphLogic.morphSpring(true))
+        assertEquals(0.30f to 0.84f, MorphLogic.morphSpring(false))
         data class Case(val fromW: Int, val fromH: Int, val toW: Int, val toH: Int)
         val cases = listOf(
             Case(89, 473, 189, 693),   // single open

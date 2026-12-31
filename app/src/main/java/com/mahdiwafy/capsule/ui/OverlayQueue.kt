@@ -186,7 +186,7 @@ internal fun IslandOverlay.bindBubble(
 internal fun IslandOverlay.bubbleOutDone() {
     if (!bubble.isVisible && !leftBubble.isVisible && bubbleW != 0) {
         bubbleW = 0
-        pillWrap.translationX = 0f
+        if (!dragActive) pillWrap.translationX = 0f
         if (!callLeftActive) { callLeftProg = 0f; leftBubble.translationX = 0f; updateCallLeftTouch() }
         for (host in listOf(bubble, leftBubble)) {
             (host.layoutParams as? FrameLayout.LayoutParams)?.let {
@@ -272,7 +272,7 @@ internal fun IslandOverlay.dismissAndAdvance(a: IslandActivity) {
  */
 internal fun IslandOverlay.sideLayoutSigOf(a: IslandActivity?): String =
     if (a == null) "-" else listOf(
-        a.id, a.kind, a.incoming, a.chronoBase > 0, a.countDown,
+        a.id, a.kind, a.incoming, a.silenced, a.chronoBase > 0, a.countDown,
         hideContent(a), a.actions.joinToString(",") { it.title },
         a.image != null, a.icon != null, a.tintIcon,
         // Letter avatar is drawn from the title: structural
@@ -283,7 +283,7 @@ internal fun IslandOverlay.sideLayoutSigOf(a: IslandActivity?): String =
 
 /** Everything about an activity that changes how it looks (not its Drawable objects, which are new on every post). */
 internal fun IslandOverlay.sigOf(a: IslandActivity?): String = if (a == null) "-" else listOf(
-    a.id, a.kind, a.title, a.text, a.lines.joinToString("\n"), a.compactText, a.progress, a.indeterminate, a.chronoBase, a.countDown, a.incoming, a.isPlaying,
+    a.id, a.kind, a.title, a.text, a.lines.joinToString("\n"), a.compactText, a.progress, a.indeterminate, a.chronoBase, a.countDown, a.incoming, a.silenced, a.isPlaying,
     a.accent, a.image?.let { imageSig(it) }, a.actions.joinToString(",") { it.title }, hideContent(a),
 ).joinToString("¦")
 

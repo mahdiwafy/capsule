@@ -22,7 +22,8 @@ internal fun IslandOverlay.applyBubble(host: FrameLayout, v: FloatArray) {
     // shifted ~bubbleW/2 right whenever one side had no circle —
     // the expanded card menceng kanan, compact text sliding behind
     // the camera. pillWrap.translationX stays 0 forever.
-    if (pillWrap.translationX != 0f) pillWrap.translationX = 0f
+    // 1.4.63: not while a swipe drag-follow owns the translation.
+    if (!dragActive && pillWrap.translationX != 0f) pillWrap.translationX = 0f
     applyBubblePositions()
 }
 
