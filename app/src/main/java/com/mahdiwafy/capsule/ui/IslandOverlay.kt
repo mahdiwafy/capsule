@@ -269,6 +269,7 @@ class IslandOverlay(
     internal val bubbleBadge = android.widget.TextView(ctx).tabularNums().apply {
         setTextColor(Color.WHITE); textSize = 9.5f; typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER; includeFontPadding = false
+        reserveWidth("+88", Gravity.CENTER)
         background = ContinuousDrawable(0xFF0A84FF.toInt(), dp(9f).toFloat()).apply { setStroke(dp(1.5f), Color.BLACK) }
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         isVisible = false
@@ -289,6 +290,7 @@ class IslandOverlay(
     internal val sideBadge = android.widget.TextView(ctx).tabularNums().apply {
         setTextColor(Color.WHITE); textSize = 9.5f; typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER; includeFontPadding = false
+        reserveWidth("+88", Gravity.CENTER)
         background = ContinuousDrawable(0xFF0A84FF.toInt(), dp(9f).toFloat()).apply { setStroke(dp(1.5f), Color.BLACK) }
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         isVisible = false
@@ -1120,6 +1122,20 @@ class IslandOverlay(
     internal val compactPaint = android.graphics.Paint().tabularNums().apply {
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         isAntiAlias = true
+    }
+
+    /** Digit-count reserve peak per activity id (1.4.68): a
+     *  countdown first seen at 1:30:00 keeps its "8:88:88" slot
+     *  after crossing to 59:59, so the pill never shrinks mid-run
+     *  either. Pruned to live ids in render(). */
+    internal val chronoReservePeak = mutableMapOf<String, String>()
+
+    override fun chronoReserve(a: IslandActivity): String {
+        val t = com.mahdiwafy.capsule.core.chronoReserveTemplate(a)
+        val old = chronoReservePeak[a.id]
+        val best = if (old != null && old.length > t.length) old else t
+        chronoReservePeak[a.id] = best
+        return best
     }
 
     internal var idleKey = ""

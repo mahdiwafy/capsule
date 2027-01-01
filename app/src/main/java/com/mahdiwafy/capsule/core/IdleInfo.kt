@@ -25,7 +25,10 @@ object IdleInfo {
     )
 
     /** What one side shows: a short text, an optional icon, and a colour hint. */
-    data class Cell(val text: String, val icon: Icon?, val warn: Boolean = false, val good: Boolean = false, val spoken: String = text)
+    /** [reserve]: full-format width template (1.4.68) so the cell
+     *  never shifts when the digit count changes (9:59 -> 10:00,
+     *  9% -> 100%, unread 9 -> 99+). Null = free text. */
+    data class Cell(val text: String, val icon: Icon?, val warn: Boolean = false, val good: Boolean = false, val spoken: String = text, val reserve: String? = null)
 
     enum class Icon { BATTERY, BOLT, ALARM, BELL, WIFI, MOBILE, OFFLINE }
 
@@ -34,13 +37,14 @@ object IdleInfo {
 
     fun cell(item: Item, n: Now): Cell? = when (item) {
         Item.NONE -> null
-        Item.TIME -> Cell(clock(n.hour, n.minute, n.is24h), null)
-        Item.DATE -> Cell("${n.weekday} ${n.day}", null)
+        Item.TIME -> Cell(clock(n.hour, n.minute, n.is24h), null, reserve = "88:88")
+        Item.DATE -> Cell("${n.weekday} ${n.day}", null, reserve = "${n.weekday} 88")
         Item.BATTERY -> if (n.battery !in 0..100) null else Cell("${n.battery}%", if (n.charging) Icon.BOLT else Icon.BATTERY,
             warn = n.battery <= 15 && !n.charging, good = n.charging,
-            spoken = "Battery ${n.battery} percent" + if (n.charging) ", charging" else "")
-        Item.ALARM -> n.alarm?.let { (h, m) -> Cell(clock(h, m, n.is24h), Icon.ALARM, spoken = "Alarm at ${clock(h, m, n.is24h)}") }
-        Item.UNREAD -> if (n.unread <= 0) null else Cell(if (n.unread > 99) "99+" else n.unread.toString(), Icon.BELL, spoken = "${n.unread} unread")
+            spoken = "Battery ${n.battery} percent" + if (n.charging) ", charging" else "",
+            reserve = PERCENT_RESERVE)
+        Item.ALARM -> n.alarm?.let { (h, m) -> Cell(clock(h, m, n.is24h), Icon.ALARM, spoken = "Alarm at ${clock(h, m, n.is24h)}", reserve = "88:88") }
+        Item.UNREAD -> if (n.unread <= 0) null else Cell(if (n.unread > 99) "99+" else n.unread.toString(), Icon.BELL, spoken = "${n.unread} unread", reserve = "88+")
         Item.NETWORK -> when (n.net) {
             Net.WIFI -> Cell("", Icon.WIFI, spoken = "Wi-Fi")
             Net.MOBILE -> Cell("", Icon.MOBILE, spoken = "Mobile data")

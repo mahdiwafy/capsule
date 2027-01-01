@@ -376,16 +376,17 @@ internal fun IslandOverlay.renderSide() {
     val contentSize = (geo.compactH * 0.74f).roundToInt()
     val trailingChild = trailingHost.getChildAt(0)
     val trailingExtent = when (trailingChild) {
-        // 1.4.56 fixed chrono slot: measure the widest template
-        // for the current magnitude ("88:88" / "8:88:88"), so
-        // digit changes (9:59 -> 10:00) never change the needed
-        // length and never retarget the morph.
+        // 1.4.56 fixed chrono slot, widened 1.4.68 to the full
+        // format reserve (count-up 8:88:88 from the first second,
+        // countdown peak-held magnitude, percent 888%), widest-
+        // digit measured: digit-count changes never change the
+        // needed length and never retarget the morph.
         is TextView -> minOf(maxOf(
             trailingChild.paint.measureText(trailingChild.text.toString()),
-            if (a.chronoBase > 0) trailingChild.paint.measureText(
-                if (trailingChild.text.count { it == ':' } >= 2)
-                    "8:88:88" else "88:88")
-            else 0f).roundToInt() + 1, dp(120))
+            (if (a.chronoBase > 0) chronoReserve(a)
+             else com.mahdiwafy.capsule.core.compactReserveTemplate(trailingChild.text))
+                ?.let { trailingChild.paint.reserveWidthPx(it).toFloat() } ?: 0f,
+            trailingChild.minWidth.toFloat()).roundToInt() + 1, dp(120))
         else -> trailingChild?.layoutParams?.width?.takeIf { it > 0 }
             ?: contentSize
     }
@@ -561,8 +562,10 @@ internal fun IslandOverlay.updateSideContentInPlace(a: IslandActivity): Boolean 
             } else {
                 val txt = if (hideContent(a)) (a.appLabel ?: "Message")
                     else (a.compactText ?: a.title)
-                val extent = minOf(
-                    trailing.paint.measureText(txt.toString()).roundToInt() + 1,
+                val extent = minOf(maxOf(
+                    trailing.paint.measureText(txt.toString()).roundToInt(),
+                    com.mahdiwafy.capsule.core.compactReserveTemplate(txt)
+                        ?.let { trailing.paint.reserveWidthPx(it) } ?: 0) + 1,
                     dp(120))
                 val contentSize = (geo.compactH * 0.74f).roundToInt()
                 val lengthCap = (geo.screenH - dp(16) - (geo.compactH + dp(8)))

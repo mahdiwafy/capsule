@@ -15,6 +15,7 @@ import com.mahdiwafy.capsule.core.ai.CatchUp.State
 import com.mahdiwafy.capsule.core.ai.CatchUp.Step
 import com.mahdiwafy.capsule.core.ai.SmartInbox
 import com.mahdiwafy.capsule.ui.hig.Hig
+import com.mahdiwafy.capsule.ui.reserveWidth
 
 /**
  * The Catch Me Up sheet (HIG modal sheet): a grabber, Cancel on the leading side while it works,
@@ -82,7 +83,11 @@ class CatchUpSheet(
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         head.addView(now)
-        elapsedView = hig.text(elapsedText(w), Hig.Style.SUBHEAD, hig.secondary).apply { gravity = Gravity.CENTER; setPadding(0, hig.dp(4), 0, 0) }
+        // Reserve "88 min 88 s" end-aligned (1.4.68): the centred
+        // block keeps one width from 9 s to 10 min 59 s.
+        elapsedView = hig.text(elapsedText(w), Hig.Style.SUBHEAD, hig.secondary).apply {
+            setPadding(0, hig.dp(4), 0, 0); reserveWidth("88 min 88 s")
+        }
         head.addView(elapsedView)
         body.addView(head, hig.mp())
 

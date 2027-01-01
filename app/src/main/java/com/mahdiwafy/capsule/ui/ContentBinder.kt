@@ -24,7 +24,10 @@ import com.mahdiwafy.capsule.core.Colors
 import com.mahdiwafy.capsule.core.IslandAction
 import com.mahdiwafy.capsule.core.IslandActivity
 import com.mahdiwafy.capsule.core.Kind
+import com.mahdiwafy.capsule.core.chronoReserveTemplate
 import com.mahdiwafy.capsule.core.chronoText
+import com.mahdiwafy.capsule.core.clockReserveTemplate
+import com.mahdiwafy.capsule.core.compactReserveTemplate
 import com.mahdiwafy.capsule.core.formatClock
 
 /** Builds the compact (pill) and expanded (card) content for an activity. */
@@ -49,6 +52,11 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         fun toolLongPress(id: String) {}
         /** A row in the "all activities" list was tapped. */
         fun stackPick(id: String) {}
+        /** Full-format width template for this chrono (1.4.68
+         *  digit-count reserve). The overlay peak-holds it per
+         *  activity id so a countdown crossing an hour/minute
+         *  magnitude never shrinks the pill. */
+        fun chronoReserve(a: IslandActivity): String = chronoReserveTemplate(a)
     }
 
     enum class MediaCmd { PREV, TOGGLE, NEXT }
@@ -113,7 +121,11 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             }
             a.chronoBase > 0 -> {
                 val tv = label(chronoText(a), a.accent, 14f, bold = true).apply {
-                    tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    tag = "morph-title"
+                    // 1.4.68: reserve the full format (call/stopwatch
+                    // 8:88:88, timer 88:88+) end-aligned, so digit
+                    // count changes never resize the pill.
+                    reserveWidth(host.chronoReserve(a))
                 }
                 val adjust = trailingChronoInkAdjust
                 val initialBearing = InkBounds.textRightBearingPx(tv)
@@ -132,6 +144,8 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 }
                 label(txt, color, 13f, bold = true).apply {
                     tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    // Charging/battery percent etc: reserve 888%.
+                    compactReserveTemplate(txt)?.let { reserveWidth(it) }
                 }.also { right.addView(it, trailingParams()) }
             }
         }
@@ -182,7 +196,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             }
             a.chronoBase > 0 -> {
                 val tv = label(chronoText(a), a.accent, 14f, bold = true).apply {
-                    tag = "morph-title"; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    tag = "morph-title"; reserveWidth(host.chronoReserve(a))
                 }
                 val adjust = trailingChronoInkAdjust
                 val initialBearing = InkBounds.textRightBearingPx(tv)
@@ -198,6 +212,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             else -> notchTrailingText(a, hidden)?.let { txt ->
                 label(txt, a.accent, 13f, bold = true).apply {
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    compactReserveTemplate(txt)?.let { reserveWidth(it) }
                 }.also { right.addView(it, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                     Gravity.END or Gravity.CENTER_VERTICAL)) }
@@ -459,10 +474,13 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
             )
             a.chronoBase > 0 -> {
                 val tv = label(chronoText(a), a.accent, 24f, bold = true)
+                    .reserveWidth(host.chronoReserve(a))
                 host.addTicker { tv.text = chronoText(a) }
                 header.addView(tv)
             }
-            a.kind == Kind.PROGRESS && a.progress >= 0 -> header.addView(label("${(a.progress * 100).toInt()}%", a.accent, 20f, bold = true))
+            a.kind == Kind.PROGRESS && a.progress >= 0 -> header.addView(
+                label("${(a.progress * 100).toInt()}%", a.accent, 20f, bold = true)
+                    .reserveWidth(com.mahdiwafy.capsule.core.PERCENT_RESERVE))
             a.image != null && !a.image.isRecycled && a.icon != null && !a.tintIcon -> header.addView(
                 ImageView(ctx).apply { setImageDrawable(a.icon.copy()) }, LinearLayout.LayoutParams(dp(20), dp(20))
             )
@@ -533,6 +551,12 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
                 }
                 pos = pos.coerceIn(0, dur)
                 bar.progress = pos.toFloat() / dur
+                // Reserve the track's full magnitude (88:88 min,
+                // 8:88:88 for hour-long) so 9:59 -> 10:00 and the
+                // remaining countdown never shift the row.
+                val tpl = clockReserveTemplate(dur)
+                elapsed.reserveWidth(tpl, Gravity.START)
+                remain.reserveWidth("-$tpl")
                 elapsed.text = formatClock(pos)
                 remain.text = "-" + formatClock(dur - pos)
             }
@@ -902,6 +926,9 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         }
         if (c.text.isNotEmpty()) row.addView(label(c.text, color, 13f, bold = true).apply {
             if (c.icon != null) setPadding(dp(3), 0, 0, 0)
+            // Full-format slot (88:88 / 888% / 88+), end-aligned on
+            // the trailing side, start-aligned leading.
+            c.reserve?.let { reserveWidth(it, if (alignEnd) Gravity.END else Gravity.START) }
         })
         return row
     }

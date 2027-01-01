@@ -131,3 +131,61 @@ fun chronoText(a: IslandActivity): String {
     val now = System.currentTimeMillis()
     return formatClock(if (a.countDown) a.chronoBase - now else now - a.chronoBase)
 }
+
+/**
+ * Digit-count reserve (1.4.68, Wafy 2027-01-01 21:19 "kok masih
+ * sama aja? kamu antisipasi sampai berapa digit?"): tnum only
+ * equalises the advance PER digit — on Wafy's phones Roboto's
+ * digits are already tabular (1151/2048 em regular, 1175 bold,
+ * measured from the pulled S22+/A51 fonts), so 1.4.67 changed
+ * nothing visible. The pill still resized when the digit COUNT
+ * changed (9:59 -> 10:00, 9% -> 100%). So every changing number
+ * now reserves the width of its full format up front, end-aligned
+ * inside the slot; these are the templates (8 = widest-digit
+ * placeholder, re-measured with the real widest digit at runtime
+ * in case a font ignores tnum):
+ *  - count-up chrono (active call, stopwatch, recording): the
+ *    full h:mm:ss format "8:88:88" from the first second (5
+ *    digits; a 10th hour grows it once to "88:88:88", 6 digits).
+ *  - countdown (timer): remaining only shrinks, so reserve its
+ *    current magnitude, minimum "88:88" (4 digits, covers
+ *    10:00 -> 9:59), "8:88:88" from 1h, "88:88:88" from 10h.
+ *    The overlay peak-holds the template per activity id so
+ *    crossing 1:00:00 -> 59:59 never shrinks the pill either.
+ *  - percent (charging/battery/progress): "888%" (3 digits).
+ *  - media elapsed/remaining: the track duration's magnitude,
+ *    minimum "88:88".
+ */
+fun clockReserveTemplate(ms: Long): String {
+    val total = (ms.coerceAtLeast(0) + 500) / 1000
+    return when {
+        total >= 360_000 -> "88:88:88" // >= 100h: formatClock grows too
+        total >= 36_000 -> "88:88:88"
+        total >= 3_600 -> "8:88:88"
+        else -> "88:88"
+    }
+}
+
+fun chronoReserveTemplate(a: IslandActivity, now: Long = System.currentTimeMillis()): String =
+    if (a.countDown) clockReserveTemplate(a.chronoBase - now)
+    else if (now - a.chronoBase >= 36_000_000L) "88:88:88" else "8:88:88"
+
+const val PERCENT_RESERVE = "888%"
+
+/**
+ * Reserve template for a compact trailing label whose format we
+ * know (charging/battery percent, a clock, a bare count), or
+ * null for free text (names, amounts, ETA from other apps —
+ * unbounded, ellipsizes in its slot as before).
+ */
+fun compactReserveTemplate(text: CharSequence?): String? {
+    val t = text?.toString()?.trim() ?: return null
+    return when {
+        t.matches(Regex("""\d{1,3}%""")) -> PERCENT_RESERVE
+        t.matches(Regex("""\d+:\d{2}""")) -> "88:88"
+        t.matches(Regex("""\d+:\d{2}:\d{2}""")) ->
+            if (t.substringBefore(':').length >= 2) "88:88:88" else "8:88:88"
+        t.matches(Regex("""\+?\d{1,2}""")) -> if (t.startsWith("+")) "+88" else "88"
+        else -> null
+    }
+}

@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mahdiwafy.capsule.core.modules.ModuleRegistry
 import com.mahdiwafy.capsule.ui.hig.Hig
+import com.mahdiwafy.capsule.ui.reserveWidth
 import com.mahdiwafy.capsule.ui.tabularNums
 import com.mahdiwafy.capsule.ui.hig.Sheet
 import java.text.SimpleDateFormat
@@ -162,7 +163,8 @@ class WeatherActivity : AppCompatActivity() {
                 setImageResource(Weather.skyIcon(c.sky, h.isDay)); setColorFilter(Weather.skyColor(c.sky, h.isDay))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(hig.dp(26), hig.dp(26)).apply { topMargin = hig.dp(6); bottomMargin = hig.dp(2) })
-            col.addView(hig.text(if (h.rainChance >= 20) "${h.rainChance}%" else " ", Hig.Style.CAPTION_BOLD, hig.blue))
+            col.addView(hig.text(if (h.rainChance >= 20) "${h.rainChance}%" else " ", Hig.Style.CAPTION_BOLD, hig.blue)
+                .reserveWidth("888%", Gravity.CENTER))
             col.addView(hig.text(Weather.temp(this, h.tempC), Hig.Style.HEADLINE))
             col.contentDescription = "$label, ${c.text}, ${Weather.temp(this, h.tempC)}" + if (h.rainChance >= 20) ", ${h.rainChance}% chance of rain" else ""
             strip.addView(col)

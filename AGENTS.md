@@ -43,7 +43,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Preview kustomisasi di punch hole asli | `ui/OverlayPreview.kt`, `core/CustomizePreview.kt` |
 | Corner 1.4.50 (kapsul = circular persis setengah lingkaran; kartu/tombol non-kapsul = blend continuous Apple extent 1,2r inset diagonal = circular; nested konsentris = luar - padding; strip 80x30 r15 setengah lingkaran (1.4.51)) | `core/CornerRadius.kt` (murni) + `ui/ContinuousCorner.kt` (path/drawable/Material treatment) |
 | Warna/opacity/outline/idle pill | `ui/OverlayLook.kt`, `ui/Theme.kt` |
-| Tabular numbers semua angka (tnum 1.4.67) | `ui/TabularNums.kt` (satu sumber; funnel Hig/ContentBinder/IslandPreview + Paint ukur/draw) |
+| Tabular numbers + reserve lebar format penuh (1.4.67/68) | `ui/TabularNums.kt` (tnum + `reserveWidth`) + template `core/Model.kt` (`chronoReserveTemplate`/`compactReserveTemplate`) |
 | Tools panel, weather/agenda/inbox card, digest, inline input, launch | `ui/OverlayActions.kt` |
 | Background pill/notch (drawable morph) | `ui/OverlayDrawables.kt` |
 | State + view + lifecycle overlay (attach/detach) | `ui/IslandOverlay.kt` — **jangan tambah logika fitur di sini** |
@@ -226,6 +226,20 @@ package + baris registrasinya.
   mengukur/menggambar teks (compactPaint, volume strip, letter avatar)
   tnum yang sama — angka berubah (timer/countdown/charging %/progress/
   media/panel/slider/badge) tidak boleh berubah lebar digit 1 vs 8.
+- Reserve digit-count (1.4.68, Wafy "kok masih sama aja? antisipasi
+  sampai berapa digit?"): tnum saja NOL efek di HP Wafy (digit Roboto
+  S22+/A51 sudah tabular 1151/2048em, bold 1175 — ukur font asli);
+  jitter-nya jumlah digit. Angka berubah WAJIB reserve lebar format
+  penuh end-aligned via `reserveWidth(template)` (diukur digit
+  terlebar, tahan font yang abaikan tnum): count-up call/stopwatch/
+  recording `8:88:88` sejak detik pertama, countdown timer magnitudo
+  sisa min `88:88` + peak-hold per id (tidak menyusut lewati jam),
+  persen charging/battery/progress `888%`, media elapsed/remaining
+  magnitudo durasi track min `88:88`, idle jam/alarm `88:88` baterai
+  `888%` unread `88+` tanggal hari 2 digit, slider value template
+  nilai max range, catch-up `88 min 88 s`, badge `+88`, hujan `888%`.
+  Ukuran pill/notch/sidepill dari template reserve, BUKAN teks saat
+  ini. Teks bebas app lain (nama/amount/ETA) tidak di-reserve.
 - Dieliminasi, jangan tambahkan lagi: OTP extraction, tools duplikat QS,
   plugin eksternal/APK terpisah, halo/blur, nama "Poni" di UI (notch),
   call mengunci island, slider pill besar.

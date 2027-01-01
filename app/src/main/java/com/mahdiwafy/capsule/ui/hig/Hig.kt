@@ -23,6 +23,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.mahdiwafy.capsule.R
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.mahdiwafy.capsule.ui.reserveWidth
 import com.mahdiwafy.capsule.ui.tabularNums
 import com.google.android.material.slider.Slider
 
@@ -316,7 +317,11 @@ class Hig(val ctx: Context) {
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(text(title, Style.BODY, lines = 1), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val snapped = SliderLogic.snap(value, from, to, step)
-        val v = text(format(snapped), Style.BODY, secondary, lines = 1)
+        // Reserve the widest value the range can show (1.4.68):
+        // dragging 9 -> 10 -> 100 must not nudge the title.
+        val tpl = listOf(format(from), format(to))
+            .maxByOrNull { it.length }!!.map { if (it.isDigit()) '8' else it }.joinToString("")
+        val v = text(format(snapped), Style.BODY, secondary, lines = 1).reserveWidth(tpl)
         head.addView(v)
         box.addView(head)
         box.addView(Slider(ctx).apply {

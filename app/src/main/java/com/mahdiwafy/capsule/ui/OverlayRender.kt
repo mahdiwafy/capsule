@@ -22,7 +22,22 @@ internal fun IslandOverlay.measureCompactText(text: CharSequence, sp: Float): In
     return kotlin.math.ceil(compactPaint.measureText(text.toString())).toInt()
 }
 
+/** Width of a full-format reserve template (1.4.68), widest-digit
+ *  measured so it holds even if the font ignores tnum. This —
+ *  not the current text — sizes the pill for changing numbers. */
+internal fun IslandOverlay.measureCompactReserve(template: String, sp: Float): Int {
+    compactPaint.textSize = android.util.TypedValue.applyDimension(
+        android.util.TypedValue.COMPLEX_UNIT_SP, sp, ctx.resources.displayMetrics)
+    return compactPaint.reserveWidthPx(template)
+}
+
 internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?) {
+    // 1.4.68: forget reserve peaks of activities that left.
+    if (chronoReservePeak.isNotEmpty()) {
+        val live = stack.all.mapTo(HashSet()) { it.id }
+        a?.let { live += it.id }
+        chronoReservePeak.keys.retainAll(live)
+    }
     val privacyNow = previewActive ||
         (prefs.fPrivacyDots && (IslandRepository.cameraInUse.value || IslandRepository.micInUse.value))
     // Queue circles around the displayed activity: next on the right, previous on
@@ -334,11 +349,17 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                 val trailingW = when {
                     act.kind == Kind.MEDIA -> (avatarPx * 0.85f).roundToInt()
                     act.kind == Kind.PROGRESS -> (avatarPx * 0.8f).roundToInt()
-                    act.chronoBase > 0 -> measureCompactText(
-                        com.mahdiwafy.capsule.core.chronoText(act), 14f)
-                    else -> minOf(measureCompactText(
-                        if (hidden) (act.appLabel ?: "Message")
-                        else (act.compactText ?: act.title), 13f), dp(120))
+                    // 1.4.68: size by the reserved full format, not
+                    // today's digit count (9:59 pill == 10:00 pill;
+                    // call/stopwatch reserve 8:88:88 from second 1).
+                    act.chronoBase > 0 -> measureCompactReserve(chronoReserve(act), 14f)
+                    else -> {
+                        val txt = if (hidden) (act.appLabel ?: "Message")
+                            else (act.compactText ?: act.title)
+                        val tpl = com.mahdiwafy.capsule.core.compactReserveTemplate(txt)
+                        if (tpl != null) measureCompactReserve(tpl, 13f)
+                        else minOf(measureCompactText(txt, 13f), dp(120))
+                    }
                 }
                 rightNeed = sidePad + trailingW
                 val notchLogoPx = (g.compactH * 0.62f).roundToInt()
@@ -347,7 +368,11 @@ internal fun IslandOverlay.render(target: IslandOverlay.Mode, a: IslandActivity?
                     act.kind == Kind.PROGRESS -> (notchLogoPx * 0.8f).roundToInt()
                     act.chronoBase > 0 -> trailingW
                     else -> ContentBinder.notchTrailingText(act, hidden)
-                        ?.let { measureCompactText(it, 13f) } ?: 0
+                        ?.let { txt ->
+                            com.mahdiwafy.capsule.core.compactReserveTemplate(txt)
+                                ?.let { measureCompactReserve(it, 13f) }
+                                ?: measureCompactText(txt, 13f)
+                        } ?: 0
                 }
                 if (act.kind == Kind.MEDIA || act.kind == Kind.PROGRESS ||
                     act.chronoBase > 0) fixedEach = maxOf(avatarPx, trailingW)

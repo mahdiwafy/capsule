@@ -56,4 +56,31 @@ class TabularNumsTest {
         assertEquals(paint.measureText("11%"), paint.measureText("88%"), 0.01f)
         assert(abs(paint.measureText("1:11") - paint.measureText("8:88")) < 0.01f)
     }
+
+    @Test fun reserveSlotFitsEveryDigitCountVariant() {
+        // 1.4.68: the reserved slot must fit the widest rendering
+        // of every digit-count stage, end-aligned, so the pill
+        // width (sized from the template) never changes mid-run.
+        val tv = TextView(ctx).tabularNums().apply {
+            typeface = Typeface.DEFAULT_BOLD; textSize = 14f
+        }
+        tv.reserveWidth("8:88:88")
+        for (t in listOf("0:01", "9:59", "10:00", "59:59", "1:00:00", "8:88:88"))
+            assert(tv.minWidth >= tv.paint.measureText(t).toInt()) { "$t wider than slot" }
+        assertEquals(android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL, tv.gravity)
+        val pct = TextView(ctx).tabularNums().apply {
+            typeface = Typeface.DEFAULT_BOLD; textSize = 13f
+        }
+        pct.reserveWidth("888%")
+        for (t in listOf("9%", "64%", "100%"))
+            assert(pct.minWidth >= pct.paint.measureText(t).toInt()) { "$t wider than slot" }
+        // Widest-digit measurement: slot >= any single-digit swap,
+        // even if a font ignored tnum and digits were proportional.
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.DEFAULT_BOLD; textSize = 56f
+        }
+        val slot = paint.reserveWidthPx("88:88")
+        for (d in '0'..'9')
+            assert(slot >= paint.measureText("$d$d:$d$d").toInt()) { "digit $d wider than slot" }
+    }
 }
