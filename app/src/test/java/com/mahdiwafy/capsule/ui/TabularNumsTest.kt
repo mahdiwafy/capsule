@@ -83,4 +83,69 @@ class TabularNumsTest {
         for (d in '0'..'9')
             assert(slot >= paint.measureText("$d$d:$d$d").toInt()) { "digit $d wider than slot" }
     }
+
+    @Test fun forcedDigitSlotsPixelIdenticalForEveryDigit() {
+        // 1.4.69 (Wafy 21:32: "one different width vs others"):
+        // advances were already equal on his FlipFonts, ink was
+        // not, and the per-digit ink bearing translated the whole
+        // label. Now every digit renders in a forced slot: layout
+        // width, slot size and colon position pixel-identical.
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.DEFAULT_BOLD; textSize = 56f
+        }
+        val slot = paint.digitSlotPx()
+        for (d in '0'..'9') {
+            assertEquals(slot, FixedDigitSpan().getSize(paint, d.toString(), 0, 1, null))
+            assertEquals(paint.fixedDigitsWidthPx("0:00"),
+                paint.fixedDigitsWidthPx("0:0$d"), 0.001f)
+            assertEquals(paint.fixedDigitsWidthPx("888%"),
+                paint.fixedDigitsWidthPx("$d$d$d%"), 0.001f)
+        }
+        // Rendered: same measured width, colon ink in same columns.
+        fun render(t: String): Pair<Int, List<Int>> {
+            val tv = TextView(ctx).tabularNums().apply {
+                typeface = Typeface.DEFAULT_BOLD; textSize = 56f
+                setTextColor(0xFF000000.toInt()); includeFontPadding = false
+            }
+            tv.fixedDigits()
+            tv.text = t
+            tv.measure(android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED),
+                android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+            tv.layout(0, 0, tv.measuredWidth, tv.measuredHeight)
+            val bmp = android.graphics.Bitmap.createBitmap(
+                tv.measuredWidth, tv.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+            tv.draw(android.graphics.Canvas(bmp))
+            val colonCols = mutableListOf<Int>()
+            val tvSlot = tv.paint.digitSlotPx()
+            val colonX0 = tvSlot
+            val colonX1 = tvSlot + tv.paint.measureText(":").toInt() + 2
+            for (x in colonX0 until colonX1) {
+                var ink = false
+                for (y in 0 until bmp.height)
+                    if ((bmp.getPixel(x, y) ushr 24) > 32) { ink = true; break }
+                if (ink) colonCols += x
+            }
+            return tv.measuredWidth to colonCols
+        }
+        val base = render("0:00")
+        for (d in '0'..'9') {
+            val r = render("0:1$d")
+            assertEquals("width digit $d", base.first, r.first)
+            assertEquals("colon cols digit $d", base.second, r.second)
+        }
+        // Ticker path: reserveWidth installs the watcher, so a
+        // plain setText per second comes back spanned.
+        val tv = TextView(ctx).tabularNums().apply {
+            typeface = Typeface.DEFAULT_BOLD; textSize = 14f
+        }
+        tv.reserveWidth("8:88:88")
+        tv.text = "0:11"
+        val spanned = tv.text as android.text.Spanned
+        assertEquals(3, spanned.getSpans(0, spanned.length, FixedDigitSpan::class.java).size)
+        // Bearing constant: ink adjust delta is 0 for every digit.
+        val bearings = ('0'..'9').map { d ->
+            tv.text = "0:1$d"; InkBounds.textRightBearingPx(tv)
+        }
+        assertEquals("bearings $bearings", 1, bearings.toSet().size)
+    }
 }

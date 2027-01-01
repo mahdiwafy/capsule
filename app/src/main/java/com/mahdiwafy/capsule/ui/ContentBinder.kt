@@ -359,12 +359,12 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun ellipsizeTrailingToSlot(tv: TextView, slotWidthPx: Int): Boolean {
         val text = tv.text?.toString().orEmpty()
         if (text.isEmpty() || slotWidthPx <= 0) return false
-        if (tv.paint.measureText(text) <= slotWidthPx) return false
+        if (tv.paint.fixedDigitsWidthPx(text) <= slotWidthPx) return false
         val ellipsis = "\u2026"
         var lo = 0; var hi = text.length
         while (lo < hi) {
             val mid = (lo + hi + 1) / 2
-            if (tv.paint.measureText(text.substring(0, mid) + ellipsis) <= slotWidthPx) lo = mid
+            if (tv.paint.fixedDigitsWidthPx(text.substring(0, mid) + ellipsis) <= slotWidthPx) lo = mid
             else hi = mid - 1
         }
         var cut = lo

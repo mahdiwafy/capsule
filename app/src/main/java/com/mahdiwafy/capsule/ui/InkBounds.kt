@@ -58,10 +58,15 @@ internal object InkBounds {
         }
     }
 
-    /** Right side bearing: advance width minus ink right edge. */
+    /** Right side bearing: advance width minus ink right edge.
+     *  1.4.69: a trailing digit reports the CONSTANT slot
+     *  bearing — the old per-digit bearing (1 ink sits far
+     *  inside its advance) made the ticker translate the whole
+     *  chrono label every second, which was the movement. */
     fun textRightBearingPx(tv: TextView): Int {
         val text = tv.text?.toString().orEmpty()
         if (text.isEmpty()) return 0
+        if (text.last().isDigit()) return tv.paint.digitSlotBearingPx()
         val bounds = Rect()
         tv.paint.getTextBounds(text, 0, text.length, bounds)
         return (tv.paint.measureText(text) - bounds.right).roundToInt()
@@ -71,6 +76,7 @@ internal object InkBounds {
     fun textLeftBearingPx(tv: TextView): Int {
         val text = tv.text?.toString().orEmpty()
         if (text.isEmpty()) return 0
+        if (text.first().isDigit()) return tv.paint.digitSlotBearingPx()
         val bounds = Rect()
         tv.paint.getTextBounds(text, 0, text.length, bounds)
         return bounds.left

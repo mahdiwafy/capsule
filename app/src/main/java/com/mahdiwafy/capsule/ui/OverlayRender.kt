@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 internal fun IslandOverlay.measureCompactText(text: CharSequence, sp: Float): Int {
     compactPaint.textSize = android.util.TypedValue.applyDimension(
         android.util.TypedValue.COMPLEX_UNIT_SP, sp, ctx.resources.displayMetrics)
-    return kotlin.math.ceil(compactPaint.measureText(text.toString())).toInt()
+    return kotlin.math.ceil(compactPaint.fixedDigitsWidthPx(text)).toInt() // 1.4.69 forced digit slots
 }
 
 /** Width of a full-format reserve template (1.4.68), widest-digit

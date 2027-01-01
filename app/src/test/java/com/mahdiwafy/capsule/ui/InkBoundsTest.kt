@@ -64,11 +64,13 @@ class InkBoundsTest {
             PillGeometryLogic.inkCompensatedInsetPx(endMargin, leadInk), leadInk))
         assertEquals(endMargin, PillGeometryLogic.visualInkMarginPx(
             PillGeometryLogic.inkCompensatedInsetPx(endMargin, trailInk), trailInk))
-        // Digit bearings differ ('1' vs '8'): the chrono ticker
-        // delta is exactly this difference.
+        // 1.4.69: digit bearing is the CONSTANT slot bearing
+        // ('1' == '8'), so the chrono ticker ink-adjust delta is
+        // 0 and the label never translates per second — the old
+        // per-digit delta was itself the visible movement.
         tv.text = "1:01"; val b1 = InkBounds.textRightBearingPx(tv)
         tv.text = "1:08"; val b8 = InkBounds.textRightBearingPx(tv)
         println("INK bearing1Px=$b1 bearing8Px=$b8")
-        assertTrue(b1 > b8)
+        assertEquals(b1, b8)
     }
 }

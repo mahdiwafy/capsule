@@ -164,7 +164,7 @@ class VolumeStripView(ctx: Context) : View(ctx) {
                            label: String) {
         val iconSize = context.dp(18)
         val gap = context.dp(6).toFloat()
-        val textW = textPaint.measureText(label)
+        val textW = textPaint.fixedDigitsWidthPx(label)
         val total = iconSize + gap + textW
         val startX = r.centerX() - total / 2f
         val cy = r.centerY()
@@ -176,8 +176,8 @@ class VolumeStripView(ctx: Context) : View(ctx) {
             it.draw(canvas)
         }
         val fm = textPaint.fontMetrics
-        canvas.drawText(label, startX + iconSize + gap,
-            cy - (fm.ascent + fm.descent) / 2f, textPaint)
+        textPaint.drawFixedDigits(canvas, label, startX + iconSize + gap,
+            cy - (fm.ascent + fm.descent) / 2f)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

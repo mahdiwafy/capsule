@@ -382,7 +382,7 @@ internal fun IslandOverlay.renderSide() {
         // digit measured: digit-count changes never change the
         // needed length and never retarget the morph.
         is TextView -> minOf(maxOf(
-            trailingChild.paint.measureText(trailingChild.text.toString()),
+            trailingChild.paint.fixedDigitsWidthPx(trailingChild.text),
             (if (a.chronoBase > 0) chronoReserve(a)
              else com.mahdiwafy.capsule.core.compactReserveTemplate(trailingChild.text))
                 ?.let { trailingChild.paint.reserveWidthPx(it).toFloat() } ?: 0f,
@@ -563,7 +563,7 @@ internal fun IslandOverlay.updateSideContentInPlace(a: IslandActivity): Boolean 
                 val txt = if (hideContent(a)) (a.appLabel ?: "Message")
                     else (a.compactText ?: a.title)
                 val extent = minOf(maxOf(
-                    trailing.paint.measureText(txt.toString()).roundToInt(),
+                    trailing.paint.fixedDigitsWidthPx(txt).roundToInt(),
                     com.mahdiwafy.capsule.core.compactReserveTemplate(txt)
                         ?.let { trailing.paint.reserveWidthPx(it) } ?: 0) + 1,
                     dp(120))
