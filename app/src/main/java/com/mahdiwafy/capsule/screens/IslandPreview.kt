@@ -16,6 +16,7 @@ import com.mahdiwafy.capsule.core.IslandActivity
 import com.mahdiwafy.capsule.core.IslandRepository
 import com.mahdiwafy.capsule.core.Prefs
 import com.mahdiwafy.capsule.ui.Themes
+import com.mahdiwafy.capsule.ui.tabularNums
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -63,7 +64,7 @@ class IslandPreview(
         render()
     }
 
-    private fun label(t: CharSequence?, sp: Float, color: Int, bold: Boolean = false) = TextView(context).apply {
+    private fun label(t: CharSequence?, sp: Float, color: Int, bold: Boolean = false) = TextView(context).tabularNums().apply {
         text = t; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         if (bold) typeface = Typeface.DEFAULT_BOLD

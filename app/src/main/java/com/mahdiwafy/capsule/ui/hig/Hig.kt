@@ -23,6 +23,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.mahdiwafy.capsule.R
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.mahdiwafy.capsule.ui.tabularNums
 import com.google.android.material.slider.Slider
 
 /**
@@ -122,7 +123,7 @@ class Hig(val ctx: Context) {
         CAPTION(12f, 400), CAPTION_BOLD(12f, 600)
     }
 
-    fun text(t: CharSequence?, style: Style = Style.BODY, color: Int = label, lines: Int = Int.MAX_VALUE) = TextView(ctx).apply {
+    fun text(t: CharSequence?, style: Style = Style.BODY, color: Int = label, lines: Int = Int.MAX_VALUE) = TextView(ctx).tabularNums().apply {
         text = t; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, style.sp)
         typeface = when {
             style.weight >= 700 -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -428,7 +429,7 @@ class Hig(val ctx: Context) {
 
     // ---- buttons ----
 
-    fun primary(t: String, onClick: () -> Unit) = TextView(ctx).apply {
+    fun primary(t: String, onClick: () -> Unit) = TextView(ctx).tabularNums().apply {
         text = t; setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.CENTER
         minHeight = dp(52); setPadding(dp(16), dp(13), dp(16), dp(13))
@@ -436,7 +437,7 @@ class Hig(val ctx: Context) {
         setOnClickListener { onClick() }; isClickable = true
     }
 
-    fun link(t: String, style: Style = Style.BODY, onClick: () -> Unit) = TextView(ctx).apply {
+    fun link(t: String, style: Style = Style.BODY, onClick: () -> Unit) = TextView(ctx).tabularNums().apply {
         text = t; setTextColor(blue); setTextSize(TypedValue.COMPLEX_UNIT_SP, style.sp)
         gravity = Gravity.CENTER; minHeight = dp(32); minWidth = dp(48); setPadding(dp(8), 0, dp(8), 0)
         background = ripple(null, 8); setOnClickListener { onClick() }; isClickable = true

@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.mahdiwafy.capsule.core.modules.ModuleRegistry
 import com.mahdiwafy.capsule.ui.hig.Hig
+import com.mahdiwafy.capsule.ui.tabularNums
 import com.mahdiwafy.capsule.ui.hig.Sheet
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -237,7 +238,7 @@ class WeatherActivity : AppCompatActivity() {
     }
 
     private fun search() {
-        val input = EditText(this).apply {
+        val input = EditText(this).tabularNums().apply {
             hint = "City or town"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             imeOptions = EditorInfo.IME_ACTION_SEARCH; isSingleLine = true
         }

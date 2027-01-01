@@ -57,7 +57,7 @@ class VolumeStripView(ctx: Context) : View(ctx) {
     var onSwipe: ((Float, Float) -> Unit)? = null
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).tabularNums().apply {
         color = Color.WHITE
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.LEFT

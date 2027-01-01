@@ -43,6 +43,7 @@ Semua path relatif ke `app/src/main/java/com/mahdiwafy/capsule/`.
 | Preview kustomisasi di punch hole asli | `ui/OverlayPreview.kt`, `core/CustomizePreview.kt` |
 | Corner 1.4.50 (kapsul = circular persis setengah lingkaran; kartu/tombol non-kapsul = blend continuous Apple extent 1,2r inset diagonal = circular; nested konsentris = luar - padding; strip 80x30 r15 setengah lingkaran (1.4.51)) | `core/CornerRadius.kt` (murni) + `ui/ContinuousCorner.kt` (path/drawable/Material treatment) |
 | Warna/opacity/outline/idle pill | `ui/OverlayLook.kt`, `ui/Theme.kt` |
+| Tabular numbers semua angka (tnum 1.4.67) | `ui/TabularNums.kt` (satu sumber; funnel Hig/ContentBinder/IslandPreview + Paint ukur/draw) |
 | Tools panel, weather/agenda/inbox card, digest, inline input, launch | `ui/OverlayActions.kt` |
 | Background pill/notch (drawable morph) | `ui/OverlayDrawables.kt` |
 | State + view + lifecycle overlay (attach/detach) | `ui/IslandOverlay.kt` — **jangan tambah logika fitur di sini** |
@@ -219,6 +220,12 @@ package + baris registrasinya.
   Tidak ada setting Width % / Circle size (dihapus, jangan hidupkan lagi).
 - Animasi Apple: cepat di awal, lambat di akhir, smooth bahkan di A51.
   Panel satu halaman tanpa scroll, info kiri slider kanan.
+- Tabular numbers (1.4.67, Wafy dari reel mutazdotdev): semua TextView
+  (termasuk MaterialButton/Chip/EditText) `fontFeatureSettings = "tnum"`
+  via `ui/TabularNums.kt` di funnel konstruksinya, dan Paint yang
+  mengukur/menggambar teks (compactPaint, volume strip, letter avatar)
+  tnum yang sama — angka berubah (timer/countdown/charging %/progress/
+  media/panel/slider/badge) tidak boleh berubah lebar digit 1 vs 8.
 - Dieliminasi, jangan tambahkan lagi: OTP extraction, tools duplikat QS,
   plugin eksternal/APK terpisah, halo/blur, nama "Poni" di UI (notch),
   call mengunci island, slider pill besar.

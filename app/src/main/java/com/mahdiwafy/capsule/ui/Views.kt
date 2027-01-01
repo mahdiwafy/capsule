@@ -189,7 +189,7 @@ class SpringMotion(
 fun letterAvatar(name: CharSequence?, color: Int, size: Int): Bitmap {
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).tabularNums().apply { this.color = color }
     c.drawCircle(size / 2f, size / 2f, size / 2f, p)
     val letter = name?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
     p.color = Color.WHITE

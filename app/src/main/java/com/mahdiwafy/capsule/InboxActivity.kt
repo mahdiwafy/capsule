@@ -29,6 +29,7 @@ import com.mahdiwafy.capsule.core.inbox.InboxEntry
 import com.mahdiwafy.capsule.core.inbox.InboxFilter
 import com.mahdiwafy.capsule.core.inbox.InboxStore
 import com.mahdiwafy.capsule.ui.dp
+import com.mahdiwafy.capsule.ui.tabularNums
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
@@ -57,12 +58,12 @@ class InboxActivity : AppCompatActivity() {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(dp(20), bars.top + dp(12), dp(20), bars.bottom); insets
         }
-        root.addView(TextView(this).apply { text = "Inbox"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = -0.02f; isAccessibilityHeading = true })
-        count = TextView(this).apply { alpha = 0.7f; setPadding(0, dp(2), 0, dp(10)) }
+        root.addView(TextView(this).tabularNums().apply { text = "Inbox"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = -0.02f; isAccessibilityHeading = true })
+        count = TextView(this).tabularNums().apply { alpha = 0.7f; setPadding(0, dp(2), 0, dp(10)) }
         root.addView(count)
 
         val til = TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply { hint = "Search"; shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(dp(12).toFloat()) }
-        val et = TextInputEditText(til.context)
+        val et = TextInputEditText(til.context).tabularNums()
         til.addView(et); root.addView(til)
         et.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -72,7 +73,7 @@ class InboxActivity : AppCompatActivity() {
 
         val chips = ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
         InboxFilter.entries.forEach { f ->
-            chips.addView(Chip(this).apply {
+            chips.addView(Chip(this).tabularNums().apply {
                 text = f.label; isCheckable = true; isChecked = f == filter
                 // Explicit selected state (1.2.0 audit): filled blue + white
                 // text when checked, system fill + label when not — readable
@@ -92,10 +93,10 @@ class InboxActivity : AppCompatActivity() {
         root.addView(chips)
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).tabularNums().apply {
             text = "Mark Read"; shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(dp(19).toFloat()); setOnClickListener { InboxStore.markAllRead(this@InboxActivity) }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).tabularNums().apply {
             text = "Clear"; shapeAppearanceModel = com.mahdiwafy.capsule.ui.continuousShape(dp(19).toFloat())
             setOnClickListener {
                 Sheet.show(this@InboxActivity, "Clear Inbox?", "Saved notifications will be deleted.",
@@ -107,12 +108,12 @@ class InboxActivity : AppCompatActivity() {
         root.addView(actions)
         val prefs = com.mahdiwafy.capsule.core.Prefs(this)
         if (false) {
-            root.addView(MaterialButton(this).apply {
+            root.addView(MaterialButton(this).tabularNums().apply {
                 text = "✨ Catch Me Up"; setOnClickListener { catchUp() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
-        empty = TextView(this).apply {
+        empty = TextView(this).tabularNums().apply {
             text = "Nothing here yet."
             gravity = Gravity.CENTER; alpha = 0.6f; setPadding(0, dp(60), 0, 0); visibility = View.GONE
         }
@@ -234,7 +235,7 @@ class InboxActivity : AppCompatActivity() {
         override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val v = if (viewType == 0) TextView(parent.context).apply {
+            val v = if (viewType == 0) TextView(parent.context).tabularNums().apply {
                 setPadding(dp(4), dp(18), 0, dp(6)); alpha = 0.6f; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             } else ItemView(parent)
@@ -252,9 +253,9 @@ class InboxActivity : AppCompatActivity() {
 
     private inner class ItemView(parent: ViewGroup) : LinearLayout(parent.context) {
         private val icon = ImageView(context)
-        private val title = TextView(context).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1 }
-        private val body = TextView(context).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); alpha = 0.8f; maxLines = 3 }
-        private val meta = TextView(context).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); alpha = 0.55f }
+        private val title = TextView(context).tabularNums().apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1 }
+        private val body = TextView(context).tabularNums().apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); alpha = 0.8f; maxLines = 3 }
+        private val meta = TextView(context).tabularNums().apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); alpha = 0.55f }
         private val dot = View(context).apply { background = com.mahdiwafy.capsule.ui.circle(0xFF0A84FF.toInt()) }
 
         init {

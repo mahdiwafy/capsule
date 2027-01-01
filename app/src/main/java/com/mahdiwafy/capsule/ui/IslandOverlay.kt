@@ -266,7 +266,7 @@ class IslandOverlay(
     internal val bubbleCircle = FrameLayout(ctx).apply { background = circle(Color.BLACK); clipToOutline = true }
     internal val leftBubble = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false; isLongClickable = true }
     internal val leftBubbleCircle = FrameLayout(ctx).apply { background = circle(Color.BLACK); clipToOutline = true }
-    internal val bubbleBadge = android.widget.TextView(ctx).apply {
+    internal val bubbleBadge = android.widget.TextView(ctx).tabularNums().apply {
         setTextColor(Color.WHITE); textSize = 9.5f; typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER; includeFontPadding = false
         background = ContinuousDrawable(0xFF0A84FF.toInt(), dp(9f).toFloat()).apply { setStroke(dp(1.5f), Color.BLACK) }
@@ -286,7 +286,7 @@ class IslandOverlay(
     internal val sideCol = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
     }
-    internal val sideBadge = android.widget.TextView(ctx).apply {
+    internal val sideBadge = android.widget.TextView(ctx).tabularNums().apply {
         setTextColor(Color.WHITE); textSize = 9.5f; typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER; includeFontPadding = false
         background = ContinuousDrawable(0xFF0A84FF.toInt(), dp(9f).toFloat()).apply { setStroke(dp(1.5f), Color.BLACK) }
@@ -1115,7 +1115,9 @@ class IslandOverlay(
     /** Measure compact label text at the binder's size/weight (13sp
      *  bold; chrono 14sp) so pill width follows real text, not length
      *  guesses — the automatic-geometry rule (1.4.0). */
-    internal val compactPaint = android.graphics.Paint().apply {
+    // Tabular (1.4.67): the measure must match the rendered
+    // label, or pill width is computed for proportional digits.
+    internal val compactPaint = android.graphics.Paint().tabularNums().apply {
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         isAntiAlias = true
     }

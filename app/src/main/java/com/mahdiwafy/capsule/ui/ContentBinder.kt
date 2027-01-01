@@ -290,7 +290,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         if (answer != null) {
             // Green pill with the action's own label ("Jawab"/"Answer"), like the
             // expanded button. Never truncated: the caller name ellipsizes instead.
-            val b = TextView(ctx).apply {
+            val b = TextView(ctx).tabularNums().apply {
                 text = answer.title?.toString()?.takeIf { it.isNotBlank() } ?: "Answer"
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -555,7 +555,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
         return box
     }
 
-    private fun actionButton(act: IslandAction, a: IslandActivity?, heightDp: Int = 36): View = TextView(ctx).apply {
+    private fun actionButton(act: IslandAction, a: IslandActivity?, heightDp: Int = 36): View = TextView(ctx).tabularNums().apply {
         text = act.title
         setTextColor(if (act.style == ActionStyle.NORMAL) pal.fg else Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -585,7 +585,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     fun fillReplyChips(input: InputState, accent: Int) {
         val row = input.chipRow ?: return
         row.removeAllViews()
-        fun chip(t: String, highlight: Boolean, onClick: (() -> Unit)?) = TextView(ctx).apply {
+        fun chip(t: String, highlight: Boolean, onClick: (() -> Unit)?) = TextView(ctx).tabularNums().apply {
             text = t; setTextColor(if (highlight) Color.WHITE else pal.fg); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(220)
             gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0)
@@ -603,7 +603,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
 
     private fun inputRow(input: InputState, accent: Int): View {
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val et = EditText(ctx).apply {
+        val et = EditText(ctx).tabularNums().apply {
             hint = input.hint
             setHintTextColor(pal.fg3)
             setTextColor(pal.fg)
@@ -907,7 +907,7 @@ class ContentBinder(private val ctx: Context, private val host: Host) {
     }
 
     private fun label(text: CharSequence, color: Int, sp: Float, bold: Boolean = false, maxLines: Int = 1) =
-        TextView(ctx).apply {
+        TextView(ctx).tabularNums().apply {
             this.text = text
             setTextColor(color)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * scale)
